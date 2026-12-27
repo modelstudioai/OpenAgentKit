@@ -116,7 +116,10 @@ export class DebugService {
 	async send(
 		subject: string,
 		sessionId: string,
-		input: Omit<SendMessageRequest, "delivery" | "expected_turn_id" | "expected_turn_boundary">,
+		input: Omit<
+			SendMessageRequest,
+			"delivery" | "expected_turn_id" | "expected_turn_boundary" | "expected_turn_input_id"
+		>,
 	) {
 		await this.requireSession(subject, sessionId);
 		if (input.attachments?.length)

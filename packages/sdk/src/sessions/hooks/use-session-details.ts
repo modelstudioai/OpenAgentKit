@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useLifecycle, useSnapshot } from "../../hooks/shared.ts";
-import type { MessageFileAssociation } from "../../protocol/index.ts";
+import type { MessageFileAssociation, SessionDetail } from "../../protocol/index.ts";
 import type { KitClient } from "../../providers/kit/client.ts";
 import { useResolvedClient } from "../../providers/kit/react/use-resolved-client.ts";
 import { createSessionDetails } from "../session-details.ts";
@@ -29,5 +29,21 @@ export function useSessionDetails(options: {
 		if (client.supports("session")) void controller.refresh();
 	}, [client, controller]);
 	useLifecycle(controller, start);
-	return { ...useSnapshot(controller), reload: controller.refresh };
+	const reload = useMemo(() => {
+		// 写后核对由本次或更新一代的成功读取完成。聚焦刷新取代在途请求时保留核对回调。
+		let verify: ((value: SessionDetail) => void) | undefined;
+		let revision = 0;
+		return async (options?: { onVerified?: (value: SessionDetail) => void }) => {
+			const current = ++revision;
+			if (options?.onVerified) verify = options.onVerified;
+			const value = await controller.refresh();
+			if (current === revision && value && value.session_id === target.sessionId) {
+				const notify = verify;
+				verify = undefined;
+				notify?.(value);
+			}
+			return value;
+		};
+	}, [controller, target]);
+	return { ...useSnapshot(controller), reload };
 }

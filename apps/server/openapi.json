@@ -5365,6 +5365,11 @@
                     "minLength": 1,
                     "maxLength": 512
                   },
+                  "expected_turn_input_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
                   "write_target": {
                     "type": "object",
                     "properties": {
@@ -62188,6 +62193,11 @@
                         "nullable": true,
                         "minLength": 1,
                         "maxLength": 512
+                      },
+                      "expected_turn_input_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
                       }
                     },
                     "required": [
@@ -62306,6 +62316,9 @@
                         "enum": [
                           "share_open"
                         ]
+                      },
+                      "defer_activation": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -62462,6 +62475,9 @@
                         "enum": [
                           "open"
                         ]
+                      },
+                      "screen_only": {
+                        "type": "boolean"
                       }
                     },
                     "required": [

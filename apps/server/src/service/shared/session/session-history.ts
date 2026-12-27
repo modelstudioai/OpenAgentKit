@@ -19,6 +19,8 @@ import { KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
 
 const isMainStatus = (event: SessionEvent) => event.type === "session_status" && !threadIdOf(event);
 const isMainUser = (event: SessionEvent) => event.type === "message" && event.role === "user" && !threadIdOf(event);
+const unmarkedQueueInput = (event: SessionEvent) =>
+	isMainUser(event) && event.metadata?.kit_delivery === "next_turn" && event.metadata.ma_delivery == null;
 const isApprovalEvent = (event: SessionEvent) =>
 	isMainStatus(event) || event.type === "tool_approval_request" || event.type === "tool_approval_response";
 
@@ -116,6 +118,40 @@ function reconcileApprovalHistory(
 @Injectable()
 export class SessionHistoryService {
 	constructor(@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway) {}
+
+	/** 部分历史只保留 kit_delivery=next_turn，须用实际等待队列核对尚未投递的事件。 */
+	async waitingInputs(sessionId: string, events: SessionEvent[], accepted?: ReadonlySet<string>) {
+		const candidate = events.some(
+			(event) => unmarkedQueueInput(event) && !!event.event_id && (!accepted || accepted.has(event.event_id)),
+		);
+		if (!candidate || !this.gateway.inbox) return;
+		const { items } = await this.gateway.inbox(sessionId);
+		return new Set(items.map((item) => item.event_id));
+	}
+
+	/** 只为活动会话的可写成员补齐等待标记。队列核对失败时仍能读取原快照，写入另行复核。 */
+	async markWaitingInputs(sessionId: string, events: SessionEvent[], timeoutMs: number) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const pending = await Promise.race([
+				this.waitingInputs(sessionId, events),
+				new Promise<undefined>((resolve) => {
+					timer = setTimeout(() => resolve(undefined), timeoutMs);
+					timer.unref();
+				}),
+			]);
+			if (!pending?.size) return events;
+			return events.map((event) =>
+				event.event_id && pending.has(event.event_id) && unmarkedQueueInput(event)
+					? { ...event, metadata: { ...event.metadata, ma_delivery: "pending" } }
+					: event,
+			);
+		} catch {
+			return events;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
 
 	/** 历史必须完整分页；游标是 Provider 返回的不透明字符串。 */
 	async readSessionHistory(sessionId: string, signal?: AbortSignal) {

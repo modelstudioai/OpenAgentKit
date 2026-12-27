@@ -91,6 +91,7 @@ const postSessionsBySessionIdMessagesRoute = defineRoute({
 						delivery: true,
 						expected_turn_id: true,
 						expected_turn_boundary: true,
+						expected_turn_input_id: true,
 					}).strict(),
 				},
 			},

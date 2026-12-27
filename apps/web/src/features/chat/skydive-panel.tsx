@@ -559,6 +559,7 @@ export function SkydivePanel(props: Props) {
 				/>
 			</div>
 			{reconnectVoice && <p role="alert">{t("sky.reconnectVoice")}</p>}
+			{(shareFailed || screenError) && <ShareAlert syncFailed={shareFailed} retry={retry} />}
 			{expanded && (
 				<Card className="grid max-h-64 auto-rows-max grid-cols-1 gap-2 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere] motion-safe:animate-[var(--kit-animate-expand)]">
 					<SkyToolbar
@@ -571,7 +572,6 @@ export function SkydivePanel(props: Props) {
 						stopVoice={stopVoice}
 						command={command}
 					/>
-					{(shareFailed || screenError) && <ShareAlert syncFailed={shareFailed} retry={retry} />}
 					<p className="flex items-start gap-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 						<Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
 						{t("sky.privacy")}

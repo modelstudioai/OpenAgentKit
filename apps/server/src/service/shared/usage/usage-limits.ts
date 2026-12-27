@@ -7,11 +7,13 @@ import {
 	type MemberUsageLimitView,
 	normalizeFunctionThread,
 	type SessionDetail,
+	type SessionEvent,
 	SessionStatsSchema,
 	SessionUsageSchema,
 	type TemplateUsageLimitView,
 	type TemplateUsageTrend,
 	type ToolApprovalDecision,
+	threadIdOf,
 	type UsageLimitConfig,
 	UsageLimitConfigSchema,
 	type UsageLimitMetricState,
@@ -53,7 +55,13 @@ interface Collection {
 	unconfirmed: Set<string>;
 }
 type Accepted = { event_ids: string[] };
-type DeliveryOrigin = { expectedTurnId?: string; expectedTurnBoundary?: string | null; unchanged: () => boolean };
+type DeliveryOrigin = {
+	expectedTurnId?: string;
+	expectedTurnBoundary?: string | null;
+	expectedTurnInputId?: string;
+	observedInput?: (latest: string) => string | undefined;
+	unchanged: (pending?: ReadonlySet<string>) => boolean;
+};
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
 type Admission = {
 	send: (startsTurn: boolean) => Promise<Accepted>;
@@ -329,6 +337,7 @@ export class UsageLimitService {
 		const payload: (string | null | undefined)[] = [input.delivery, input.text];
 		if (origin?.expectedTurnId) payload.push(origin.expectedTurnId);
 		if (origin?.expectedTurnBoundary !== undefined) payload.push(origin.expectedTurnBoundary);
+		if (origin?.expectedTurnInputId !== undefined) payload.push(origin.expectedTurnInputId);
 		return this.execute(
 			sessionId,
 			input.delivery ? inbox : message,
@@ -477,15 +486,51 @@ export class UsageLimitService {
 		return this.accounting.laterInputs(row.session_id, resetAtFor(row.admission_month));
 	}
 
+	/** 旧回执按更早受理的主输入补证。只修改查询结果，模版预览不写他人回执。 */
+	private async recoverQueueInput(
+		sessionId: string,
+		events: SessionEvent[],
+		request: Pick<UsageLimitRequest, "request_key" | "previous_status" | "created_at">,
+	) {
+		if (!request.request_key.startsWith("inbox:")) return;
+		const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
+		if (typeof marker[0] !== "string" || typeof marker[1] !== "string" || !isProviderRunning(marker[1])) return;
+		if (marker.length < 7) {
+			const ids = await this.accounting.priorMessageIds(sessionId, request.created_at);
+			const input = events.findLast(
+				(event) => event.role === "user" && !threadIdOf(event) && event.event_id && ids.has(event.event_id),
+			);
+			if (input) {
+				marker[6] = input.event_id;
+				request.previous_status = JSON.stringify(marker);
+			}
+		}
+		if (typeof marker[6] === "string") return { status: marker[0], input: marker[6] };
+	}
+
+	/** 部分历史把仍在 Inbox 的输入显示成 completed。结清与分月都必须排除实际等待项。 */
+	private async deliveredEvents(sessionId: string, events: SessionEvent[], accepted: ReadonlySet<string>) {
+		const waiting = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events, accepted)).catch(() => {
+			throw new KitError("conflict", "无法确认排队任务是否已投递，请稍后重试", { retryable: true });
+		});
+		return waiting?.size ? events.filter((event) => !event.event_id || !waiting.has(event.event_id)) : events;
+	}
+
 	private async queueObservation(row: UsageLimitSession, info: GatewaySessionInfo) {
 		const requests = await this.laterInputs(row);
 		if (!requests.length) return;
 		if (info.status === "deleted") return new QueueObservation(requests);
-		const { events, latestStatus } = await this.history(row.session_id);
+		const { events: history, latestStatus } = await this.history(row.session_id);
 		const end =
 			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
 		const accepted = new Set(requests.flatMap((request) => JSON.parse(request.event_ids ?? "[]") as string[]));
-		const progress = this.runtime.queueProgress(events, isProviderRunning(info.status), accepted);
+		const events = await this.deliveredEvents(row.session_id, history, accepted);
+		const prior = new Map<string, string>();
+		for (const request of requests) {
+			const previous = await this.recoverQueueInput(row.session_id, events, request);
+			if (previous) prior.set(previous.status, previous.input);
+		}
+		const progress = this.runtime.queueProgress(events, isProviderRunning(info.status), accepted, prior);
 		return new QueueObservation(requests, {
 			progress,
 			events,
@@ -573,13 +618,16 @@ export class UsageLimitService {
 		const limited = this.hasUsageLimits(await this.limitsFor(memberId));
 		const requests = await this.accounting.pending(memberId);
 		const pending = new Set(requests.map((request) => request.session_id));
+		const relevant = limited ? await this.accounting.admissionSessions(month, { memberId }) : [];
+		const current = new Set(relevant.map((row) => row.session_id));
 		// 不限量也采集目标基线，但不等待无关历史。启用限额时核对本月用量及尚未结束的旧轮。
 		// 已删除会话使用本地用量，终态可解除旧请求对其他会话的保护。
 		const collected = await this.collect(
 			memberId,
-			async (id, admittedMonth) =>
+			async (id) =>
 				id === sessionId ||
-				(limited && (admittedMonth === month || pending.has(id))) ||
+				current.has(id) ||
+				(limited && pending.has(id)) ||
 				(pending.has(id) && Boolean((await this.snapshots.get(id))?.deleted_at)),
 			result,
 		);
@@ -718,11 +766,16 @@ export class UsageLimitService {
 
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
 	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
-		const rows = await this.accounting.templateSessions(entryId, month);
+		const rows = await this.accounting.admissionSessions(month, { entryId });
 		await this.previewTemplateSessions(rows, collected);
 		// 等待 Provider 期间另一成员可能已完成入账。基线与日月合计一起重读，避免重复叠加同一段增量。
 		const totals = await this.db.transaction(async () =>
-			this.templateAdmissionTotals(entryId, month, await this.accounting.templateSessions(entryId, month), collected),
+			this.templateAdmissionTotals(
+				entryId,
+				month,
+				await this.accounting.admissionSessions(month, { entryId }),
+				collected,
+			),
 		);
 		this.assertTemplateMetric(
 			"tokens",
@@ -828,15 +881,16 @@ export class UsageLimitService {
 	private async confirmFinished(request: UsageLimitRequest, collected: Collection) {
 		if (!this.runtime.detailEnded(collected.details.get(request.session_id)))
 			throw new KitError("conflict", "上一轮执行尚未结束，请等待或中断后重试", { retryable: true });
-		const snapshot = await this.history(request.session_id);
-		if (
-			!this.runtime.requestFinished(
-				snapshot.events,
-				snapshot.latestStatus,
-				request,
-				this.buffers.get(request.session_id),
-			)
-		)
+		const { events: history, latestStatus } = await this.history(request.session_id);
+		const events = request.request_key.startsWith("inbox:")
+			? await this.deliveredEvents(
+					request.session_id,
+					history,
+					new Set(JSON.parse(request.event_ids ?? "[]") as string[]),
+				)
+			: history;
+		await this.recoverQueueInput(request.session_id, events, request);
+		if (!this.runtime.requestFinished(events, latestStatus, request, this.buffers.get(request.session_id)))
 			throw new KitError("conflict", "上一轮结果尚未确认，请稍后重试", { retryable: true });
 		await this.accounting.settle(request.session_id, request.request_key);
 	}
@@ -934,15 +988,31 @@ export class UsageLimitService {
 			const { events, latestStatus } = await this.history(sessionId).catch(() => {
 				throw conflict();
 			});
+			const pending = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events)).catch(() => {
+				throw conflict();
+			});
+			const delivered = pending?.size
+				? events.filter(
+						(event) =>
+							event.type !== "message" || event.role !== "user" || !event.event_id || !pending.has(event.event_id),
+					)
+				: events;
 			if (
-				origin?.expectedTurnId &&
-				!this.runtime.matchesTurn(events, origin.expectedTurnId, origin.expectedTurnBoundary)
+				origin &&
+				!this.runtime.matchesTurn(
+					delivered,
+					origin.expectedTurnId,
+					origin.expectedTurnBoundary,
+					origin.expectedTurnInputId,
+					origin.observedInput,
+				)
 			)
 				throw conflict();
 			return {
+				pending,
 				boundary: this.runtime.deliveryBoundary(events),
 				ended: latestStatus && this.runtime.eventEnded(latestStatus),
-				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId), events),
+				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId), delivered),
 			};
 		};
 		const before = await snapshot();
@@ -956,7 +1026,10 @@ export class UsageLimitService {
 				if (after.ended === active || before.boundary !== after.boundary) throw conflict();
 				// 远端核对期间可能关掉引导或结束协作。最后一次权限读取后只同步检查本地轮次。
 				await authorize?.();
-				if ((origin && !origin.unchanged()) || this.runtime.crossedTurn(cursor, this.buffers.get(sessionId)))
+				if (
+					(origin && !origin.unchanged(after.pending)) ||
+					this.runtime.crossedTurn(cursor, this.buffers.get(sessionId))
+				)
 					throw conflict();
 			},
 		};

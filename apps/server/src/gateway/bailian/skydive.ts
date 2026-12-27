@@ -117,6 +117,7 @@ class VoiceLink {
 		config: SkydiveConfig,
 		workspace: string | undefined,
 		private readonly remove: () => void,
+		readonly screenOnly: boolean,
 	) {
 		const host = modelHost(workspace);
 		this.socket = new WebSocket(
@@ -236,7 +237,7 @@ class VoiceLink {
 				details: { reason: "voice_reconnect_required" },
 			});
 		}
-		if (!this.active || this.socket.bufferedAmount > 2000000) throw unavailable();
+		if (!this.active || (this.screenOnly && input.audio) || this.socket.bufferedAmount > 2000000) throw unavailable();
 		this.keepAlive();
 		if (input.audio) {
 			this.context.append(input.audio, input.context_id);
@@ -323,11 +324,17 @@ export function skydiveGateway(credentials: BailianCredentials) {
 			release();
 		}
 	}
-	function open(owner: string, session: string, config: SkydiveConfig, signal?: AbortSignal) {
+	function open(owner: string, session: string, config: SkydiveConfig, screenOnly: boolean, signal?: AbortSignal) {
 		links.get(owner)?.close();
-		const link = new VoiceLink(session, config, credentials.workspaceId, () => {
-			if (links.get(owner) === link) links.delete(owner);
-		});
+		const link = new VoiceLink(
+			session,
+			config,
+			credentials.workspaceId,
+			() => {
+				if (links.get(owner) === link) links.delete(owner);
+			},
+			screenOnly,
+		);
 		links.set(owner, link);
 		return link.start(signal);
 	}
@@ -339,7 +346,7 @@ export function skydiveGateway(credentials: BailianCredentials) {
 		signal?: AbortSignal,
 	) {
 		const current = links.get(owner);
-		if (input.op === "open") return open(owner, session, config, signal);
+		if (input.op === "open") return open(owner, session, config, input.screen_only === true, signal);
 		if (current?.id !== input.channel) throw unavailable();
 		if (current.session !== session) throw unavailable();
 		if (input.op === "close") {
@@ -351,7 +358,8 @@ export function skydiveGateway(credentials: BailianCredentials) {
 	return {
 		hasActiveVoice(owner: string, session: string) {
 			const link = links.get(owner);
-			return link?.session === session && link.active;
+			// 关麦时的纯画面通道不提供第二份引导权限，只能由已确认的共享登记授权。
+			return link?.session === session && !link.screenOnly && link.active;
 		},
 		closeSkydive() {
 			for (const link of links.values()) link.close();

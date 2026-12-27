@@ -365,9 +365,13 @@ it("握手期间离开立即关闭，正常握手后关麦看屏只由服务端�
 	controller.abort();
 	await expect(pending).rejects.toMatchObject({ code: "provider_error" });
 	expect(g.hasActiveVoice("u", "s")).toBe(false);
-	const next = g.skydive("u", "s", { op: "open" });
+	const next = g.skydive("u", "s", { op: "open", screen_only: true });
 	socket.onmessage?.({ data: JSON.stringify({ type: "session.updated" }) });
 	const { channel } = await next;
+	expect(g.hasActiveVoice("u", "s")).toBe(false);
+	await expect(g.skydive("u", "s", { op: "exchange", channel: channel!, audio: "QUJD" })).rejects.toMatchObject({
+		code: "provider_error",
+	});
 	socket.sent.length = 0;
 	await g.skydive("u", "s", { op: "exchange", channel: channel!, image: "QUJD" });
 	expect(socket.sent).toEqual(["input_audio_buffer.append", "input_image_buffer.append"]);

@@ -12,7 +12,7 @@ function trackSharing(client: KitClient, session: string, update: (status: Share
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const close = (id: string) => void client.skydive(session, { op: "share_close", channel: id }).catch(() => {});
 	async function open() {
-		const result = await client.skydive(session, { op: "share_open" }, signal);
+		const result = await client.skydive(session, { op: "share_open", defer_activation: true }, signal);
 		if (!result.channel) throw Error();
 		// 用户可能在开通回执抵达前结束协作，迟到的通道只允许关闭。
 		if (signal.aborted) return close(result.channel);
@@ -20,8 +20,10 @@ function trackSharing(client: KitClient, session: string, update: (status: Share
 	}
 	async function sync() {
 		try {
-			if (channel) await client.skydive(session, { op: "share_renew", channel }, signal);
-			else await open();
+			if (!channel) await open();
+			if (signal.aborted || !channel) return;
+			// 收到通道后再确认共享。此时即使确认回执迟到，退出也能按通道注销。
+			await client.skydive(session, { op: "share_renew", channel }, signal);
 			if (signal.aborted) return;
 			update("active");
 			timer = setTimeout(sync, 10_000);

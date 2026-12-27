@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { KitError, type SkydiveResult } from "@openagentkit/sdk/protocol";
-import type { KitClient } from "@openagentkit/sdk/providers/kit";
+import { createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import i18n from "i18next";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,7 +23,10 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 	const root = createRoot(node);
 	const previous = window.kitDesktop;
 	let receive!: (event: SkyEvent) => void;
-	const request = vi.fn(async (_: string, cmd: SkyCommand) => ({ id: cmd.id, phase: "running" }));
+	const request = vi.fn(async (_: string, cmd: SkyCommand) =>
+		cmd.op === "frame" ? "QUJD" : { id: cmd.id, phase: "running" },
+	);
+	const screen = vi.fn(async (_image: string): Promise<SkydiveResult> => ({}));
 	window.kitDesktop = {
 		role: "main",
 		skydive: request,
@@ -35,7 +38,7 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 	const snapshot = { tools: [] };
 	const cloud = {
 		phase: "running",
-		providerTurn: { status: "active", startEventId: "A", previousEndEventId: "previous" },
+		providerTurn: { status: "active", startEventId: "A", previousEndEventId: "previous", inputEventId: "input-A" },
 	};
 	const submit = vi.fn(async () => true);
 	const queue = { submit, steerReady: true };
@@ -44,9 +47,10 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 		chat: cloud,
 		queue,
 		client: {
-			skydive: async (_: string, input: { op: string; audio?: string; context_id?: number }) => {
+			skydive: async (_: string, input: { op: string; audio?: string; image?: string; context_id?: number }) => {
 				if (input.op === "infer") throw Error("核验失败");
 				if (input.op === "exchange" && input.audio && voice) return voice(input.context_id);
+				if (input.op === "exchange" && !input.audio && input.image) return screen(input.image);
 				return { channel: "share" };
 			},
 		},
@@ -70,7 +74,7 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 		window.kitDesktop = previous;
 		node.remove();
 	};
-	return { node, state, send, button, input, type, request, close, cloud, submit, queue };
+	return { node, state, send, button, input, type, request, screen, close, cloud, submit, queue };
 }
 
 function stubAudio() {
@@ -140,23 +144,71 @@ it("语音连续无法对齐时明确提示重开，重开前不发控制，重�
 	}
 });
 
-it("折叠面板时仍提示重开语音，暂停桌面任务不清除提示，结束协作后清除", async () => {
+it.each([4, 22])("积压 %i 块音频时保留独立看屏，折叠面板仍提示重开语音", async (count) => {
+	vi.useFakeTimers();
 	const capture = stubAudio();
-	const p = await desktopPanel(async () => {
-		throw new KitError("conflict", "重新开启语音", { details: { reason: "voice_reconnect_required" } });
-	});
+	let reject!: (error: Error) => void;
+	const voice = vi.fn(
+		() =>
+			new Promise<SkydiveResult>((_, fail) => {
+				reject = fail;
+			}),
+	);
+	const p = await desktopPanel(voice);
 	const toggle = () => p.node.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
 	try {
 		await p.state("running");
+		expect(p.screen).toHaveBeenCalledExactlyOnceWith("QUJD");
 		await act(async () => p.button(zh.sky.voice)!.click());
 		await act(async () => toggle().click());
-		await act(async () => capture()());
+		for (let i = 0; i < count; i++) await act(async () => capture()());
+		// 首包在途，20 块待发。再来一块须立即停麦并恢复独立发帧，无须等待 409。
+		expect(p.screen).toHaveBeenCalledTimes(count === 22 ? 2 : 1);
+		expect(p.node.textContent?.includes(zh.sky.reconnectVoice)).toBe(count === 22);
+		await act(async () =>
+			reject(new KitError("conflict", "重新开启语音", { details: { reason: "voice_reconnect_required" } })),
+		);
+		await act(async () => vi.advanceTimersByTimeAsync(1100));
+		expect(voice).toHaveBeenCalledOnce();
+		expect(p.screen).toHaveBeenCalledTimes(3);
+		expect(p.node.textContent).not.toContain(zh.sky.shareUnavailable);
 		expect(toggle().getAttribute("aria-expanded")).toBe("false");
 		expect(p.node.querySelector('[role="alert"]')?.textContent).toContain(zh.sky.reconnectVoice);
 		await act(async () => p.button(zh.sky.pause)!.click());
 		expect(p.node.textContent).toContain(zh.sky.reconnectVoice);
 		await act(async () => p.button(zh.sky.end)!.click());
 		expect(p.node.textContent).not.toContain(zh.sky.reconnectVoice);
+		await act(async () => vi.advanceTimersByTimeAsync(1100));
+		expect(p.screen).toHaveBeenCalledTimes(3);
+	} finally {
+		await p.close();
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	}
+});
+
+it("语音中断后独立看屏恢复失败，折叠时也能发现并重试，迟到语音不再执行", async () => {
+	const capture = stubAudio();
+	let reply!: () => void;
+	const p = await desktopPanel(
+		(context_id) =>
+			new Promise((resolve) => {
+				reply = () => resolve({ events: [{ type: "tool", id: "old", context_id, value: "继续", name: "resume" }] });
+			}),
+	);
+	try {
+		await p.state("paused");
+		await act(async () => p.button(zh.sky.voice)!.click());
+		await act(async () => p.node.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+		p.screen.mockRejectedValueOnce(Error("看屏失败"));
+		for (let i = 0; i < 22; i++) await act(async () => capture()());
+		expect(p.node.textContent).toContain(zh.sky.shareUnavailable);
+		await act(async () => p.button(zh.sky.retryScreen)!.click());
+		expect(p.screen).toHaveBeenCalledTimes(3);
+		expect(p.node.textContent).not.toContain(zh.sky.shareUnavailable);
+		expect(p.node.textContent).toContain(zh.sky.reconnectVoice);
+		await act(async () => reply());
+		expect(p.request.mock.calls.some(([, cmd]) => cmd.op === "resume")).toBe(false);
 	} finally {
 		await p.close();
 		vi.unstubAllGlobals();
@@ -208,7 +260,7 @@ it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端�
 		await act(async () => capture()());
 		const queued = capture();
 		await p.state("cancelled");
-		p.cloud.providerTurn.previousEndEventId = "end-A";
+		p.cloud.providerTurn.inputEventId = "input-B";
 		await p.state("running", "", "b");
 		await p.state("paused", "", "b");
 		await act(async () => reply());
@@ -320,6 +372,60 @@ it("同任务进度尊重手动折叠，辅助核验失败不覆盖后续成功�
 	}
 });
 
+it.each(["share_open", "share_renew"])("共享在 %s 回执到达之前结束，取消请求后不留临时权限", async (waiting) => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	let release!: () => void;
+	const reply = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reached!: () => void;
+	const sent = new Promise<void>((resolve) => {
+		reached = resolve;
+	});
+	const operations: string[] = [];
+	const channel = "98fa5e73-8605-4906-a165-3bfc2efea22d";
+	let active = false;
+	let aborted = false;
+	const client = createKitClient({
+		baseUrl: "https://fixture.invalid",
+		fetchImpl: async (_url, init) => {
+			const input = JSON.parse(String(init?.body));
+			operations.push(input.op);
+			if (input.op === "share_open") active = !input.defer_activation;
+			else if (input.channel === channel) active = input.op === "share_renew";
+			if (input.op === waiting) {
+				reached();
+				await reply;
+				aborted = init?.signal?.aborted === true;
+			}
+			return Response.json({ data: input.op === "share_open" ? { channel } : {} });
+		},
+	});
+	const change = vi.fn();
+	function Sharing({ shared }: { shared: boolean }) {
+		useSkydiveSteer(client, "s", shared, false, change);
+		return null;
+	}
+	try {
+		await act(async () => root.render(<Sharing shared />));
+		await sent;
+		expect(active).toBe(waiting === "share_renew");
+		await act(async () => root.render(<Sharing shared={false} />));
+		await act(async () => release());
+		expect(aborted).toBe(true);
+		expect(active).toBe(false);
+		expect(change).toHaveBeenLastCalledWith("inactive");
+		expect(operations).toEqual(
+			waiting === "share_open" ? ["share_open"] : ["share_open", "share_renew", "share_close"],
+		);
+	} finally {
+		release();
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
+
 it("切换会话会取消在途的共享登记，只清理迟到的旧通道并正常续期新通道", async () => {
 	vi.useFakeTimers();
 	const node = document.body.appendChild(document.createElement("div"));
@@ -421,7 +527,8 @@ it("结束协作后迟到的麦克风事件不能重新开启共享引导，保�
 			await act(async () => finish());
 			expect(state()).toBe(original);
 			expect(skydive.mock.calls).toEqual([
-				["a", { op: "share_open" }, expect.objectContaining({ aborted: true })],
+				["a", { op: "share_open", defer_activation: true }, expect.objectContaining({ aborted: true })],
+				["a", { op: "share_renew", channel: "test" }, expect.objectContaining({ aborted: true })],
 				["a", { op: "share_close", channel: "test" }],
 			]);
 			skydive.mockClear();
@@ -496,7 +603,10 @@ it("选助手后只展开一次，切换语言或折叠不会释放共享，桌�
 		expect(node.textContent).toContain(en.sky.auto);
 		await act(async () => node.querySelector<HTMLButtonElement>("[aria-label=Skydive] button[aria-expanded]")!.click());
 		expect(node.textContent).not.toContain(en.sky.unshare);
-		expect(skydive.mock.calls).toEqual([["s", { op: "share_open" }, expect.objectContaining({ aborted: false })]]);
+		expect(skydive.mock.calls).toEqual([
+			["s", { op: "share_open", defer_activation: true }, expect.objectContaining({ aborted: false })],
+			["s", { op: "share_renew", channel: "share" }, expect.objectContaining({ aborted: false })],
+		]);
 		expect(request.mock.calls.map(([, cmd]) => cmd.op)).not.toContain("close");
 		expect(local.disconnect).not.toHaveBeenCalled();
 		await act(async () => receive({ session: "s", kind: "end" }));

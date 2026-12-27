@@ -9,6 +9,8 @@ type InboxOptions = {
 	expectedTurnId?: string;
 	/** 主轮之前的终态 ID，已确认首轮传 null，未核实时只允许排队、编辑和撤回。 */
 	expectedTurnBoundary?: string | null;
+	/** 活动轮用户输入的 Provider 事件 ID。null 表示无法核实，省略兼容旧调用方。 */
+	expectedTurnInputId?: string | null;
 	connected?: boolean;
 	quotaBlocked?: boolean;
 	onQuotaExceeded?: (details: QuotaExceededDetails) => void;
@@ -41,7 +43,11 @@ function messageId() {
 }
 
 async function deliver(client: KitClient, id: string, input: Delivery, options: InboxOptions) {
-	const target = { expected_turn_id: options.expectedTurnId, expected_turn_boundary: options.expectedTurnBoundary };
+	const target = {
+		expected_turn_id: options.expectedTurnId,
+		expected_turn_boundary: options.expectedTurnBoundary,
+		expected_turn_input_id: options.expectedTurnInputId ?? undefined,
+	};
 	if ("delivery" in input) {
 		const reply = await client.sendMessage(id, {
 			...input,
@@ -63,7 +69,11 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	const [busy, setBusy] = useState(false);
 	const [blockedId, blockQueue] = useState<string | null>(null);
 	const queueBlocked = running && id !== null && blockedId === id;
-	const steerReady = running && !!options.expectedTurnId && options.expectedTurnBoundary !== undefined;
+	const steerReady =
+		running &&
+		!!options.expectedTurnId &&
+		options.expectedTurnBoundary !== undefined &&
+		options.expectedTurnInputId !== null;
 	const scope = useRef<Scope | null>(null);
 	const [notice, setNotice] = useState<"sent" | "queued" | "error" | "changed" | null>(null);
 	// SSE 暂断仅暂停读取和新操作。已发出的 HTTP 写入仍由原身份、原会话核对回执。

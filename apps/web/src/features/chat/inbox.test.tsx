@@ -4,7 +4,7 @@ import { createSessionStore } from "@openagentkit/sdk/chat";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
-import { useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
+import { useSessionDetails, useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
 import type { QuotaExceededDetails } from "@openagentkit/sdk/usage";
 import i18n from "i18next";
 import { act, type ComponentProps, useState } from "react";
@@ -13,6 +13,7 @@ import { initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import zh from "../../i18n/locales/zh-CN/chat.ts";
 import usage from "../../i18n/locales/zh-CN/usage.ts";
+import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import { QuotaBanner } from "../usage/quota-banner";
 import { ExperienceAddMenu } from "./experience-add-menu";
 import { ExperienceSender } from "./experience-sender";
@@ -243,9 +244,10 @@ it.each([false, true])("保存引导时 SSE 断开，恢复后核对偏好且不
 			client,
 			"s",
 			detail,
-			async () => {
+			async (options) => {
 				const next = await reload();
 				setDetail(next);
+				options?.onVerified?.(next);
 				return next;
 			},
 			failure,
@@ -278,14 +280,83 @@ it.each([false, true])("保存引导时 SSE 断开，恢复后核对偏好且不
 	}
 });
 
+it.each([true, false])("写后回读被聚焦刷新取代，在最新详情确认之前 Enter 不能误投（开启 %s）", async (enabled) => {
+	vi.useFakeTimers();
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const patch = pauseRequest();
+	const latest = pauseRequest();
+	const send = vi.fn();
+	const failure = vi.fn();
+	let saved = false;
+	const setSessionSteer = vi.fn(async () => {
+		await patch.promise;
+		saved = true;
+		throw Error("lost acknowledgement");
+	});
+	const session = vi.fn(async (id: string, signal: AbortSignal) => {
+		if (saved)
+			await Promise.race([
+				latest.promise,
+				new Promise<void>((_, reject) =>
+					signal.addEventListener("abort", () => reject(Error("superseded")), { once: true }),
+				),
+			]);
+		return { session_id: id, agent_slug: "demo", created_at: "", text_steer_enabled: saved ? enabled : !enabled };
+	});
+	const client = { supports: () => true, setSessionSteer, session } as unknown as KitClient;
+	let control!: NonNullable<ReturnType<typeof useSteer>["steer"]>;
+	function View() {
+		const details = useSessionDetails({ client, sessionId: "s" });
+		useRefreshOnFocus(details.reload);
+		const { steer } = useSteer(client, "s", details.data ?? null, details.reload, failure);
+		control = steer!;
+		return <RunningInput steer={steer} delivery={{ busy: false, steerReady: true, send }} />;
+	}
+	const focus = () =>
+		act(async () => {
+			window.dispatchEvent(new Event("focus"));
+			await vi.advanceTimersByTimeAsync(301);
+		});
+	const enter = () =>
+		act(async () => {
+			node
+				.querySelector('[aria-multiline="true"]')!
+				.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		});
+	try {
+		await act(async () => root.render(<View />));
+		await act(async () => {
+			void control.onChange(enabled);
+		});
+		await focus();
+		await act(async () => patch.resolve());
+		await focus();
+		expect(session).toHaveBeenCalledTimes(4);
+		expect(control.pending).toBe(true);
+		await enter();
+		expect(send).not.toHaveBeenCalled();
+		await act(async () => latest.resolve());
+		expect(control).toMatchObject({ enabled, pending: false });
+		await enter();
+		expect(send).toHaveBeenCalledExactlyOnceWith("保留这条草稿", enabled ? "steer" : "next_turn", undefined);
+		expect(setSessionSteer).toHaveBeenCalledOnce();
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+		vi.useRealTimers();
+	}
+});
+
 it("登记或续期失败时保留草稿和显式排队，重试成功恢复引导，不改手动设置", async () => {
 	vi.useFakeTimers();
 	const node = document.body.appendChild(document.createElement("div"));
 	const root = createRoot(node);
 	const send = vi.fn();
+	let renewals = 0;
 	const skydive = vi
 		.fn(async (_id: string, input: { op: string }) => {
-			if (input.op === "share_renew") throw Error("lost");
+			if (input.op === "share_renew" && ++renewals === 2) throw Error("lost");
 			return { channel: "test" };
 		})
 		.mockRejectedValueOnce(Error("offline"));
@@ -335,6 +406,7 @@ it("登记或续期失败时保留草稿和显式排队，重试成功恢复引�
 		expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual([
 			"share_open",
 			"share_open",
+			"share_renew",
 			"share_renew",
 			"share_close",
 		]);
@@ -458,6 +530,7 @@ it("新轮受理至 running 到达前保留草稿与显式排队，核实轮次�
 		const target = providerTurn?.status === "active" ? providerTurn : undefined;
 		queue = useSessionInbox(client, "s", turnRunning, {
 			expectedTurnId: target?.startEventId,
+			expectedTurnInputId: target?.inputEventId ?? null,
 			expectedTurnBoundary: target?.previousEndEventId,
 		});
 		return (
@@ -501,6 +574,7 @@ it("新轮受理至 running 到达前保留草稿与显式排队，核实轮次�
 		await act(async () => enqueue.click());
 		expect(sendMessage.mock.calls[0]?.at(1)).toMatchObject({ delivery: "next_turn" });
 		expect(sendMessage.mock.calls[0]?.at(1)).not.toHaveProperty("expected_turn_boundary");
+		expect(sendMessage.mock.calls[0]?.at(1)).not.toHaveProperty("expected_turn_input_id");
 		store.applyEvent({ event_id: "run", type: "session_status", metadata: { status: "running" } });
 		await act(async () => root.render(<View />));
 		expect(primary().disabled).toBe(false);
@@ -509,13 +583,29 @@ it("新轮受理至 running 到达前保留草稿与显式排队，核实轮次�
 			delivery: "steer",
 			expected_turn_id: "run",
 			expected_turn_boundary: null,
+			expected_turn_input_id: "a",
 		});
 		await act(async () => rowButton()!.click());
 		expect(updateInbox.mock.calls[0]?.at(1)).toMatchObject({
 			action: "steer",
 			expected_turn_id: "run",
 			expected_turn_boundary: null,
+			expected_turn_input_id: "a",
 		});
+		// 回放缺失中间终态，不能将原位 running 之后的 B 一律视为 A 的补充。
+		store.beginReplay();
+		store.applyEvent({ event_id: "a", type: "message", role: "user" });
+		store.applyEvent({ event_id: "run", type: "session_status", metadata: { status: "running" } });
+		store.applyEvent({ event_id: "b", type: "message", role: "user", metadata: { kit_delivery: "next_turn" } });
+		store.finishReplay();
+		await act(async () => root.render(<View />));
+		expect(store.getSnapshot().phase).toBe("running");
+		expect(primary().disabled).toBe(true);
+		expect(rowButton()).toBeUndefined();
+		expect(await queue.submit({ delivery: "steer", text: "旧语音" })).toBe(false);
+		expect(await queue.submit({ action: "steer", event_id: "B" })).toBe(false);
+		expect(sendMessage).toHaveBeenCalledTimes(2);
+		expect(updateInbox).toHaveBeenCalledOnce();
 	} finally {
 		await act(async () => root.unmount());
 		node.remove();

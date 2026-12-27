@@ -18,7 +18,7 @@ export function useSteer(
 	client: KitClient,
 	id: string | null,
 	detail: SessionDetail | null,
-	reload: () => Promise<SessionDetail | null | undefined>,
+	reload: (options?: { onVerified?: (value: SessionDetail) => void }) => Promise<SessionDetail | null | undefined>,
 	onFailure: () => void,
 	connected = true,
 ) {
@@ -31,10 +31,8 @@ export function useSteer(
 	);
 	const saving = useRef<AbortController | null>(null);
 	const [pending, setPending] = useState(false);
-	const [unverified, setUnverified] = useState<SessionDetail | null>();
 	useLayoutEffect(() => {
 		setPending(false);
-		setUnverified(undefined);
 		if (!id || !client.supports("setSessionSteer")) return;
 		return () => {
 			saving.current?.abort();
@@ -44,7 +42,7 @@ export function useSteer(
 	const state = collaboration?.id === id ? collaboration.state : "inactive";
 	const forced = state !== "inactive";
 	const manual = detail?.session_id === id && detail.text_steer_enabled === true;
-	const blocked = !connected || forced || unverified === detail;
+	const blocked = !connected || forced || pending;
 	async function onChange(enabled: boolean) {
 		if (!id || blocked || saving.current) return;
 		const request = new AbortController();
@@ -53,20 +51,21 @@ export function useSteer(
 		const saved = await savePreference(client, id, enabled, request.signal);
 		// SSE 暂断不代表会话已切换。回执丢失时也只回读，不能自动重放 PATCH。
 		if (request.signal.aborted) return;
-		const fresh = await reload().catch(() => undefined);
-		if (saving.current !== request) return;
-		saving.current = null;
-		// 详情请求可能被聚焦刷新替代。收到新快照前不能沿用旧偏好决定 Enter 的行为。
-		setUnverified(fresh?.session_id === id ? undefined : detail);
-		setPending(false);
-		if (!saved || fresh?.session_id !== id || !!fresh.text_steer_enabled !== enabled) onFailure();
+		function verified(value: SessionDetail) {
+			if (saving.current !== request || value.session_id !== id) return;
+			saving.current = null;
+			setPending(false);
+			if (!saved || !!value.text_steer_enabled !== enabled) onFailure();
+		}
+		// 被替代的 GET 返回 undefined。等待后续成功核对，不能按旧快照决定 Enter 的投递方式。
+		await reload({ onVerified: verified });
 	}
 	const steer =
 		id && client.supports("setSessionSteer")
 			? {
 					enabled: manual || forced,
 					forced,
-					pending: !connected || pending || unverified === detail || (!manual && state === "starting"),
+					pending: !connected || pending || (!manual && state === "starting"),
 					unavailable: !manual && state === "failed",
 					onChange,
 				}

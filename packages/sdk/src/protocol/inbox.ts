@@ -25,6 +25,7 @@ export const InboxActionSchema = z.discriminatedUnion("action", [
 		event_id: eventId,
 		expected_turn_id: z.string().trim().min(1).max(512).optional(),
 		expected_turn_boundary: z.string().trim().min(1).max(512).nullable().optional(),
+		expected_turn_input_id: z.string().trim().min(1).max(512).optional(),
 	}),
 	z.object({ action: z.literal("withdraw"), event_id: eventId }),
 ]);

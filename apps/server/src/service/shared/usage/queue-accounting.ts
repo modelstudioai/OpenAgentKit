@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { isMainTurnEnd, isProviderRunning, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
 import type { SessionRuntimeService } from "../session/session-runtime.ts";
 
 type Receipt = { request_key: string; event_ids: string | null; previous_status: string | null; created_at: string };
@@ -8,7 +8,21 @@ type History = {
 	end?: string;
 	delta: { tokenDelta: number; secondsDelta: number };
 };
-export type SampledBoundary = { end: string; tokens: boolean; active_seconds: boolean };
+export type SampledBoundary = { end: string; tokens: boolean; active_seconds: boolean; noNewTurn?: boolean };
+
+/** 已撤回或确实随原轮完成的输入不触发换月。保留 next_turn 的引导还要核对主轮区间。 */
+function noNewTurn(input: SessionEvent | undefined, marker: unknown[], history: History) {
+	if (!input?.event_id || threadIdOf(input)) return false;
+	if (input.metadata?.ma_delivery === "canceled") return true;
+	if (input.metadata?.ma_delivery === "pending" || typeof marker[1] !== "string" || !isProviderRunning(marker[1]))
+		return false;
+	if (input.metadata?.kit_delivery === "steer") return true;
+	if (input.metadata?.event_status !== "completed" || input.metadata?.kit_delivery !== "next_turn") return false;
+	const { events, progress } = history;
+	const start = events.findIndex((item) => item.event_id === marker[0]);
+	const index = progress.positions.get(input.event_id);
+	return start >= 0 && index !== undefined && index > start && !events.slice(start, index).some(isMainTurnEnd);
+}
 
 /** 详情先返回下一轮累计，而历史仍停在已采样的旧 idle，不能覆盖原分界。 */
 function advancedPastBoundary({ end, delta }: History, boundary?: SampledBoundary) {
@@ -24,10 +38,18 @@ function unresolved(input: SessionEvent | undefined, beforeMissingTurn: boolean)
 
 /** 共享模版只读预览和成员入账使用相同分界。只保留终态标识和可用维度，不保留 Provider 事件。 */
 export class QueueObservation {
+	/** settled 只表示执行结束。仅在已确认无新轮且已采齐两个维度时免去跨月核对。 */
+	static needsAccounting(request: Pick<Receipt, "previous_status" | "request_key"> & { status: string }) {
+		if (request.status !== "settled" || !request.request_key.startsWith("inbox:")) return true;
+		const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
+		const boundary = marker[4] as SampledBoundary | undefined;
+		return !boundary?.noNewTurn || !boundary.tokens || !boundary.active_seconds;
+	}
+
 	readonly month?: string;
 	readonly intermediate: string[];
 	readonly sampled?: SampledBoundary;
-	readonly unstarted: Receipt[] = [];
+	readonly unstarted: (Receipt & { noNewTurn: boolean })[] = [];
 	readonly end?: string;
 	readonly incomplete: boolean = false;
 	readonly historyLost: boolean;
@@ -42,15 +64,25 @@ export class QueueObservation {
 		const { progress, events, end } = history;
 		this.end = end;
 		const months = new Set<string>();
-		const inputs = new Map(events.filter((event) => event.role === "user").map((event) => [event.event_id, event]));
-		const positions = new Map(events.map((event, index) => [event.event_id, index]));
-		const missingAfter = progress.missingInputAfter;
-		const incomplete = (ids: string[], previousEnd?: string | null, boundary?: SampledBoundary) => {
-			// 缺失段从原轮结束后才算。旧回执可凭分月采样定位，不能按可能复用的 running ID 排除缺失段。
-			const sampledAt = positions.get(boundary?.end ?? "");
+		const inputs = new Map(
+			events.filter((event) => event.role === "user" && !threadIdOf(event)).map((event) => [event.event_id, event]),
+		);
+		const { positions, missingInputAfter: missingAfter } = progress;
+		const incomplete = (ids: string[], marker: unknown[], boundary?: SampledBoundary) => {
+			// 前一终态 ID 可能被原轮再次使用，历史甚至可能只留后一条。缺失段恰好从该 ID
+			// 开始时，只有其后仍有受理前就看见的主输入，才能把缺失段排除在新轮之外。
+			const sampledAt = boundary?.end ? positions.get(boundary.end) : undefined;
+			const previousAt = typeof marker[5] === "string" ? positions.get(marker[5]) : undefined;
+			const priorInput = typeof marker[6] === "string" ? positions.get(marker[6]) : undefined;
 			const missing =
-				sampledAt !== undefined ? missingAfter >= sampledAt : missingAfter > (positions.get(previousEnd ?? "") ?? -1);
+				missingAfter >= 0 &&
+				(sampledAt !== undefined
+					? missingAfter >= sampledAt
+					: previousAt === undefined ||
+						missingAfter > previousAt ||
+						(missingAfter === previousAt && (priorInput === undefined || priorInput < missingAfter)));
 			const needsInput = missing || advancedPastBoundary(history, boundary);
+			if (!ids.length) return needsInput;
 			return ids.some((id) => {
 				const waiting = unresolved(inputs.get(id), missing && (positions.get(id) ?? Infinity) < missingAfter);
 				return progress.awaitingRun.has(id) || (waiting && needsInput);
@@ -67,10 +99,12 @@ export class QueueObservation {
 			const started = ids.find((id) => progress.starts.has(id));
 			const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
 			const boundary = marker[4] as SampledBoundary | undefined;
-			const previousEnd = marker[5] as string | null | undefined;
 			if (!started) {
-				this.unstarted.push(request);
-				this.incomplete ||= incomplete(ids, previousEnd, boundary);
+				this.unstarted.push({
+					...request,
+					noNewTurn: ids.length > 0 && ids.every((id) => noNewTurn(inputs.get(id), marker, history)),
+				});
+				this.incomplete ||= incomplete(ids, marker, boundary);
 				continue;
 			}
 			months.add(request.created_at.slice(0, 7));

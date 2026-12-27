@@ -61,7 +61,7 @@ export class KitSessionService {
 
 	async events(subject: string, sessionId: string, options: Parameters<SessionService["events"]>[1]) {
 		const row = await this.requireSession(subject, sessionId);
-		return this.sessions.events(row.session_id, options);
+		return this.sessions.events(row.session_id, options, row.status === "running" && row.access.permission === "use");
 	}
 
 	async threads(subject: string, sessionId: string, options: Parameters<SessionService["threads"]>[1]) {
@@ -222,7 +222,7 @@ export class KitSessionService {
 				subject,
 				input.op,
 				authorize,
-				() => (input.op === "share_open" ? this.shares.open(subject, id) : forward(input)),
+				() => (input.op === "share_open" ? this.shares.open(subject, id, input.defer_activation) : forward(input)),
 				signal,
 			);
 		await authorize();
@@ -250,7 +250,12 @@ export class KitSessionService {
 	async inbox(subject: string, id: string, action?: InboxAction) {
 		const origin =
 			action?.action === "steer"
-				? this.sessions.watchTurn(id, action.expected_turn_id, action.expected_turn_boundary)
+				? this.sessions.watchTurn(
+						id,
+						action.expected_turn_id,
+						action.expected_turn_boundary,
+						action.expected_turn_input_id,
+					)
 				: undefined;
 		const authorize = () => this.authorizeInbox(subject, id, action?.action === "steer");
 		await authorize();
@@ -262,7 +267,8 @@ export class KitSessionService {
 			async () => {
 				if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize, origin);
 				else await authorize();
-				await update(id, action, authorize);
+				const change = action.action === "steer" ? { action: action.action, event_id: action.event_id } : action;
+				await update(id, change, authorize);
 				if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
 			},
 			origin,
@@ -274,9 +280,19 @@ export class KitSessionService {
 		const { files, quota, sessions, usageLimits } = this;
 		const origin =
 			input.delivery === "steer"
-				? sessions.watchTurn(sessionId, input.expected_turn_id, input.expected_turn_boundary)
+				? sessions.watchTurn(
+						sessionId,
+						input.expected_turn_id,
+						input.expected_turn_boundary,
+						input.expected_turn_input_id,
+					)
 				: undefined;
-		if (!origin && (input.expected_turn_id || input.expected_turn_boundary !== undefined))
+		if (
+			!origin &&
+			(input.expected_turn_id ||
+				input.expected_turn_boundary !== undefined ||
+				input.expected_turn_input_id !== undefined)
+		)
 			throw new KitError("invalid_request", "仅引导消息可以指定原轮次");
 		const row = await this.requireSession(subject, sessionId);
 		// 排队等候或加载附件期间，用户可能已结束协作或撤回文本偏好。

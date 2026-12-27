@@ -1,3 +1,4 @@
+import { createTurnInputTracker } from "@openagentkit/sdk/chat";
 import {
 	type Inbox,
 	isSessionRemovedStatus,
@@ -136,6 +137,7 @@ class SessionPump {
 	error?: KitError;
 	lastStatus?: string;
 	readonly queue = new QueueHandoff();
+	readonly inputs = createTurnInputTracker();
 	detachTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(readonly sessionId: string) {
@@ -307,18 +309,36 @@ export class SessionStreams {
 	}
 
 	/** 请求入口同步记录，覆盖首次鉴权、等待订阅、水合及挂载附件期间的切轮。 */
-	watchTurn(sessionId: string, expectedTurnId?: string, expectedTurnBoundary?: string | null) {
+	watchTurn(
+		sessionId: string,
+		expectedTurnId?: string,
+		expectedTurnBoundary?: string | null,
+		expectedTurnInputId?: string,
+	) {
 		let pump = this.pumps.get(sessionId);
 		const ended = pump?.endedTurns ?? 0;
 		return {
 			expectedTurnId,
 			expectedTurnBoundary,
+			expectedTurnInputId,
+			// 历史已丢失终态时，只能借用同一连接、已看到相同末条候选输入的连续观察。
+			observedInput: (latest: string) => {
+				const observed = pump?.inputs.current();
+				return observed?.latestInputId === latest ? observed.inputEventId : undefined;
+			},
 			// 无订阅的请求也要在等待连接就绪和读历史前绑定，已有连接被替换时不得转移目标。
 			bind: () => {
 				pump ??= this.pumps.get(sessionId);
 			},
-			unchanged: () =>
-				!!pump && pump === this.pumps.get(sessionId) && !pump.controller.signal.aborted && pump.endedTurns === ended,
+			unchanged: (pending?: ReadonlySet<string>) => {
+				if (!pump || pump !== this.pumps.get(sessionId) || pump.controller.signal.aborted || pump.endedTurns !== ended)
+					return false;
+				if (!expectedTurnInputId) return true;
+				const seen = pump.inputs.current();
+				if (seen.inputEventId) return seen.inputEventId === expectedTurnInputId;
+				// 仅在末条候选经远端复核仍未出队时，允许用剔除等待项后的历史确认本轮。
+				return !!seen.latestInputId && !!pending?.has(seen.latestInputId);
+			},
 		};
 	}
 
@@ -445,6 +465,7 @@ export class SessionStreams {
 		if (change) {
 			const ended = this.runtime.eventEnded(change.event);
 			if (ended) pump.endedTurns++;
+			if (pump.hydrated) pump.inputs.observe(change.event, true);
 			pump.queue.observe(change.event, ended);
 		}
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
@@ -488,6 +509,7 @@ export class SessionStreams {
 				snapshots.map(({ event }) => event),
 			);
 			pump.queue.restore(this.buffers.ensure(sessionId).events, this.runtime, pump.lastStatus);
+			for (const { event } of snapshots) pump.inputs.observe(event);
 			pump.hydrated = true;
 			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined, false);
 		} finally {

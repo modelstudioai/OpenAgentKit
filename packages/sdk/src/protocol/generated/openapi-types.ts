@@ -2298,6 +2298,7 @@ export interface paths {
                         delivery?: "next_turn" | "steer";
                         expected_turn_id?: string;
                         expected_turn_boundary?: string | null;
+                        expected_turn_input_id?: string;
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -28915,6 +28916,7 @@ export interface paths {
                         event_id: string;
                         expected_turn_id?: string;
                         expected_turn_boundary?: string | null;
+                        expected_turn_input_id?: string;
                     } | {
                         /** @enum {string} */
                         action: "withdraw";
@@ -29012,6 +29014,7 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         op: "share_open";
+                        defer_activation?: boolean;
                     } | {
                         /** @enum {string} */
                         op: "share_renew";
@@ -29044,6 +29047,7 @@ export interface paths {
                     } | {
                         /** @enum {string} */
                         op: "open";
+                        screen_only?: boolean;
                     } | {
                         /** @enum {string} */
                         op: "close";

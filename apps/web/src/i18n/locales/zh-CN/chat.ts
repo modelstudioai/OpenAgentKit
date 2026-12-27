@@ -34,7 +34,7 @@ export default {
 		privacy: "语音和所选画面会发送至模型服务。移动鼠标可接管，⌘⇧Esc 暂停。",
 		error: "协作未完成，请核对模型配置、连接和 Mac 权限。",
 		commandFailed: "操作未确认，请核对当前状态和 Mac 权限。",
-		reconnectVoice: "未能确认语音指令对应的任务，已关闭语音。请重新开启语音后再说一次。",
+		reconnectVoice: "未能确认本次指令，已关闭语音。请先核对任务状态，再重新开启语音。",
 		visionIssue: "本次画面核验失败，正在等待任务进展。",
 		paused: "已接管，等待继续",
 		needsInput: "等待你的回答",

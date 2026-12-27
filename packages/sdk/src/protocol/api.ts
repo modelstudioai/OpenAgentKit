@@ -169,6 +169,8 @@ export const SendMessageRequestSchema = z.object({
 	expected_turn_id: z.string().trim().min(1).max(512).optional(),
 	/** 活动轮之前最近的主轮终态 ID。首轮显式传 null，省略仅兼容旧客户端。 */
 	expected_turn_boundary: z.string().trim().min(1).max(512).nullable().optional(),
+	/** 活动主轮的用户输入事件 ID，避免运行和终态身份同时复用。 */
+	expected_turn_input_id: z.string().trim().min(1).max(512).optional(),
 	write_target: WriteTargetSchema.optional(),
 	text: z.string().min(1).max(32000),
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */

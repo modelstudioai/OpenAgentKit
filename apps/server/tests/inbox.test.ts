@@ -1,10 +1,13 @@
+import { createSessionStore } from "@openagentkit/sdk/chat";
 import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createInbox } from "../src/gateway/bailian/inbox.ts";
+import type { ProviderGateway } from "../src/gateway/types.ts";
 import { AgentAccessService } from "../src/service/shared/agent-access.ts";
 import { testConfig } from "./helpers/config.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { setup as usageFixture } from "./helpers/usage-limits.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
@@ -98,6 +101,9 @@ it("本人可管理排队消息，编辑冲突和撤回不影响另一条消息"
 		await send("多智能体");
 		const direct = { text: "只能排队", delivery: "steer" };
 		expect((await request("messages", direct)).status).toBe(403);
+		const invalid = { expected_turn_input_id: "unknown" };
+		expect((await request("messages", { ...direct, ...invalid })).status).toBe(400);
+		expect((await request("messages", { text: "普通消息", ...invalid })).status).toBe(400);
 		const first = await send("补充", "next_turn"),
 			second = await send("下一项", "next_turn");
 		expect((await request("inbox", undefined, "other")).status).toBe(404);
@@ -108,6 +114,7 @@ it("本人可管理排队消息，编辑冲突和撤回不影响另一条消息"
 		expect(await queue()).toMatchObject([{ event_id: first, version: 1, text: "只看华东" }, { event_id: second }]);
 		expect((await request("inbox", { action: "withdraw", event_id: second })).status).toBe(200);
 		const steer = { action: "steer", event_id: first };
+		expect((await request("inbox", { ...steer, ...invalid, expected_turn_id: "run" })).status).toBe(400);
 		expect((await request("inbox", steer)).status).toBe(403);
 		expect(await queue()).toMatchObject([{ event_id: first }]);
 		expect(await (await request("", preference)).json()).toMatchObject({ data: preference });
@@ -252,6 +259,184 @@ it("客户端观察 A 后请求才到达 B，拒绝两种迟到的引导，匹�
 		await promote(second);
 		expect(send).toHaveBeenCalledOnce();
 		expect(update).toHaveBeenCalledOnce();
+	} finally {
+		await services.close();
+	}
+});
+
+it.each([true, false])("运行状态早于主输入，真实在队项缺失投递标记时也能继续引导（重连 %s）", async (reconnect) => {
+	const { services, id, hint } = await runningQueue();
+	const { gateway, kitSessions, sessions, sessionIndex } = services;
+	try {
+		const { events } = await gateway.listEvents(id);
+		const start = events.find((event) => event.type === "session_status")!;
+		const user = events.find((event) => event.role === "user")!;
+		const pending: SessionEvent = {
+			type: "message",
+			role: "user",
+			event_id: hint,
+			metadata: { kit_delivery: "next_turn", event_status: "completed" },
+		};
+		const canceled = { ...pending, event_id: "canceled", metadata: { ...pending.metadata, ma_delivery: "canceled" } };
+		const raw = [start, user, pending, canceled];
+		vi.spyOn(gateway, "listEvents").mockResolvedValue({ events: raw, next_page_token: null });
+		await sessionIndex.setStatus(id, "running");
+		if (reconnect) await sessions.closeStreams();
+		const target = {
+			expected_turn_id: start.event_id,
+			expected_turn_boundary: null,
+			expected_turn_input_id: user.event_id,
+		};
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const inbox = vi.fn(gateway.inbox!.bind(gateway));
+		gateway.inbox = inbox;
+		const promote = (input = user.event_id) =>
+			kitSessions.inbox("owner", id, { ...target, action: "steer", event_id: hint, expected_turn_input_id: input });
+
+		inbox.mockRejectedValueOnce(Error("offline"));
+		expect((await kitSessions.events("owner", id, {})).events).toEqual(raw);
+		inbox.mockRejectedValueOnce(Error("offline"));
+		await expect(promote()).rejects.toMatchObject({ code: "conflict" });
+		const page = await kitSessions.events("owner", id, {});
+		expect(page.events[2]?.metadata?.ma_delivery).toBe("pending");
+		expect(pending.metadata?.ma_delivery).toBeUndefined();
+		const store = createSessionStore(id);
+		store.beginReplay();
+		for (const event of page.events) store.applyEvent(event);
+		store.finishReplay();
+		expect(store.getSnapshot().providerTurn).toMatchObject({ inputEventId: user.event_id });
+		await expect(promote(hint)).rejects.toMatchObject({ code: "conflict" });
+		await expect(promote("canceled")).rejects.toMatchObject({ code: "conflict" });
+		expect(update).not.toHaveBeenCalled();
+		await kitSessions.send("owner", id, { ...target, delivery: "steer", text: "只调整本轮" });
+		await promote();
+		expect(send).toHaveBeenCalledOnce();
+		expect(update).toHaveBeenCalledOnce();
+	} finally {
+		await services.close();
+	}
+});
+
+it("重放同一条引导只读回执，原轮的输入 ID 变化时不能复用上次结果", async () => {
+	const f = await usageFixture();
+	const [input] = (await f.run("first")).event_ids;
+	const send = vi.fn(async () => ({ event_ids: ["supplement"] }));
+	const steer = (expectedTurnInputId?: string) =>
+		f.service.runSend("s", { text: "调整", clientMessageId: "same", delivery: "steer" }, undefined, send, undefined, {
+			expectedTurnId: "running-1",
+			expectedTurnBoundary: null,
+			expectedTurnInputId,
+			unchanged: () => true,
+		});
+	const accepted = await steer(input);
+	await expect(steer(input)).resolves.toEqual(accepted);
+	await expect(steer("other")).rejects.toMatchObject({ code: "conflict" });
+	expect(send).toHaveBeenCalledOnce();
+});
+
+function reuseStatusIds(gateway: ProviderGateway, single: boolean, natural: boolean, firstPosition: boolean) {
+	const visible = (event: SessionEvent) => !natural || event.type !== "interrupt";
+	const normalize = (event: SessionEvent): SessionEvent => {
+		if (event.type !== "session_status") return event;
+		return event.metadata?.status === "running"
+			? { ...event, event_id: "run", metadata: { ...event.metadata, stop_reason: null } }
+			: {
+					...event,
+					event_id: single ? "run" : "end",
+					metadata: { ...event.metadata, ...(natural && { stop_reason: { type: "end_turn" } }) },
+				};
+	};
+	const list = gateway.listEvents.bind(gateway);
+	const stream = gateway.streamEvents.bind(gateway);
+	gateway.streamEvents = async function* (...args) {
+		for await (const event of stream(...args)) if (visible(event)) yield normalize(event);
+	};
+	gateway.listEvents = async (...args) => {
+		const page = await list(...args);
+		const events = page.events.filter(visible).map(normalize);
+		// 两种同 ID 归并方式，按首次位置原位更新和只保留最后一条。
+		const retained = firstPosition
+			? [...new Map(events.map((e) => [e.event_id, e])).values()]
+			: events.filter((e, i) => events.findLastIndex((x) => x.event_id === e.event_id) === i);
+		return { ...page, events: retained };
+	};
+}
+
+it.each([
+	["单一状态", false],
+	["单一状态", true],
+	["自然结束", false],
+	["自然结束", true],
+	["运行和终态分别复用", false],
+	["运行和终态分别复用", true],
+] as const)("%s（重连 %s）旧输入不能调整当前轮，两种引导核实新输入后可用", async (mode, reconnect) => {
+	const { services } = await fixture();
+	const { catalog, kitSessions, gateway, buffers } = services;
+	try {
+		await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+		await catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+		await kitSessions.setTextSteer("owner", id, true);
+		const single = mode !== "运行和终态分别复用";
+		const natural = mode === "自然结束";
+		const unconfirmed = natural && reconnect;
+		const target = { expected_turn_id: "run", expected_turn_boundary: single ? null : "end" };
+		reuseStatusIds(gateway, single, natural, single && reconnect);
+		const store = createSessionStore(id);
+		async function replay() {
+			store.beginReplay();
+			for (const event of (await gateway.listEvents(id)).events) store.applyEvent(event);
+			store.finishReplay();
+			const turn = store.getSnapshot().providerTurn;
+			if (turn?.status !== "active") throw Error("未进入活动轮");
+			expect(turn).toMatchObject({
+				startEventId: target.expected_turn_id,
+				previousEndEventId: target.expected_turn_boundary,
+			});
+			return turn.inputEventId;
+		}
+		const advance = async (input: string) => {
+			await gateway.interrupt(id);
+			await vi.waitFor(() => expect(buffers.get(id)?.positions.has(input)).toBe(true));
+		};
+		const start = async (text: string, delivery?: "next_turn") =>
+			(await kitSessions.send("owner", id, { text, delivery })).event_ids[0]!;
+		const a = await start("多智能体 A");
+		const b = await start("多智能体 B", "next_turn");
+		const c = single ? undefined : await start("多智能体 C", "next_turn");
+		const hint = await start("只给上一轮的补充", "next_turn");
+		if (c) await advance(b);
+		const prior = await replay();
+		expect(prior).toBe(c ? b : a);
+		await advance(c ?? b);
+		const current = c ?? b;
+		// 自然结束时冷回放已无任何分界。持续订阅的客户端仍可用新输入 ID 提交校验。
+		const replayed = natural ? undefined : current;
+		expect(await replay()).toBe(replayed);
+		if (reconnect) await services.sessions.closeStreams();
+
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const direct = (expected_turn_input_id?: string) =>
+			kitSessions.send("owner", id, { text: "调整", delivery: "steer", ...target, expected_turn_input_id });
+		const promote = (expected_turn_input_id?: string) =>
+			kitSessions.inbox("owner", id, { action: "steer", event_id: hint, ...target, expected_turn_input_id });
+		for (const stale of [undefined, prior, hint, ...(unconfirmed ? [current] : [])]) {
+			await expect(direct(stale)).rejects.toMatchObject({ code: "conflict" });
+			await expect(promote(stale)).rejects.toMatchObject({ code: "conflict" });
+		}
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		expect((await gateway.inbox!(id)).items).toMatchObject([{ event_id: hint }]);
+		if (unconfirmed) return;
+		await direct(current);
+		await promote(current);
+		expect(send).toHaveBeenCalledOnce();
+		expect(send.mock.calls[0]?.[1]).not.toHaveProperty("expected_turn_input_id");
+		expect(update).toHaveBeenCalledExactlyOnceWith(id, { action: "steer", event_id: hint }, expect.any(Function));
+		expect((await gateway.inbox!(id)).items).toEqual([]);
+		expect(await replay()).toBe(replayed);
 	} finally {
 		await services.close();
 	}

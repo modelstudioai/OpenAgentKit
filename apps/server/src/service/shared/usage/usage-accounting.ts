@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, In, Like, MoreThanOrEqual, Not, Or } from "typeorm";
+import { type EntityManager, In, LessThan, Like, MoreThanOrEqual, Not, Or } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -15,7 +15,7 @@ import { KitUsageLimitRequestsEntity } from "../../../entity/tables/kit-usage-li
 import { KitUsageLimitSessionsEntity } from "../../../entity/tables/kit-usage-limit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { resetAtFor } from "../../../utils/utc-dates.ts";
-import type { QueueObservation, SampledBoundary } from "./queue-accounting.ts";
+import { QueueObservation, type SampledBoundary } from "./queue-accounting.ts";
 
 export interface UsageLimitSession {
 	session_id: string;
@@ -520,29 +520,33 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 旧月会话中本月受理的排队轮可能已执行，不能要求原成员先查询才纳入共享模版准入。 */
-	templateSessions(entryId: string, month: string) {
-		return this.db.read((manager) => {
-			const receipts = manager
-				.createQueryBuilder(KitUsageLimitRequestsEntity, "r")
-				.select("1")
-				.where("r.session_id = s.session_id")
-				.andWhere("(r.request_key LIKE 'inbox:%' OR r.request_key LIKE 'message:%')")
-				.andWhere("r.status IN ('accepted', 'settled')")
-				.andWhere("r.created_at >= :start AND r.created_at < :end");
-			return manager
+	/** 成员和共享模版均需补采本月受理、仍待分月的旧会话，包括已结清但未核对的旧回执。 */
+	admissionSessions(month: string, scope: { memberId: string } | { entryId: string }) {
+		return this.db.read(async (manager) => {
+			const query = manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
-				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
-				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
-				.where(`(s.admission_month = :month OR (s.admission_month < :month AND EXISTS (${receipts.getQuery()})))`, {
-					month,
-					start: `${month}-01T00:00:00.000Z`,
-					end: resetAtFor(month),
-				})
-				.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId })
-				.orderBy("s.session_id")
-				.getMany();
-		}) as Promise<UsageLimitSession[]>;
+				.leftJoinAndMapMany(
+					"s.receipts",
+					KitUsageLimitRequestsEntity,
+					"r",
+					"s.admission_month < :month AND r.session_id = s.session_id " +
+						"AND (r.request_key LIKE 'inbox:%' OR r.request_key LIKE 'message:%') " +
+						"AND r.status IN ('accepted', 'settled') AND r.created_at >= :start AND r.created_at < :end",
+					{ month, start: `${month}-01T00:00:00.000Z`, end: resetAtFor(month) },
+				)
+				.select(["s", "r.session_id", "r.request_key", "r.previous_status", "r.status"])
+				.where("(s.admission_month = :month OR r.session_id IS NOT NULL)");
+			if ("memberId" in scope) query.andWhere("s.member_id = :memberId", scope);
+			else
+				query
+					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
+					.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
+					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", scope);
+			const rows = (await query.orderBy("s.session_id").getMany()) as (UsageLimitSession & {
+				receipts: KitUsageLimitRequestsEntity[];
+			})[];
+			return rows.filter((row) => row.admission_month === month || row.receipts.some(QueueObservation.needsAccounting));
+		});
 	}
 
 	/** 模版准入补采的只读预览：按会话基线计算未入账增量与维度可用性，不写任何账本。 */
@@ -576,7 +580,7 @@ export class UsageAccountingService {
 		);
 	}
 
-	/** previous_status 前四项仍是发送前证据。第五项仅记录两轮间采样的终态 ID 和有效维度。 */
+	/** 第五项随采样写入终态 ID、有效维度及是否已确认未开启新轮。 */
 	private async recordQueueBoundary(
 		sessionId: string,
 		request: QueueObservation["unstarted"][number],
@@ -589,13 +593,14 @@ export class UsageAccountingService {
 			sample.tokens ||= saved.tokens;
 			sample.active_seconds ||= saved.active_seconds;
 		}
+		if (request.noNewTurn) sample.noNewTurn = true;
 		marker[4] = sample;
 		const previous_status = JSON.stringify(marker);
 		if (previous_status === request.previous_status) return;
 		await this.db.write((manager) =>
 			manager.update(
 				KitUsageLimitRequestsEntity,
-				{ session_id: sessionId, request_key: request.request_key, status: "accepted" },
+				{ session_id: sessionId, request_key: request.request_key, status: In(["accepted", "settled"]) },
 				{ previous_status },
 			),
 		);
@@ -656,11 +661,27 @@ export class UsageAccountingService {
 		});
 	}
 
+	/** 旧回执缺少受理前的用户事件 ID 时，只能从更早受理的主输入回执取证。 */
+	async priorMessageIds(sessionId: string, before: string) {
+		const rows = await this.db.read((manager) =>
+			manager.find(KitUsageLimitRequestsEntity, {
+				select: { event_ids: true },
+				where: {
+					session_id: sessionId,
+					request_key: Like("message:%"),
+					status: In(["accepted", "settled"]),
+					created_at: LessThan(before),
+				},
+			}),
+		);
+		return new Set(rows.flatMap((row) => JSON.parse(row.event_ids ?? "[]") as string[]));
+	}
+
 	/** 尚未切月时仍须核对已结清的排队项，以及在等待证据期间受理的普通新轮。 */
 	async laterInputs(sessionId: string, since: string) {
-		return this.db.read((manager) =>
+		const rows = await this.db.read((manager) =>
 			manager.find(KitUsageLimitRequestsEntity, {
-				select: { request_key: true, previous_status: true, event_ids: true, created_at: true },
+				select: { request_key: true, previous_status: true, event_ids: true, created_at: true, status: true },
 				where: {
 					session_id: sessionId,
 					request_key: Or(Like("inbox:%"), Like("message:%")),
@@ -670,6 +691,7 @@ export class UsageAccountingService {
 				order: { created_at: "DESC" },
 			}),
 		);
+		return rows.filter(QueueObservation.needsAccounting);
 	}
 
 	async request(sessionId: string, key: string, legacyKey?: string) {

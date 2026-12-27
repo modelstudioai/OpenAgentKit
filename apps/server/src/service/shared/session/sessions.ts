@@ -288,9 +288,11 @@ export class SessionService {
 		return this.streams.readInbox(sessionId, () => query(sessionId));
 	}
 
-	watchTurn(sessionId: string, expectedTurnId?: string, boundary?: string | null) {
+	watchTurn(sessionId: string, expectedTurnId?: string, boundary?: string | null, inputId?: string) {
+		if (inputId !== undefined && (!inputId || boundary === undefined))
+			throw new KitError("invalid_request", "请同时指定引导目标轮次和前一主轮终态");
 		if (boundary !== undefined && !expectedTurnId) throw new KitError("invalid_request", "请同时指定引导目标轮次");
-		return this.streams.watchTurn(sessionId, expectedTurnId, boundary);
+		return this.streams.watchTurn(sessionId, expectedTurnId, boundary, inputId);
 	}
 
 	/** 等准入通过后再记录发送前游标。排队、同轮补充和幂等回放均不覆盖活动轮。 */
@@ -424,11 +426,15 @@ export class SessionService {
 		return sessions;
 	}
 
-	events(
+	async events(
 		sessionId: string,
 		options: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal } = {},
+		checkWaiting = false,
 	) {
-		return this.messageSync.events(sessionId, options);
+		const page = await this.messageSync.events(sessionId, options);
+		if (!checkWaiting || options.signal?.aborted) return page;
+		const events = await this.history.markWaitingInputs(sessionId, page.events, this.RECONCILE_TIMEOUT_MS);
+		return { ...page, events };
 	}
 
 	threads(sessionId: string, options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}) {

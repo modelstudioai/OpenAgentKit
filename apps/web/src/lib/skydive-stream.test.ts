@@ -109,6 +109,7 @@ it("独立共享低频发帧，不开启麦克风或执行语音工具，结束�
 	const media = createSkydiveMedia(options);
 	media.share(true);
 	await vi.advanceTimersByTimeAsync(1800);
+	expect(skydive.mock.calls[0]?.[1]).toMatchObject({ op: "open", screen_only: true });
 	expect(sent).toHaveLength(2);
 	expect(sent.every((x) => x.image === "QUJD" && x.audio === undefined)).toBe(true);
 	expect(options.request.mock.calls).toEqual([[{ op: "frame" }], [{ op: "frame" }]]);

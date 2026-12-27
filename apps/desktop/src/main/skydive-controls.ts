@@ -1,15 +1,21 @@
 import { BrowserWindow, screen } from "electron";
 
+type Action = "pause" | "resume" | "open" | "end";
+type Target = { id?: string; control: number };
+type Page = Target & { action: Action; mic: boolean; shared: boolean };
+
 /** 本地静态控制条没有 preload、业务 Cookie 或脚本，按键只发给主进程。 */
 export class SkyControls {
 	private bar?: BrowserWindow;
 	private mode = "";
 	private navigation = 0;
-	constructor(private readonly act: (action: string) => void) {}
-	show(phase: string | undefined, mic: boolean, shared: boolean) {
-		const control = phase === "needs_input" ? "open" : phase === "paused" ? "resume" : "pause";
-		const mode = [control, mic, shared].join();
+	private click?: (url: string) => void;
+	constructor(private readonly act: (action: Action, target: Target) => void) {}
+	show({ phase, id, control }: Target & { phase: string }, mic: boolean, shared: boolean) {
+		const action = phase === "needs_input" ? "open" : phase === "paused" ? "resume" : "pause";
+		const mode = [action, mic, shared, id, control].join();
 		if (this.bar && !this.bar.isDestroyed() && mode === this.mode) return;
+		this.click = undefined;
 		this.mode = mode;
 		if (!this.bar || this.bar.isDestroyed()) {
 			const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
@@ -39,31 +45,47 @@ export class SkyControls {
 			bar.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 			bar.webContents.on("will-navigate", (event) => {
 				event.preventDefault();
-				if (this.bar !== bar) return;
-				const match = /^kit-control:\/\/(pause|resume|end|open)\/?$/.exec(event.url);
-				if (match?.[1]) this.act(match[1]);
+				if (this.bar === bar && !bar.isDestroyed()) this.click?.(event.url);
 			});
 		}
-		const bar = this.bar;
+		this.render(this.bar, { action, id, control, mic, shared }, true);
+	}
+	private render(bar: BrowserWindow, page: Page, retry: boolean) {
+		const { action, id, control, mic, shared } = page;
 		// 同一浮栏会连续加载不同模式。被新页面替换的导航不能显示或销毁新页面。
 		const navigation = ++this.navigation;
+		const current = () => bar === this.bar && navigation === this.navigation && !bar.isDestroyed();
+		const href = (name: Action) => `kit-control://${name}/${navigation}`;
 		const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
  <title>Skydive</title>
  <style>:root{color-scheme:light dark}body{font:menu;margin:0;height:44px;display:flex;align-items:center;justify-content:space-evenly;-webkit-app-region:drag}a{-webkit-app-region:no-drag;text-decoration:none;color:LinkText;padding:6px}</style>
- <a href="kit-control://open">Skydive</a><span>${mic ? "语音 " : ""}${shared ? "共享中" : ""}</span>
- <a href="kit-control://${control}">${control === "open" ? "回答" : control === "resume" ? "继续" : "暂停"}</a><a href="kit-control://end">结束</a>`;
+ <a href="${href("open")}">Skydive</a><span>${mic ? "语音 " : ""}${shared ? "共享中" : ""}</span>
+ <a href="${href(action)}">${action === "open" ? "回答" : action === "resume" ? "继续" : "暂停"}</a><a href="${href("end")}">结束</a>`;
 		void bar
 			.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 			.then(() => {
-				if (bar === this.bar && navigation === this.navigation && !bar.isDestroyed()) bar.showInactive();
+				if (!current()) return;
+				// 只接受已加载页面实际渲染的链接。任务和接管代次保留在主进程，不能在点击时补填。
+				this.click = (url) => {
+					const name = (["open", action, "end"] as const).find((item) => href(item) === url);
+					if (name) this.act(name, { id, control });
+				};
+				bar.showInactive();
 			})
-			.catch(() => {
-				if (this.bar === bar && navigation === this.navigation) this.close();
+			.catch((error) => {
+				if (!current()) return;
+				if (!retry || error?.code !== "ERR_ABORTED") return this.close();
+				// macOS 上旧链接可先打断最新 loadURL，再送达 will-navigate。
+				// 下一次事件循环只重建一次本地页面，换新链接，不重放动作。
+				setImmediate(() => {
+					if (current()) this.render(bar, page, false);
+				});
 			});
 	}
 	close() {
 		const previous = this.bar;
 		this.bar = undefined;
+		this.click = undefined;
 		if (previous && !previous.isDestroyed()) previous.destroy();
 	}
 }

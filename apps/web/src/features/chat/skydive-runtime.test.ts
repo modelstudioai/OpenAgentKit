@@ -6,12 +6,15 @@ import { createDelegation, createVisionRequests, createVoiceContext } from "./sk
 
 it("语音控制按桌面和云端分别判断，普通进度不切换任务，未知或已过期的代次不执行", () => {
 	const state = { id: "a", control: 1, source: "报表", phase: "running", automatic: false, summary: "" };
-	const chat = { phase: "running", providerTurn: { status: "active", startEventId: "m1" } } as UseChatResult;
+	const chat = {
+		phase: "running",
+		providerTurn: { status: "active", startEventId: "m1", inputEventId: "a" },
+	} as UseChatResult;
 	const scope = createVoiceContext(() => ({ state, props: { chat } }));
 	const old = scope.capture();
 	state.phase = "checking";
 	expect(scope.capture()).toBe(old);
-	chat.providerTurn = { status: "active", startEventId: "m2" };
+	chat.providerTurn = { status: "active", startEventId: "m2", inputEventId: "b" };
 	expect(scope.matches("steer", old)).toBe(false);
 	expect(scope.matches("pause", old)).toBe(true);
 	const current = scope.capture();
@@ -26,15 +29,33 @@ it("云端换轮复用相同 running ID 时，旧的引导和委派不能作用�
 	const state = { control: 1, id: "task", source: "窗口", phase: "paused", automatic: false, summary: "" };
 	const chat = {
 		phase: "running",
-		providerTurn: { status: "active", startEventId: "r", previousEndEventId: null },
+		providerTurn: { status: "active", startEventId: "r", previousEndEventId: null, inputEventId: "a" },
 	} as UseChatResult;
 	const scope = createVoiceContext(() => ({ state, props: { chat } }));
 	const first = scope.capture();
-	chat.providerTurn = { status: "active", startEventId: "r", previousEndEventId: "end-a" };
+	chat.providerTurn = { status: "active", startEventId: "r", previousEndEventId: "end-a", inputEventId: "b" };
 	expect(scope.matches("steer", first)).toBe(false);
 	expect(scope.matches("delegate", first)).toBe(false);
 	expect(scope.matches("resume", first)).toBe(true);
 	expect(scope.matches("steer", scope.capture())).toBe(true);
+});
+
+it.each([null, "end"])("起始和终态（%s）同时复用时只让新输入的语音指令通过", (previousEndEventId) => {
+	const state = { control: 1, id: "task", source: "窗口", phase: "paused", automatic: false, summary: "" };
+	const identity = { status: "active" as const, startEventId: "r", previousEndEventId };
+	const chat = { phase: "running", providerTurn: { ...identity, inputEventId: "a" } } as UseChatResult;
+	const scope = createVoiceContext(() => ({ state, props: { chat } }));
+	const before = scope.capture();
+	chat.providerTurn = { ...identity, inputEventId: "b" };
+	expect(scope.matches("steer", before)).toBe(false);
+	expect(scope.matches("delegate", before)).toBe(false);
+	expect(scope.matches("resume", before)).toBe(true);
+	expect(scope.matches("steer", scope.capture())).toBe(true);
+	chat.providerTurn = identity;
+	const unknown = scope.capture();
+	expect(scope.matches("steer", unknown)).toBe(false);
+	expect(scope.matches("delegate", unknown)).toBe(false);
+	expect(scope.matches("resume", unknown)).toBe(true);
 });
 
 it("接管对两条在途推理逐项发出取消，旧响应不得回填到恢复的任务", async () => {

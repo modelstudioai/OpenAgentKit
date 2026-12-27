@@ -54,9 +54,10 @@ export class Skydive {
 	private pending = new Map<string, (choice?: unknown) => void>();
 	private lastCapture = 0;
 	private microphone = false;
-	private readonly bar = new SkyControls((action) => {
+	private readonly bar = new SkyControls((action, { id, control }) => {
+		if (id !== this.current?.id || control !== this.control) return;
 		if (action === "pause") this.pause();
-		if (action === "resume") this.emit({ kind: "resume", id: this.current?.id, control: this.control });
+		if (action === "resume" && this.current?.phase === "paused") this.emit({ kind: "resume", id, control });
 		if (action === "open") this.focus();
 		if (action === "end") {
 			this.emit({ kind: "end" });
@@ -88,9 +89,10 @@ export class Skydive {
 		};
 	}
 	private notify() {
-		if (this.screen || this.microphone) this.bar.show(this.current?.phase, this.microphone, !!this.screen);
+		const state = this.state();
+		if (this.screen || this.microphone) this.bar.show(state, this.microphone, !!this.screen);
 		else this.bar.close();
-		this.emit({ kind: "state", state: this.state() });
+		this.emit({ kind: "state", state });
 	}
 	focus() {
 		const win = this.window();

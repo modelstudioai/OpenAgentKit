@@ -420,6 +420,7 @@ function chatSessionIds(chat: UseChatResult, canExecute: boolean, id: string | n
 		writableSession,
 		liveSession: chat.connection === "connected" ? writableSession : null,
 		expectedTurnId: target?.startEventId,
+		expectedTurnInputId: target?.inputEventId ?? null,
 		expectedTurnBoundary: target?.previousEndEventId,
 	};
 }
@@ -804,7 +805,7 @@ function ChatView({
 		branding,
 		...account,
 	};
-	const { writableSession, liveSession, expectedTurnId, expectedTurnBoundary } = chatSessionIds(
+	const { writableSession, liveSession, expectedTurnId, expectedTurnBoundary, expectedTurnInputId } = chatSessionIds(
 		chat,
 		canExecute,
 		readableSessionId,
@@ -812,6 +813,7 @@ function ChatView({
 	const queue = useSessionInbox(client, writableSession, chat.turnRunning, {
 		expectedTurnId,
 		expectedTurnBoundary,
+		expectedTurnInputId,
 		connected: !!liveSession,
 		quotaBlocked: !!quotaError,
 		onQuotaExceeded: setQuotaError,

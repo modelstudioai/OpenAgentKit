@@ -35,7 +35,7 @@ export default {
 		error: "Check model configuration, connection and Mac permissions.",
 		commandFailed: "Action unconfirmed. Check the current status and Mac permissions.",
 		reconnectVoice:
-			"Voice stopped because the command could not be matched to a task. Start voice again and repeat your instruction.",
+			"Voice stopped before we could confirm your instruction. Check the task status, then start voice again.",
 		visionIssue: "Screen verification failed. Waiting for a task update.",
 		paused: "Paused",
 		needsInput: "Waiting for your answer",

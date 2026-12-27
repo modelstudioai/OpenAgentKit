@@ -18,6 +18,12 @@ function encodeAudio(packets: Uint8Array[]) {
 	return btoa(packets.map((packet) => String.fromCharCode(...packet)).join(""));
 }
 
+function exchangeFailure(error: unknown) {
+	const details = error instanceof KitError ? error.details : undefined;
+	if (details && typeof details === "object" && "reason" in details && details.reason === "voice_reconnect_required")
+		return "reconnect";
+}
+
 /** 每次只管理一条实时连接。纯画面连接不执行工具调用，开启语音时由宿主更换连接。 */
 export function createSkydiveStream(options: StreamOptions) {
 	const { client, session } = options;
@@ -46,25 +52,22 @@ export function createSkydiveStream(options: StreamOptions) {
 		clearScreen();
 		if (channel) close(channel);
 	}
-	async function open() {
-		const data = await client.skydive(session, { op: "open" }, signal);
+	async function open(screenOnly: boolean) {
+		const data = await client.skydive(session, { op: "open", screen_only: screenOnly }, signal);
 		if (!data.channel) throw Error("实时连接不可用");
 		if (signal.aborted) close(data.channel);
 		signal.throwIfAborted();
 		channel = data.channel;
 		return channel;
 	}
-	function ready() {
-		opening ??= open();
+	function ready(screenOnly: boolean) {
+		opening ??= open(screenOnly);
 		return opening;
 	}
-	function fail(error?: unknown) {
+	function fail(reason?: "reconnect") {
 		if (signal.aborted) return;
 		stop();
-		const details = error instanceof KitError ? error.details : undefined;
-		if (details && typeof details === "object" && "reason" in details && details.reason === "voice_reconnect_required")
-			options.onFailure("reconnect");
-		else options.onFailure();
+		options.onFailure(reason);
 	}
 	function receive(response: SkydiveResult, audioSent: boolean) {
 		if (!voice || !audioSent || signal.aborted) return;
@@ -81,7 +84,7 @@ export function createSkydiveStream(options: StreamOptions) {
 		if (sending || signal.aborted) return;
 		sending = true;
 		try {
-			const key = await ready();
+			const key = await ready(!voice);
 			signal.throwIfAborted();
 			if (!frame && !audio.length) return;
 			const image = frame;
@@ -94,7 +97,7 @@ export function createSkydiveStream(options: StreamOptions) {
 			);
 			receive(response, !!chunk.audio);
 		} catch (error) {
-			fail(error);
+			fail(exchangeFailure(error));
 		} finally {
 			sending = false;
 			if (audio.length && !signal.aborted) void exchange();
@@ -133,13 +136,14 @@ export function createSkydiveStream(options: StreamOptions) {
 		clearScreen,
 		stop,
 		async startAudio() {
-			await ready();
+			await ready(false);
 			signal.throwIfAborted();
 			voice = true;
 		},
 		push(data: Int16Array, context?: number) {
 			if (!voice || signal.aborted) return;
-			if (audio.length >= 20) return fail();
+			// 丢弃积压音频后原指令已不完整。关闭语音并恢复独立看屏，不等待在途响应。
+			if (audio.length >= 20) return fail("reconnect");
 			audio.push({
 				bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
 				context,

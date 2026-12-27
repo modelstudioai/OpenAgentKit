@@ -13,6 +13,7 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 	let cloud = "";
 	let deskSince = 0;
 	let cloudSince = 0;
+	let cloudUnconfirmed = false;
 	const listeners = new Set<(context: number) => void>();
 	function capture() {
 		const before = revision;
@@ -20,10 +21,13 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 		const phase = ["running", "observing", "starting", "checking"].includes(state.phase) ? "running" : state.phase;
 		const nextDesk = JSON.stringify([state.control, state.id, state.source, phase]);
 		const turn = props.chat?.providerTurn;
+		const active = turn?.status === "active" ? turn : undefined;
+		cloudUnconfirmed = props.chat?.phase === "running" && !active?.inputEventId;
 		const nextCloud = JSON.stringify({
 			phase: props.chat?.phase,
 			start: turn?.startEventId,
-			previousEnd: turn?.status === "active" ? turn.previousEndEventId : undefined,
+			previousEnd: active?.previousEndEventId,
+			input: active?.inputEventId,
 		});
 		if (nextDesk !== desktop) {
 			desktop = nextDesk;
@@ -44,7 +48,9 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 	function matches(name?: string, origin?: number) {
 		const now = capture();
 		if (name === "status") return true;
-		const since = name === "delegate" || name === "steer" ? cloudSince : deskSince;
+		const cloudCommand = name === "delegate" || name === "steer";
+		if (cloudCommand && cloudUnconfirmed) return false;
+		const since = cloudCommand ? cloudSince : deskSince;
 		return origin !== undefined && origin >= since && origin <= now;
 	}
 	return { capture, matches, watch };

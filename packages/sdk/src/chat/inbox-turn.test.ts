@@ -27,7 +27,7 @@ describe("Inbox 主轮投影", () => {
 		store.acknowledgePending(pending.messageId, ["a"], pending.generation);
 		store.applyEvent(user("a"));
 		expect(store.getSnapshot()).toMatchObject({ phase: "running", providerTurn: null });
-		const active = { status: "active", startEventId: "run-a", previousEndEventId: null };
+		const active = { status: "active", startEventId: "run-a", previousEndEventId: null, inputEventId: "a" };
 		for (const event of [status("run-a", "running"), wait, status("resume", "running")]) {
 			store.applyEvent(event);
 			expect(store.getSnapshot().providerTurn).toEqual(active);
@@ -35,8 +35,66 @@ describe("Inbox 主轮投影", () => {
 		store.applyEvent(end);
 		store.applyEvent(user("b", "next_turn"));
 		store.applyEvent({ ...status("run-a", "running"), created_at: "2026-11-01T00:00:00Z" });
-		expect(store.getSnapshot().providerTurn).toEqual({ ...active, previousEndEventId: "end-a" });
+		expect(store.getSnapshot().providerTurn).toEqual({ ...active, previousEndEventId: "end-a", inputEventId: "b" });
 	});
+	it("等待项先占位，投递后按新的主输入核对，忽略已撤回和子线程的回显", () => {
+		const store = createSessionStore("s");
+		const b = user("b", "next_turn");
+		for (const event of [
+			...first,
+			{ ...b, metadata: { ...b.metadata, ma_delivery: "pending" } },
+			{ ...user("cancel"), metadata: { ma_delivery: "canceled" } },
+			{ ...user("thread"), metadata: { thread_id: "sthr_child" } },
+			user("steer", "steer"),
+			user("hint", "next_turn"),
+			wait,
+			status("resume", "running"),
+		])
+			store.applyEvent(event);
+		expect(store.getSnapshot().providerTurn).toMatchObject({ inputEventId: "a", startEventId: "run-a" });
+		store.applyEvent(end);
+		store.applyEvent(running);
+		expect(store.getSnapshot().providerTurn).toMatchObject({ inputEventId: undefined });
+		store.applyEvent(b);
+		store.applyEvent({ ...b, content: [{ type: "text", text: "更新" }] });
+		expect(store.getSnapshot().providerTurn).toMatchObject({ inputEventId: "b", startEventId: "run-b" });
+	});
+
+	it("主状态原位复用时，按主中断区分输入，多个未分隔的候选不能回退到 A", () => {
+		const store = createSessionStore("s");
+		const b = user("b", "next_turn");
+		for (const event of first) store.applyEvent(event);
+		for (const interrupted of [true, false]) {
+			store.beginReplay();
+			store.applyEvent(user("a"));
+			if (interrupted) store.applyEvent({ type: "interrupt", event_id: "i" });
+			store.applyEvent(b);
+			store.applyEvent({ ...first[1]!, created_at: "2026-11-01T00:01:00Z" });
+			store.finishReplay();
+			expect(store.getSnapshot().providerTurn).toMatchObject({
+				startEventId: "run-a",
+				previousEndEventId: null,
+				inputEventId: interrupted ? "b" : undefined,
+			});
+		}
+	});
+
+	it("连续流确认原位终态后原有输入失效，迟到的上一轮回显不能抢占新一轮", () => {
+		const store = createSessionStore("s");
+		for (const event of first) store.applyEvent(event);
+		store.applyEvent(status("run-a", "idle", "end_turn"));
+		store.applyEvent(status("run-a", "running"));
+		store.applyEvent({ ...user("a"), content: [{ type: "text", text: "更新 A" }] });
+		expect(store.getSnapshot().providerTurn).toMatchObject({ status: "active", inputEventId: undefined });
+		store.applyEvent(user("b", "next_turn"));
+		expect(store.getSnapshot().providerTurn).toMatchObject({
+			status: "active",
+			startEventId: "run-a",
+			previousEndEventId: null,
+			inputEventId: "b",
+		});
+	});
+
 	it("终态缺失事件 ID 时不能退回首轮标记", () => {
 		const store = createSessionStore("s");
 		for (const event of [...first, { ...end, event_id: undefined }, running]) store.applyEvent(event);

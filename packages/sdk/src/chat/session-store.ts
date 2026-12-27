@@ -25,7 +25,7 @@ import {
 	type TurnPhase,
 	transportPosition,
 } from "./projection.ts";
-import type { ProviderTurn } from "./provider-turn.ts";
+import { createTurnInputTracker, type ProviderTurn } from "./provider-turn.ts";
 
 export type { TurnPhase } from "./projection.ts";
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
@@ -152,6 +152,8 @@ export function createSessionStore(
 	let index = new Map<string, number>();
 	let replay: Entry[] | null = null;
 	let replayIndex = new Map<string, number>();
+	let inputs = createTurnInputTracker();
+	let replayInputs = createTurnInputTracker();
 	let overlays: Overlay[] = [];
 	let messageFiles = new Map<string, AttachmentRef[]>();
 	let approvalOverride: ToolApprovalsResponse | null = null;
@@ -182,7 +184,13 @@ export function createSessionStore(
 		);
 	}
 	function project() {
-		const { turnStart, ...projected } = projectEvents(entries, overlays, transformMessage, messageFiles);
+		const { turnStart, ...projected } = projectEvents(
+			entries,
+			overlays,
+			transformMessage,
+			messageFiles,
+			inputs.current().inputEventId,
+		);
 		const latestStatus = entries
 			.filter((entry) => entry.event.type === "session_status" && !threadIdOf(entry.event))
 			.sort((a, b) => compareEventUpdates(b, a))[0]?.event;
@@ -239,6 +247,9 @@ export function createSessionStore(
 		const transport = transportPosition(cursor) ?? previousEntry?.transport;
 		// reset 只重建 Provider 集合，不把已观察的历史提升为乐观发送之后的新状态。
 		// 正文仍使用本次回放的权威快照；这里只继承相同身份的首次位置与未变化快照的观察次序。
+		// 同 ID 终态可能被新 running 原位覆盖，先按实际观察顺序记录输入归属。
+		if (target === replay) replayInputs.observe(next);
+		else inputs.observe(next, true);
 		const entry = observeEntry(identity, next, known, transport);
 		placeEntry(target, targetIndex, entry, position);
 		return true;
@@ -257,6 +268,8 @@ export function createSessionStore(
 			index.clear();
 			replay = null;
 			replayIndex.clear();
+			inputs = createTurnInputTracker();
+			replayInputs = createTurnInputTracker();
 			overlays = [];
 			messageFiles = new Map();
 			approvalOverride = null;
@@ -317,12 +330,14 @@ export function createSessionStore(
 			return "applied";
 		},
 		beginReplay() {
+			replayInputs = createTurnInputTracker();
 			replay = [];
 			replayIndex = new Map();
 		},
 		finishReplay(cursor) {
 			if (replay) {
 				restoreDelivered(entries, replay, replayIndex);
+				inputs = replayInputs;
 				entries = replay;
 				index = replayIndex;
 				replay = null;

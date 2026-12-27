@@ -22,7 +22,8 @@ const channel = z.string().uuid();
 const contextId = z.number().int().positive().optional();
 export const SkydiveInputSchema = z.discriminatedUnion("op", [
 	// 桌面宿主已开始共享。这里只同步协作状态，不传窗口标识、画面或桌面操作权限。
-	z.object({ op: z.literal("share_open") }),
+	// 新客户端在收到通道并确认仍在共享后，用首次 share_renew 启用引导。
+	z.object({ op: z.literal("share_open"), defer_activation: z.boolean().optional() }),
 	z.object({ op: z.literal("share_renew"), channel }),
 	z.object({ op: z.literal("share_close"), channel }),
 	z.object({
@@ -38,7 +39,7 @@ export const SkydiveInputSchema = z.discriminatedUnion("op", [
 			.max(256),
 		enable_thinking: z.boolean(),
 	}),
-	z.object({ op: z.literal("open") }),
+	z.object({ op: z.literal("open"), screen_only: z.boolean().optional() }),
 	z.object({ op: z.literal("close"), channel }),
 	z.object({
 		op: z.literal("exchange"),

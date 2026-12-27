@@ -215,6 +215,7 @@ export function projectEvents(
 	overlays: OptimisticOverlay[],
 	transformMessage: MessageTransformer,
 	messageFiles?: ReadonlyMap<string, AttachmentRef[]>,
+	inputEventId?: string,
 ) {
 	let messages: ChatMessage[] = [];
 	const threads: Record<string, ChatMessage[]> = {};
@@ -222,7 +223,7 @@ export function projectEvents(
 	const { pending, matchedFiles } = splitOverlays(entries, overlays);
 	const observations = orderedObservations(entries, overlays);
 	const execution = phaseFromObservations(observations);
-	const providerTurn = execution.phase === "interrupted" ? null : projectProviderTurn(observations);
+	const providerTurn = execution.phase === "interrupted" ? null : projectProviderTurn(observations, inputEventId);
 	const turns = createMainTurnTracker();
 	let turnId: string | null = null;
 	let turnStart = { entry: 0, message: 0 };

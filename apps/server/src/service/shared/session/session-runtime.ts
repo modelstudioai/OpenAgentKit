@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import {
+	createTurnInputTracker,
 	type EventEntry,
 	type OptimisticOverlay,
 	projectPhase,
@@ -77,32 +78,59 @@ export class SessionRuntimeService {
 		return this.queueProgress(events).starts;
 	}
 
-	queueProgress(events: SessionEvent[], activeDetail = false, accepted?: ReadonlySet<string>) {
+	private queuePositions(events: SessionEvent[]) {
+		const positions = new Map<string, number>();
+		for (const [index, event] of events.entries()) {
+			if (!event.event_id || threadIdOf(event)) continue;
+			// 终态按首次出现定位。相同 ID 的更晚终态不能越过缺失段；用户回显按最后快照定位。
+			if (event.role === "user" || (this.eventEnded(event) && !positions.has(event.event_id)))
+				positions.set(event.event_id, index);
+		}
+		return positions;
+	}
+
+	queueProgress(
+		events: SessionEvent[],
+		activeDetail = false,
+		accepted?: ReadonlySet<string>,
+		priorInputByStatus?: ReadonlyMap<string, string>,
+	) {
+		const positions = this.queuePositions(events);
+		// 旧 running 早于用户输入创建并原位改为 idle 时，仅跳过受理排队前已见的输入。
+		const priorPosition = (event: SessionEvent) => {
+			const prior = event.event_id && priorInputByStatus?.get(event.event_id);
+			return prior ? (positions.get(prior) ?? -1) : -1;
+		};
+		let priorInput = -1;
 		const started = new Map<string, string | undefined>();
 		const awaitingRun = new Set<string>();
 		let missingInputAfter = -1;
 		let previousEnd = -1;
 		let next: QueueTransition | undefined;
-		const rememberMissingRun = () => {
-			const id = this.queueInputId(next?.user, accepted);
+		const finishSegment = (end?: SessionEvent) => {
+			if (!next) return;
+			const id = this.queueInputId(next.user, accepted);
 			if (id) awaitingRun.add(id);
+			// 相邻不同终态间的运行和回显可能都迟到。同一终态的重复快照不构成新轮。
+			const missing = end
+				? !next.user && (next.running || next.previousEnd !== end.event_id)
+				: next.running || activeDetail;
+			if (missing) missingInputAfter = previousEnd;
 		};
 		for (const [index, event] of events.entries()) {
 			if (threadIdOf(event)) continue;
 			if (this.eventEnded(event)) {
-				// 相邻不同终态间的运行和回显可能都迟到。同一终态的重复快照不构成新轮。
-				rememberMissingRun();
-				if (next && !next.user && (next.running || next.previousEnd !== event.event_id))
-					missingInputAfter = previousEnd;
+				finishSegment(event);
 				previousEnd = index;
+				priorInput = priorPosition(event);
 				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
+			if (index <= priorInput && this.deliveredInput(event)) continue;
 			if (next) next = this.observeQueueInput(next, event, started, accepted);
 		}
-		rememberMissingRun();
-		if (next && (next.running || activeDetail)) missingInputAfter = previousEnd;
-		return { starts: started, missingInputAfter, awaitingRun };
+		finishSegment();
+		return { starts: started, missingInputAfter, awaitingRun, positions };
 	}
 
 	private statusValues(event: SessionEvent) {
@@ -120,7 +148,9 @@ export class SessionRuntimeService {
 		let user = false;
 		let missingStart = false;
 		const prior = new Set<string>();
+		const inputs = createTurnInputTracker();
 		for (const event of events) {
+			inputs.observe(event);
 			const status = sessionStatusOf(event);
 			if (isMainTurnEnd(event)) {
 				if (first?.event_id) prior.add(first.event_id);
@@ -134,16 +164,30 @@ export class SessionRuntimeService {
 				missingStart ||= !first?.event_id;
 			} else user ||= this.deliveredInput(event) && !threadIdOf(event);
 		}
-		return { start: first?.event_id, boundary, prior, missingStart };
+		return { start: first?.event_id, boundary, prior, missingStart, ...inputs.current() };
 	}
 
 	activeTurnId(events: SessionEvent[]) {
 		return this.activeTurn(events).start;
 	}
 
-	matchesTurn(events: SessionEvent[], id: string, expectedBoundary?: string | null) {
-		const { start, boundary, prior, missingStart } = this.activeTurn(events);
+	matchesTurn(
+		events: SessionEvent[],
+		id?: string,
+		expectedBoundary?: string | null,
+		expectedInputId?: string,
+		observedInput?: (latest: string) => string | undefined,
+	) {
+		const { start, boundary, prior, missingStart, inputEventId, latestInputId, requiresInputId } =
+			this.activeTurn(events);
+		// 历史已覆盖分界，或重复出现同一个终态 ID 时，一对状态 ID 也不足以证明同轮。
+		if (start && requiresInputId && !expectedInputId) return false;
+		if (!id) return true;
 		if (id !== start || boundary === undefined) return false;
+		if (expectedInputId !== undefined) {
+			const current = inputEventId ?? (latestInputId && observedInput?.(latestInputId));
+			if (current !== expectedInputId) return false;
+		}
 		// 老客户端只有起始 ID。历史出现复用或前轮起点已被合并时，单个 ID 不足以唯一定位。
 		if (expectedBoundary === undefined) return !prior.has(id) && !missingStart;
 		return boundary === expectedBoundary;
@@ -184,10 +228,11 @@ export class SessionRuntimeService {
 	statusMarker(event?: SessionEvent, buffer?: EventBuffer, inboxHistory?: SessionEvent[]) {
 		if (!event) return "[]";
 		const marker = [...this.statusValues(event), this.statusCursor(event, buffer) ?? null];
-		// 第五项预留给分月采样。第六项记录受理时的前一主轮终态，running ID 去重后也能定位。
+		// 第五项预留给分月采样。第六、七项分别记录前一主轮终态与受理前已见的最后一条主输入。
 		if (inboxHistory) {
 			const previous = inboxHistory.findLast((item) => !threadIdOf(item) && this.eventEnded(item));
-			marker.push(null, previous?.event_id ?? null);
+			const input = inboxHistory.findLast((item) => !threadIdOf(item) && this.deliveredInput(item));
+			marker.push(null, previous?.event_id ?? null, input?.event_id ?? null);
 		}
 		return JSON.stringify(marker);
 	}
@@ -218,7 +263,11 @@ export class SessionRuntimeService {
 		const start = events.findIndex((item) => item.event_id === previous[0]);
 		if (start >= 0 && start < index && !events.slice(start, index).some((item) => this.eventEnded(item)))
 			return event.metadata?.event_status === "completed";
-		return this.queueStarts(events.slice(0, end)).has(id);
+		const prior =
+			typeof previous[0] === "string" && typeof previous[6] === "string"
+				? new Map([[previous[0], previous[6]]])
+				: undefined;
+		return this.queueProgress(events.slice(0, end), false, undefined, prior).starts.has(id);
 	}
 
 	requestFinished(
