@@ -62,6 +62,11 @@ describe("工具来源与清单展示", () => {
 			["local", "list"],
 		]);
 		expect(new Set(entries.map((p) => p.id)).size).toBe(3);
+		expect(entries.map((p) => p.toolRequest)).toEqual([
+			{ kind: "function_call", threadId: "thrd_a", eventId: "function_call-same" },
+			{ kind: "tool_call", threadId: "thrd_b", eventId: "tool_call-same" },
+			{ kind: "function_call", threadId: "thrd_c", eventId: "list" },
+		]);
 	});
 	it.each(["tool_call", "function_call", "mcp_call"])("%s 按回执生命周期区分未完成、失败与成功", (type) => {
 		const call = event(type, "id", { name: "read" });

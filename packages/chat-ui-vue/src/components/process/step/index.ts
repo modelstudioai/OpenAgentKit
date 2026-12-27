@@ -130,7 +130,7 @@ export const ProcessStep = defineComponent({
 		}
 		return () => {
 			const detail = slots.default;
-			const showStatus = !detail || props.state === "running" || props.state === "failed";
+			const showStatus = !detail || props.state !== "done";
 			const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`;
 			// 长工具名可能换行，状态图标、状态文案与展开箭头始终以第一行的行高为准。
 			const rowClass =

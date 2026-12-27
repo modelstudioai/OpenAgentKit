@@ -28,6 +28,7 @@ const pairs = [
 	"src/components/clarification-card/form.ts",
 	"src/components/tool-approval-card/presentation.ts",
 	"src/components/process/tool-summary/index.ts",
+	"src/components/process/execution-group/compact.ts",
 ].map((file) => ({ from: file, to: file }));
 for (const file of collectStrings(join(sourceRoot, "src/components"))) {
 	if (existsSync(join(targetRoot, dirname(file)))) pairs.push({ from: file, to: file });

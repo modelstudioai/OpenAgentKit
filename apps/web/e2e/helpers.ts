@@ -241,6 +241,21 @@ export async function openSessionList(page: Page): Promise<void> {
 	await expect(drawer).toBeVisible();
 }
 
+export async function selectProcessDisplay(page: Page, mode: "compact" | "detailed", screenshot?: string) {
+	await openSessionList(page);
+	await page.getByTestId("sidebar-user-trigger").click();
+	const trigger = page.getByTestId("process-display");
+	const option = page.getByTestId(`process-display-${mode}`);
+	if (!(await option.isVisible())) await trigger.click();
+	await expect(option).toBeInViewport({ ratio: 0.99 });
+	if (screenshot) await page.screenshot({ path: screenshot, animations: "disabled" });
+	await option.click();
+	await expect(trigger).toBeHidden();
+	await expect(page.getByTestId("sidebar-user-trigger")).toBeFocused();
+	if ((page.viewportSize()?.width ?? 1280) < 768)
+		await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
+}
+
 /** 真实滚轮 / 浏览器触摸手势向下浏览会话目录，包含首屏无滚动条的情况。 */
 export async function scrollSessionDirectoryDown(page: Page, touch: boolean) {
 	const root = page.getByTestId("session-directory-scroll");

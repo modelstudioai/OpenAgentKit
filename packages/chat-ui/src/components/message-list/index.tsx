@@ -25,6 +25,7 @@ import {
 	useAnchorRailSync,
 } from "../message-anchor-rail/index.tsx";
 import messageAnchorRailStrings from "../message-anchor-rail/strings.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import messageListStrings, { type MessageListStrings } from "./strings.ts";
@@ -102,6 +103,8 @@ const SCALE_TOGGLE_LOCK_MS = 500;
  * 非分窗路径与整体渲染逐字节一致（Fragment 不产生额外 DOM），既有结构断言不受影响。 */
 function MessageRows({
 	messages,
+	processDisplay,
+	toolWaits,
 	virtual,
 	variant,
 	onArtifactDownload,
@@ -119,6 +122,8 @@ function MessageRows({
 }: {
 	messages: ChatMessage[];
 	virtual: VirtualRowsState;
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	variant: MessageProps["variant"];
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
@@ -143,6 +148,8 @@ function MessageRows({
 				const content = (
 					<Message
 						message={message}
+						processDisplay={processDisplay}
+						toolWaits={message === messages.at(-1) ? toolWaits : undefined}
 						variant={variant}
 						onArtifactDownload={onArtifactDownload}
 						onArtifactOpen={onArtifactOpen}
@@ -268,6 +275,8 @@ function monotonicNow(): number {
 }
 
 interface MessageListProps {
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	messages: ChatMessage[];
 	/** workspace 将消息居中限制在阅读列内，并使用工作区消息样式。 */
 	variant?: MessageProps["variant"];
@@ -338,6 +347,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		scrollKey,
 		active = true,
 		historyCursor,
+		processDisplay,
+		toolWaits,
 		pending = false,
 		pendingLabel,
 		approvals,
@@ -715,6 +726,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 							key={scrollKey}
 							messages={messages}
 							virtual={virtual}
+							processDisplay={processDisplay}
+							toolWaits={toolWaits}
 							variant={variant}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}

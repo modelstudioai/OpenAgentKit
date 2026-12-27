@@ -13,6 +13,7 @@ import { FileCard } from "../file-card/index.tsx";
 import { ChevronDownIcon, CircleXIcon, InfoIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale, withIdentifierBreaks } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.tsx";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.tsx";
 import { isThreadRunning, SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
@@ -36,6 +37,8 @@ function displayValue(value: unknown, fallback: string): string {
 }
 
 export type MessageProps = {
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	message: ChatMessage;
 	/** workspace 使用右侧用户气泡与无外框的助手正文；默认保留双气泡。 */
 	variant?: "default" | "workspace";
@@ -485,6 +488,8 @@ function StreamingStatus({
 
 function MessageContent({
 	message,
+	processDisplay,
+	toolWaits,
 	onArtifactDownload,
 	onArtifactOpen,
 	onCopy,
@@ -509,6 +514,8 @@ function MessageContent({
 					<Fragment key={item.parts[0]?.id ?? `run:${index}`}>
 						<ExecutionGroup
 							parts={item.parts}
+							processDisplay={processDisplay}
+							toolWaits={toolWaits}
 							createdAt={message.createdAt}
 							messageStreaming={streaming}
 							ended={item.ended}
@@ -537,7 +544,9 @@ function MessageContent({
 					</div>
 				),
 			)}
-			{message.role === "assistant" && (streaming || message.status === "pending") ? (
+			{message.role === "assistant" &&
+			(streaming || message.status === "pending") &&
+			!(processDisplay === "compact" && tail && isProcessPart(tail)) ? (
 				<StreamingStatus parts={parts} strings={strings} multiAgent={multiAgent} />
 			) : null}
 			{text.trim() ? (

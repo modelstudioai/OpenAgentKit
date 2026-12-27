@@ -185,7 +185,7 @@
 		"process-execution-group": {
 			"file": "src/components/process/execution-group/index.ts",
 			"deps": ["kit-i18n", "process-step", "process-reasoning-block", "process-tool-call-card", "process-tool-summary"],
-			"extraFiles": ["src/components/process/execution-group/strings.ts"]
+			"extraFiles": ["src/components/process/execution-group/strings.ts", "src/components/process/execution-group/compact.ts"]
 		},
 		"process-sub-agent-card": {
 			"file": "src/components/process/sub-agent-card/index.ts",
