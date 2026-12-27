@@ -4,6 +4,7 @@ import { BrowserWindow, screen } from "electron";
 export class SkyControls {
 	private bar?: BrowserWindow;
 	private mode = "";
+	private navigation = 0;
 	constructor(private readonly act: (action: string) => void) {}
 	show(phase: string | undefined, mic: boolean, shared: boolean) {
 		const control = phase === "needs_input" ? "open" : phase === "paused" ? "resume" : "pause";
@@ -44,6 +45,8 @@ export class SkyControls {
 			});
 		}
 		const bar = this.bar;
+		// 同一浮栏会连续加载不同模式。被新页面替换的导航不能显示或销毁新页面。
+		const navigation = ++this.navigation;
 		const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
  <title>Skydive</title>
  <style>:root{color-scheme:light dark}body{font:menu;margin:0;height:44px;display:flex;align-items:center;justify-content:space-evenly;-webkit-app-region:drag}a{-webkit-app-region:no-drag;text-decoration:none;color:LinkText;padding:6px}</style>
@@ -52,10 +55,10 @@ export class SkyControls {
 		void bar
 			.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 			.then(() => {
-				if (bar === this.bar && !bar.isDestroyed()) bar.showInactive();
+				if (bar === this.bar && navigation === this.navigation && !bar.isDestroyed()) bar.showInactive();
 			})
 			.catch(() => {
-				if (this.bar === bar) this.close();
+				if (this.bar === bar && navigation === this.navigation) this.close();
 			});
 	}
 	close() {

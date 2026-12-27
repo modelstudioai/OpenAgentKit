@@ -1,4 +1,4 @@
-import type { SkydiveResult } from "@openagentkit/sdk/protocol";
+import { KitError, type SkydiveResult } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import type { SkyCommand } from "./host";
 
@@ -9,7 +9,7 @@ interface StreamOptions {
 	session: string;
 	request: (command: SkyCommand) => Promise<unknown>;
 	onEvent: (event: RealtimeEvent) => void;
-	onFailure: () => void;
+	onFailure: (reason?: "reconnect") => void;
 	onScreenError: () => void;
 }
 
@@ -58,10 +58,13 @@ export function createSkydiveStream(options: StreamOptions) {
 		opening ??= open();
 		return opening;
 	}
-	function fail() {
+	function fail(error?: unknown) {
 		if (signal.aborted) return;
 		stop();
-		options.onFailure();
+		const details = error instanceof KitError ? error.details : undefined;
+		if (details && typeof details === "object" && "reason" in details && details.reason === "voice_reconnect_required")
+			options.onFailure("reconnect");
+		else options.onFailure();
 	}
 	function receive(response: SkydiveResult, audioSent: boolean) {
 		if (!voice || !audioSent || signal.aborted) return;
@@ -90,8 +93,8 @@ export function createSkydiveStream(options: StreamOptions) {
 				signal,
 			);
 			receive(response, !!chunk.audio);
-		} catch {
-			fail();
+		} catch (error) {
+			fail(error);
 		} finally {
 			sending = false;
 			if (audio.length && !signal.aborted) void exchange();

@@ -405,6 +405,23 @@ export class SessionIndexService {
 		return row?.subject_id === subjectId ? row : null;
 	}
 
+	/** 引导提交前用同一语句重读成员权限、条目状态、会话归属和开关，避免交替读取旧值。 */
+	async steerAccess(sessionId: string, subjectId: string) {
+		const row = await this.db.read((manager) => {
+			const { query, scope } = this.accessibleSessions(manager, subjectId);
+			return query
+				.select("session.catalog_entry_id", "catalog_entry_id")
+				.addSelect("session.status", "status")
+				.addSelect("session.runtime_json", "runtime_json")
+				.addSelect(`CASE WHEN ${historical} THEN 'read' ELSE ${scope.permission} END`, "permission")
+				.andWhere({ session_id: sessionId })
+				.getRawOne<Pick<Row, "catalog_entry_id" | "status" | "runtime_json"> & { permission: AgentPermission }>();
+		});
+		if (!row) throw new KitError("not_found", "会话不存在");
+		if (row.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
+		return { ...row, textSteerEnabled: experienceSettings(row).text_steer_enabled === true };
+	}
+
 	async getDebugForSubject(sessionId: string, subjectId: string) {
 		const row = await this.getScoped(sessionId, "admin_debug");
 		return row?.subject_id === subjectId ? debugRow(row) : null;

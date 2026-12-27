@@ -2,8 +2,10 @@ import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createInbox } from "../src/gateway/bailian/inbox.ts";
 import { AgentAccessService } from "../src/service/shared/agent-access.ts";
+import { testConfig } from "./helpers/config.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { seedUsageMember } from "./helpers/usage-member.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 afterEach(() => {
@@ -248,6 +250,152 @@ it("客户端观察 A 后请求才到达 B，拒绝两种迟到的引导，匹�
 		expect(update).not.toHaveBeenCalled();
 		await direct(second);
 		await promote(second);
+		expect(send).toHaveBeenCalledOnce();
+		expect(update).toHaveBeenCalledOnce();
+	} finally {
+		await services.close();
+	}
+});
+
+it.each(["direct", "promote"])("%s 末次读取开关前目录已降权，阻止写入并保留等待项", async (mode) => {
+	const { services, db } = await fixture("mock", "main", (env) =>
+		testConfig({ ...env, KIT_AGENT_ACCESS_MODE: "enforced" }),
+	);
+	const { catalog, kitSessions, gateway, adminAgentAccess, sessionIndex } = services;
+	try {
+		const owner = "member_a";
+		const now = new Date().toISOString();
+		await seedUsageMember(
+			db,
+			{
+				member_id: owner,
+				username: owner,
+				display_name: owner,
+				has_password: true,
+				status: "active",
+				created_at: now,
+				updated_at: now,
+			},
+			"unused",
+		);
+		const entry = await catalog.create({
+			slug: "assistant",
+			display_name: "Assistant",
+			remote_agent_id: "agent_mock_assistant",
+		});
+		await catalog.setStatus("assistant", "listed");
+		const grant = (permission: "read" | "use", base_revision: number) =>
+			adminAgentAccess.save(
+				entry.id,
+				{
+					base_revision,
+					changes: [{ principal_type: "member", principal_id: owner, permission }],
+				},
+				"admin",
+			);
+		await grant("use", 0);
+		const { session_id: id } = await kitSessions.create(owner, { agent_slug: "assistant" });
+		await kitSessions.setTextSteer(owner, id, true);
+		await kitSessions.send(owner, id, { text: "多智能体 A" });
+		const hint = await kitSessions.send(owner, id, { text: "补充", delivery: "next_turn" });
+		const get = gateway.getSession.bind(gateway);
+		const read = sessionIndex.steerAccess.bind(sessionIndex);
+		vi.spyOn(gateway, "getSession")
+			.mockImplementationOnce(get)
+			.mockImplementationOnce(async (id) => {
+				vi.spyOn(sessionIndex, "steerAccess").mockImplementationOnce(async (...args) => {
+					await grant("read", 1);
+					return read(...args);
+				});
+				return get(id);
+			});
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const result =
+			mode === "direct"
+				? kitSessions.send(owner, id, { text: "只给 A", delivery: "steer" })
+				: kitSessions.inbox(owner, id, { action: "steer", event_id: hint.event_ids[0]! });
+		await expect(result).rejects.toMatchObject({ code: "forbidden" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		expect((await gateway.inbox!(id)).items[0]?.event_id).toBe(hint.event_ids[0]);
+	} finally {
+		await services.close();
+	}
+});
+
+it.each(["direct", "promote"])("%s 没有既有连接，首次水合时换轮也不能转移旧指令", async (mode) => {
+	const { services, id, hint } = await runningQueue();
+	const { sessions, kitSessions, gateway, buffers } = services;
+	try {
+		await sessions.closeStreams();
+		const list = gateway.listEvents.bind(gateway);
+		vi.spyOn(gateway, "listEvents").mockImplementationOnce(async (...args) => {
+			await gateway.interrupt(id);
+			await vi.waitFor(() => expect(buffers.get(id)?.latestStatus?.metadata?.status).toBe("running"));
+			return list(...args);
+		});
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const result =
+			mode === "direct"
+				? kitSessions.send("owner", id, { text: "只给 A", delivery: "steer" })
+				: kitSessions.inbox("owner", id, { action: "steer", event_id: hint });
+		await expect(result).rejects.toMatchObject({ code: "conflict" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		expect((await kitSessions.inbox("owner", id)).items[0]?.event_id).toBe(hint);
+	} finally {
+		await services.close();
+	}
+});
+
+it("历史去重且两轮 running 同名，使用前一轮终态区分迟到和本轮的两种引导", async () => {
+	const { services, id, hint, changeTurn } = await runningQueue();
+	const { gateway, kitSessions } = services;
+	try {
+		const first = services.buffers.get(id)!.latestStatus!.event_id!;
+		await changeTurn();
+		// 按 Provider 去重视图，只保留最新的同 ID running。
+		await services.sessions.closeStreams();
+		const list = gateway.listEvents.bind(gateway);
+		gateway.listEvents = async (...args) => {
+			const page = await list(...args);
+			const last = page.events.findLast((e) => e.type === "session_status" && e.metadata?.status === "running");
+			return {
+				...page,
+				events: page.events
+					.filter((e) => e.event_id !== first)
+					.map((e) => (e === last ? { ...e, event_id: first } : e)),
+			};
+		};
+		const boundary = (await gateway.listEvents(id)).events.findLast(
+			(e) => e.type === "session_status" && e.metadata?.status === "idle",
+		)!.event_id!;
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const direct = (expected_turn_boundary?: string | null) =>
+			kitSessions.send("owner", id, {
+				text: "补充",
+				delivery: "steer",
+				expected_turn_id: first,
+				expected_turn_boundary,
+			});
+		const promote = (expected_turn_boundary?: string | null) =>
+			kitSessions.inbox("owner", id, {
+				action: "steer",
+				event_id: hint,
+				expected_turn_id: first,
+				expected_turn_boundary,
+			});
+		for (const value of [null, undefined, "different"]) {
+			await expect(direct(value)).rejects.toMatchObject({ code: "conflict" });
+			await expect(promote(value)).rejects.toMatchObject({ code: "conflict" });
+		}
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		await direct(boundary);
+		await promote(boundary);
 		expect(send).toHaveBeenCalledOnce();
 		expect(update).toHaveBeenCalledOnce();
 	} finally {

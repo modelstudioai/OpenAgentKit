@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createSessionStore } from "@openagentkit/sdk/chat";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
@@ -149,7 +150,12 @@ it.each(["next_turn", "steer"] as const)("%s 超额后保留草稿，仍可撤�
 	function View() {
 		const [quota, setQuota] = useState<QuotaExceededDetails | null>(null);
 		const [draft, setDraft] = useState("保留这条草稿");
-		queue = useSessionInbox(client, "s", true, { quotaBlocked: !!quota, onQuotaExceeded: setQuota });
+		queue = useSessionInbox(client, "s", true, {
+			expectedTurnId: "run-a",
+			expectedTurnBoundary: null,
+			quotaBlocked: !!quota,
+			onQuotaExceeded: setQuota,
+		});
 		async function send(text: string, mode: "next_turn" | "steer") {
 			if (await queue.submit({ delivery: mode, text })) setDraft("");
 		}
@@ -349,7 +355,7 @@ it("明确拒绝排队时提示原因并保留引导，下一轮恢复，其他�
 		.mockRejectedValueOnce(new KitError("conflict", "unknown"));
 	const client = { supports: () => true, inbox: async () => ({ items: [] }), sendMessage } as unknown as KitClient;
 	function View({ running = true, enabled = false }: { running?: boolean; enabled?: boolean }) {
-		const queue = useSessionInbox(client, "s", running);
+		const queue = useSessionInbox(client, "s", running, { expectedTurnId: "run-a", expectedTurnBoundary: null });
 		return (
 			<>
 				<InboxPanel queue={queue} />
@@ -423,6 +429,93 @@ it("添加菜单可切换本会话引导，Skydive 协作期间锁定且解释�
 		expect(item().getAttribute("aria-disabled")).toBe("true");
 		await act(async () => item().click());
 		expect(onChange).toHaveBeenCalledOnce();
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
+
+it("新轮受理至 running 到达前保留草稿与显式排队，核实轮次后才能直接或从等待项引导", async () => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const store = createSessionStore("s");
+	store.setConnection("connected");
+	const pending = store.beginTurn({ text: "A" });
+	store.acknowledgePending(pending.messageId, ["a"], pending.generation);
+	store.applyEvent({ event_id: "a", type: "message", role: "user", content: [{ type: "text", text: "A" }] });
+	const item = { event_id: "B", seq: 1, version: 1, text: "下一项", editable: true };
+	const sendMessage = vi.fn(async () => ({ session_id: "s", accepted: true, event_ids: ["e"] }));
+	const updateInbox = vi.fn(async () => ({ accepted: true }));
+	const client = {
+		supports: () => true,
+		sendMessage,
+		updateInbox,
+		inbox: async () => ({ items: [item] }),
+	} as unknown as KitClient;
+	let queue!: ReturnType<typeof useSessionInbox>;
+	function View() {
+		const { providerTurn, turnRunning } = store.getSnapshot();
+		const target = providerTurn?.status === "active" ? providerTurn : undefined;
+		queue = useSessionInbox(client, "s", turnRunning, {
+			expectedTurnId: target?.startEventId,
+			expectedTurnBoundary: target?.previousEndEventId,
+		});
+		return (
+			<>
+				<InboxPanel queue={queue} steerEnabled />
+				<RunningInput
+					steer={{ enabled: true, forced: false, pending: false, onChange: vi.fn() }}
+					delivery={{
+						busy: queue.busy,
+						steerReady: queue.steerReady,
+						send: (text, delivery) => void queue.submit({ text, delivery }),
+					}}
+				/>
+			</>
+		);
+	}
+	const primary = () => node.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	const enter = () =>
+		act(async () => {
+			node
+				.querySelector('[aria-multiline="true"]')!
+				.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		});
+	const rowButton = () =>
+		Array.from(node.querySelectorAll<HTMLButtonElement>('[role="region"] button')).find(
+			(button) => button.textContent === zh.inbox.steer,
+		);
+	try {
+		await act(async () => root.render(<View />));
+		expect(store.getSnapshot().phase).toBe("running");
+		expect(primary().disabled).toBe(true);
+		expect(rowButton()).toBeUndefined();
+		await enter();
+		expect(node.textContent).toContain("保留这条草稿");
+		expect(await queue.submit({ delivery: "steer", text: "语音补充" })).toBe(false);
+		expect(await queue.submit({ action: "steer", event_id: "B" })).toBe(false);
+		expect(sendMessage).not.toHaveBeenCalled();
+		expect(updateInbox).not.toHaveBeenCalled();
+		const enqueue = node.querySelector<HTMLButtonElement>('[data-slot="button-group"] button[type="button"]')!;
+		expect(enqueue.disabled).toBe(false);
+		await act(async () => enqueue.click());
+		expect(sendMessage.mock.calls[0]?.at(1)).toMatchObject({ delivery: "next_turn" });
+		expect(sendMessage.mock.calls[0]?.at(1)).not.toHaveProperty("expected_turn_boundary");
+		store.applyEvent({ event_id: "run", type: "session_status", metadata: { status: "running" } });
+		await act(async () => root.render(<View />));
+		expect(primary().disabled).toBe(false);
+		await enter();
+		expect(sendMessage.mock.calls[1]?.at(1)).toMatchObject({
+			delivery: "steer",
+			expected_turn_id: "run",
+			expected_turn_boundary: null,
+		});
+		await act(async () => rowButton()!.click());
+		expect(updateInbox.mock.calls[0]?.at(1)).toMatchObject({
+			action: "steer",
+			expected_turn_id: "run",
+			expected_turn_boundary: null,
+		});
 	} finally {
 		await act(async () => root.unmount());
 		node.remove();
@@ -509,7 +602,10 @@ it("引导默认隐藏，开启后可直接引导或引导等待项，不影响�
 	} as unknown as KitClient;
 	const stop = vi.fn();
 	function UI({ running = true, steer = false }: { running?: boolean; steer?: boolean }) {
-		const queue = useSessionInbox(client, "s", running, { expectedTurnId: "run-a" });
+		const queue = useSessionInbox(client, "s", running, {
+			expectedTurnId: "run-a",
+			expectedTurnBoundary: "end-before",
+		});
 		return (
 			<>
 				<InboxPanel queue={queue} steerEnabled={steer} />
@@ -560,7 +656,7 @@ it("引导默认隐藏，开启后可直接引导或引导等待项，不影响�
 		await click("引导", 1);
 		expect(sendMessage.mock.calls).toMatchObject([
 			["s", { delivery: "next_turn", text: "补充" }],
-			["s", { delivery: "steer", text: "补充", expected_turn_id: "run-a" }],
+			["s", { delivery: "steer", text: "补充", expected_turn_id: "run-a", expected_turn_boundary: "end-before" }],
 		]);
 		expect(sendMessage.mock.calls[0]?.at(1)).not.toHaveProperty("expected_turn_id");
 		await click("编辑");
@@ -569,7 +665,7 @@ it("引导默认隐藏，开启后可直接引导或引导等待项，不影响�
 		await click("撤回");
 		expect(updateInbox.mock.calls).toMatchObject([
 			["s", { action: "edit", event_id: "evt_1", expected_version: 0 }],
-			["s", { action: "steer", event_id: "evt_1", expected_turn_id: "run-a" }],
+			["s", { action: "steer", event_id: "evt_1", expected_turn_id: "run-a", expected_turn_boundary: "end-before" }],
 			["s", { action: "withdraw", event_id: "evt_1" }],
 		]);
 		expect(stop).not.toHaveBeenCalled();

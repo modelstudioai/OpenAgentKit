@@ -2297,6 +2297,7 @@ export interface paths {
                         /** @enum {string} */
                         delivery?: "next_turn" | "steer";
                         expected_turn_id?: string;
+                        expected_turn_boundary?: string | null;
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -28913,6 +28914,7 @@ export interface paths {
                         action: "steer";
                         event_id: string;
                         expected_turn_id?: string;
+                        expected_turn_boundary?: string | null;
                     } | {
                         /** @enum {string} */
                         action: "withdraw";

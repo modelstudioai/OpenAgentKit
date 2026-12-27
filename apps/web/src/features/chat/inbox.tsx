@@ -238,7 +238,7 @@ export function InboxPanel({ queue, steerEnabled = false }: { queue: Queue; stee
 								position={i + 1}
 								item={item}
 								queue={queue}
-								steerEnabled={steerEnabled}
+								steerEnabled={steerEnabled && queue.steerReady}
 								locked={queue.busy || !!draft}
 								edit={() => setDraft({ event_id: item.event_id, text: item.text, version: item.version })}
 							/>

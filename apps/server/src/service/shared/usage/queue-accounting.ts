@@ -46,21 +46,28 @@ export class QueueObservation {
 		// 只看本次受理之后缺少输入的轮次，不能因更早的残缺历史阻塞后续排队。
 		const positions = new Map(events.map((event, index) => [event.event_id, index]));
 		const missingAfter = positions.get(progress.missingInputAfter ?? "") ?? -1;
+		const incomplete = (ids: string[], previous?: string, boundary?: SampledBoundary) => {
+			const missing = missingAfter >= (positions.get(previous ?? "") ?? 0);
+			const needsInput = progress.awaitingInput || missing || advancedPastBoundary(history, boundary);
+			return ids.some((id) => {
+				const waiting = unresolved(inputs.get(id), missing && (positions.get(id) ?? Infinity) < missingAfter);
+				return progress.awaitingRun.has(id) || (waiting && needsInput);
+			});
+		};
 		let sampled: SampledBoundary | undefined;
 		for (const request of requests) {
+			// 仅未决期间的普通新轮可能晚于账本月份。它有自己的受理月，不能替代前一轮的投递证据。
+			if (request.request_key.startsWith("message:")) {
+				months.add(request.created_at.slice(0, 7));
+				continue;
+			}
 			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
 			const started = ids.find((id) => progress.starts.has(id));
 			const marker = JSON.parse(request.previous_status ?? "[]") as [string?, ...unknown[]];
 			const boundary = marker[4] as SampledBoundary | undefined;
 			if (!started) {
 				this.unstarted.push(request);
-				const missing = missingAfter >= (positions.get(marker[0] ?? "") ?? 0);
-				const incomplete = progress.awaitingInput || missing || advancedPastBoundary(history, boundary);
-				this.incomplete ||= ids.some((id) => {
-					const input = inputs.get(id);
-					const waiting = unresolved(input, missing && (positions.get(id) ?? Infinity) < missingAfter);
-					return id === progress.awaitingRun || (waiting && incomplete);
-				});
+				this.incomplete ||= incomplete(ids, marker[0], boundary);
 				continue;
 			}
 			months.add(request.created_at.slice(0, 7));

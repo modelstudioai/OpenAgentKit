@@ -415,10 +415,12 @@ function chatApprovalGroup(
 
 function chatSessionIds(chat: UseChatResult, canExecute: boolean, id: string | null) {
 	const writableSession = canExecute ? id : null;
+	const target = chat.phase === "running" && chat.providerTurn?.status === "active" ? chat.providerTurn : null;
 	return {
 		writableSession,
 		liveSession: chat.connection === "connected" ? writableSession : null,
-		expectedTurnId: chat.providerTurn?.status === "active" ? chat.providerTurn.startEventId : undefined,
+		expectedTurnId: target?.startEventId,
+		expectedTurnBoundary: target?.previousEndEventId,
 	};
 }
 function draftEnabled(sessionId: string | null, canSend: boolean, updatingInbox: boolean) {
@@ -802,9 +804,14 @@ function ChatView({
 		branding,
 		...account,
 	};
-	const { writableSession, liveSession, expectedTurnId } = chatSessionIds(chat, canExecute, readableSessionId);
+	const { writableSession, liveSession, expectedTurnId, expectedTurnBoundary } = chatSessionIds(
+		chat,
+		canExecute,
+		readableSessionId,
+	);
 	const queue = useSessionInbox(client, writableSession, chat.turnRunning, {
 		expectedTurnId,
+		expectedTurnBoundary,
 		connected: !!liveSession,
 		quotaBlocked: !!quotaError,
 		onQuotaExceeded: setQuotaError,
@@ -930,7 +937,14 @@ function ChatView({
 				<ExperienceSender
 					steer={steer}
 					delivery={
-						canQueue ? { busy: queue.busy, queueBlocked: queue.queueBlocked, send: submitWhileRunning } : undefined
+						canQueue
+							? {
+									busy: queue.busy,
+									queueBlocked: queue.queueBlocked,
+									steerReady: queue.steerReady,
+									send: submitWhileRunning,
+								}
+							: undefined
 					}
 					key={draftScope}
 					localTools={

@@ -33,7 +33,7 @@ import { type DebugSessionTarget, SessionIndexService } from "./session-index.ts
 import { SessionMessageSyncService } from "./session-message-sync.ts";
 import { SessionMutations } from "./session-mutations.ts";
 import { type AcceptedTurn, SessionRuntimeService } from "./session-runtime.ts";
-import { SessionStreams } from "./session-streams.ts";
+import { SessionStreams, type SettledTurn } from "./session-streams.ts";
 import { ToolApprovalService } from "./tool-approvals.ts";
 import { WriteApprovalProof } from "./write-approval-proof.ts";
 
@@ -104,15 +104,17 @@ export class SessionService {
 		const latestBySession = new Map<string, Promise<void>>();
 		this.pendingOps = pendingOps;
 		const enqueueStream = messageSync.enqueueStream();
-		const enqueue = async (sessionId: string, triggerType: string, queuedEvent?: string) => {
+		const enqueue = async (sessionId: string, triggerType: string, identity?: SettledTurn) => {
 			if (!enqueueStream) return;
 			try {
-				const replica = await sessionIndex.replica(sessionId);
+				const suffix =
+					identity === undefined
+						? (await sessionIndex.replica(sessionId))?.lastEventAt || "_open"
+						: typeof identity === "string"
+							? `queued_${identity}`
+							: `resumed_${identity.resumedTerminal}`;
 				await enqueueStream({
-					// 自动切轮没有新的 HTTP 发送，不能只按侧栏时间去重。
-					webhookId: queuedEvent
-						? `sse_${sessionId}_queued_${queuedEvent}`
-						: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
+					webhookId: `sse_${sessionId}_${suffix}`,
 					sessionId,
 					triggerType,
 				});
@@ -144,12 +146,12 @@ export class SessionService {
 					console.error("[kit-server] 同步会话索引状态失败", error);
 				});
 			},
-			onLiveSettled: (sessionId, status, queuedEvent) => {
+			onLiveSettled: (sessionId, status, identity) => {
 				const write = latestBySession.get(sessionId) ?? Promise.resolve();
 				const pending = trackPending(
 					sessionId,
 					write.then(
-						() => enqueue(sessionId, `sse.${status}`, queuedEvent),
+						() => enqueue(sessionId, `sse.${status}`, identity),
 						() => undefined,
 					),
 				);
@@ -272,8 +274,8 @@ export class SessionService {
 	}
 
 	/** 删除和历史删除状态保护同时覆盖队列更新、引导偏好。 */
-	writeInbox<T>(sessionId: string, write: () => Promise<T>) {
-		return this.mutations.run(sessionId, write);
+	writeInbox<T>(sessionId: string, write: () => Promise<T>, origin?: ReturnType<SessionStreams["watchTurn"]>) {
+		return this.mutations.run(sessionId, origin ? () => this.streams.use(sessionId, write, origin) : write);
 	}
 
 	removeQueued(sessionId: string, eventId: string) {
@@ -286,8 +288,9 @@ export class SessionService {
 		return this.streams.readInbox(sessionId, () => query(sessionId));
 	}
 
-	watchTurn(sessionId: string, expectedTurnId?: string) {
-		return this.streams.watchTurn(sessionId, expectedTurnId);
+	watchTurn(sessionId: string, expectedTurnId?: string, boundary?: string | null) {
+		if (boundary !== undefined && !expectedTurnId) throw new KitError("invalid_request", "请同时指定引导目标轮次");
+		return this.streams.watchTurn(sessionId, expectedTurnId, boundary);
 	}
 
 	/** 等准入通过后再记录发送前游标。排队、同轮补充和幂等回放均不覆盖活动轮。 */
@@ -314,51 +317,57 @@ export class SessionService {
 		origin = input.delivery === "steer" ? this.watchTurn(sessionId) : undefined,
 	) {
 		return this.mutations.run(sessionId, () =>
-			this.streams.use(sessionId, async () => {
-				await authorize?.();
-				if (
-					deriveApprovalState(this.buffers.get(sessionId)?.events ?? [], this.buffers.get(sessionId)?.latestStatus)
-						.requires_action
-				)
-					throw new KitError("conflict", "请先处理工具审批");
-				const { attachments, skills, writeTarget, ...rest } = input;
-				const sendInput = await this.prepareMessage(sessionId, rest, skills, writeTarget);
-				// 客户端对首条消息会同时传建会话 files 与消息 attachments：已绑定的只落关联，不重复挂载。
-				const requested = attachments ?? [];
-				const session = await this.sessionIndex.get(sessionId);
-				const stored = session?.files ?? [];
-				const bound = stored.filter((f) => requested.some((r) => r.file_id === f.file_id));
-				const boundIds = new Set(bound.map((f) => f.file_id));
-				const mounts = await this.prepareMounts(
-					sessionId,
-					requested.filter((f) => !boundIds.has(f.file_id)),
-				);
-				const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
-				const submit = () => {
-					onProviderSend?.();
-					return this.gateway.sendMessage(sessionId, sendInput);
-				};
-				// Inbox 的受理 ID 不能建立或替换本页主消息的本机授权。
-				const send = sendInput.delivery ? submit : () => this.writeProof.send(sessionId, sendInput.text, track, submit);
-				let turn: Omit<AcceptedTurn, "eventIds"> | undefined;
-				const dispatch = async (startsTurn: boolean) => {
-					if (startsTurn) turn = this.turnBeforeSend(sessionId, rest.clientMessageId);
-					const accepted = await send();
-					if (!startsTurn && sendInput.delivery === "next_turn")
-						this.streams.expectQueued(sessionId, accepted.event_ids);
-					return accepted;
-				};
-				const result = await this.sendWithMounts(
-					sessionId,
-					mounts,
-					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, dispatch, authorize, origin),
-					bound,
-					authorize,
-				);
-				if (turn) this.streams.acceptTurn(sessionId, { ...turn, eventIds: result.event_ids });
-				await this.sessionIndex.touch(sessionId);
-				return result;
-			}),
+			this.streams.use(
+				sessionId,
+				async () => {
+					await authorize?.();
+					if (
+						deriveApprovalState(this.buffers.get(sessionId)?.events ?? [], this.buffers.get(sessionId)?.latestStatus)
+							.requires_action
+					)
+						throw new KitError("conflict", "请先处理工具审批");
+					const { attachments, skills, writeTarget, ...rest } = input;
+					const sendInput = await this.prepareMessage(sessionId, rest, skills, writeTarget);
+					// 客户端对首条消息会同时传建会话 files 与消息 attachments：已绑定的只落关联，不重复挂载。
+					const requested = attachments ?? [];
+					const session = await this.sessionIndex.get(sessionId);
+					const stored = session?.files ?? [];
+					const bound = stored.filter((f) => requested.some((r) => r.file_id === f.file_id));
+					const boundIds = new Set(bound.map((f) => f.file_id));
+					const mounts = await this.prepareMounts(
+						sessionId,
+						requested.filter((f) => !boundIds.has(f.file_id)),
+					);
+					const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
+					const submit = () => {
+						onProviderSend?.();
+						return this.gateway.sendMessage(sessionId, sendInput);
+					};
+					// Inbox 的受理 ID 不能建立或替换本页主消息的本机授权。
+					const send = sendInput.delivery
+						? submit
+						: () => this.writeProof.send(sessionId, sendInput.text, track, submit);
+					let turn: Omit<AcceptedTurn, "eventIds"> | undefined;
+					const dispatch = async (startsTurn: boolean) => {
+						if (startsTurn) turn = this.turnBeforeSend(sessionId, rest.clientMessageId);
+						const accepted = await send();
+						if (!startsTurn && sendInput.delivery === "next_turn")
+							this.streams.expectQueued(sessionId, accepted.event_ids);
+						return accepted;
+					};
+					const result = await this.sendWithMounts(
+						sessionId,
+						mounts,
+						() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, dispatch, authorize, origin),
+						bound,
+						authorize,
+					);
+					if (turn) this.streams.acceptTurn(sessionId, { ...turn, eventIds: result.event_ids });
+					await this.sessionIndex.touch(sessionId);
+					return result;
+				},
+				origin,
+			),
 		);
 	}
 

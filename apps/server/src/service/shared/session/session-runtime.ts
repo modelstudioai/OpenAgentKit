@@ -8,6 +8,8 @@ import {
 } from "@openagentkit/sdk/chat";
 import {
 	deriveApprovalState,
+	isMainTurnEnd,
+	isProviderRunning,
 	type SessionEvent,
 	sessionStatusOf,
 	stableEventId,
@@ -77,25 +79,32 @@ export class SessionRuntimeService {
 
 	queueProgress(events: SessionEvent[], activeDetail = false, accepted?: ReadonlySet<string>) {
 		const started = new Map<string, string | undefined>();
+		const awaitingRun = new Set<string>();
 		let missingInputAfter: string | undefined;
 		let next: QueueTransition | undefined;
+		const rememberMissingRun = () => {
+			const id = this.queueInputId(next?.user, accepted);
+			if (id) awaitingRun.add(id);
+		};
 		for (const event of events) {
 			if (threadIdOf(event)) continue;
 			if (this.eventEnded(event)) {
-				// 即使新轮已经结束，缺失的用户回显也不能让新终态覆盖原分界。
+				// 后续终态不能覆盖前一段尚未凑齐的运行与输入证据。
+				rememberMissingRun();
 				missingInputAfter = next?.running ? next.previousEnd : missingInputAfter;
 				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
 			if (next) next = this.observeQueueInput(next, event, started, accepted);
 		}
+		rememberMissingRun();
 		const awaitingInput = Boolean(next && (next.running || activeDetail));
 		return {
 			starts: started,
 			// 切轮的两个事件可能分批抵达，不能在此时将新轮累计计入旧月。
 			missingInputAfter: awaitingInput ? (next?.previousEnd ?? missingInputAfter) : missingInputAfter,
 			awaitingInput,
-			awaitingRun: this.queueInputId(next?.user, accepted),
+			awaitingRun,
 		};
 	}
 
@@ -107,14 +116,37 @@ export class SessionRuntimeService {
 		return JSON.stringify(this.statusValues(event));
 	}
 
-	/** 与 SDK providerTurn.startEventId 对齐，审批恢复时仍取同轮第一次 running。 */
-	activeTurnId(events: SessionEvent[]) {
-		let start: string | undefined;
+	/** 与 SDK providerTurn 对齐，审批恢复时仍取同轮第一次 running。 */
+	private activeTurn(events: SessionEvent[]) {
+		let first: SessionEvent | undefined;
+		let boundary: string | null | undefined = null;
+		let user = false;
+		let missingStart = false;
+		const prior = new Set<string>();
 		for (const event of events) {
-			if (this.eventEnded(event)) start = undefined;
-			else if (sessionStatusOf(event) === "running") start ??= event.event_id;
+			if (threadIdOf(event)) continue;
+			if (isMainTurnEnd(event)) {
+				if (first?.event_id) prior.add(first.event_id);
+				missingStart ||= user && !first?.event_id;
+				boundary = event.event_id || undefined;
+				first = undefined;
+				user = false;
+			} else if (isProviderRunning(sessionStatusOf(event))) first ??= event;
+			else if (this.deliveredInput(event)) user = true;
 		}
-		return start;
+		return { start: first?.event_id, boundary, prior, missingStart };
+	}
+
+	activeTurnId(events: SessionEvent[]) {
+		return this.activeTurn(events).start;
+	}
+
+	matchesTurn(events: SessionEvent[], id: string, expectedBoundary?: string | null) {
+		const { start, boundary, prior, missingStart } = this.activeTurn(events);
+		if (id !== start || boundary === undefined) return false;
+		// 老客户端只有起始 ID。历史出现复用或前轮起点已被合并时，单个 ID 不足以唯一定位。
+		if (expectedBoundary === undefined) return !prior.has(id) && !missingStart;
+		return boundary === expectedBoundary;
 	}
 
 	/** 轮次按主会话的终态分隔，等待审批与恢复 running 均不换轮。 */

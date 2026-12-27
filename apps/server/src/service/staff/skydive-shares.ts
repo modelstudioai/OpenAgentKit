@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { KitError } from "@openagentkit/sdk/protocol";
+import { KitError, type SkydiveResult } from "@openagentkit/sdk/protocol";
 
 const shareLifetime = 30_000;
 type Share = { session: string; channel: string; expires: number; timer: NodeJS.Timeout };
@@ -7,6 +7,28 @@ type Share = { session: string; channel: string; expires: number; timer: NodeJS.
 /** 每位成员只有一个当前共享目标。这里只记录临时引导状态，不控制桌面权限。 */
 export class SkydiveShares {
 	private readonly byOwner = new Map<string, Share>();
+	private readonly pending = { share_open: new Map<string, symbol>(), open: new Map<string, symbol>() };
+
+	/** 同一成员的语音、共享各自按到达顺序开通。过期或已取消的请求不能替换现有通道。 */
+	async openLatest(
+		owner: string,
+		kind: keyof SkydiveShares["pending"],
+		authorize: () => Promise<unknown>,
+		start: () => SkydiveResult | Promise<SkydiveResult>,
+		signal?: AbortSignal,
+	) {
+		const opening = this.pending[kind];
+		const attempt = Symbol();
+		opening.set(owner, attempt);
+		try {
+			await authorize();
+			if (opening.get(owner) !== attempt || signal?.aborted)
+				throw new KitError("conflict", "实时协作请求已失效，请核对当前会话");
+			return start();
+		} finally {
+			if (opening.get(owner) === attempt) opening.delete(owner);
+		}
+	}
 
 	active(owner: string, session: string) {
 		const share = this.byOwner.get(owner);
@@ -33,6 +55,8 @@ export class SkydiveShares {
 	}
 
 	clear() {
+		this.pending.open.clear();
+		this.pending.share_open.clear();
 		for (const share of this.byOwner.values()) clearTimeout(share.timer);
 		this.byOwner.clear();
 	}

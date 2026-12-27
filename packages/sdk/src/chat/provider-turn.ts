@@ -1,8 +1,19 @@
-import { isProviderRunning, type SessionEvent, sessionStatusOf, stopReasonOf } from "../protocol/events.ts";
+import {
+	isMainTurnEnd,
+	isProviderRunning,
+	type SessionEvent,
+	sessionStatusOf,
+	stopReasonOf,
+} from "../protocol/events.ts";
 
 /** 根据主会话状态事件得到的本轮执行信息。无法核对时间时保留正常完成证据，时长为 null。 */
 export type ProviderTurn =
-	| { status: "active"; startEventId: string }
+	| {
+			status: "active";
+			startEventId: string;
+			/** 上一主轮终态事件 ID。首轮为 null，无法核实为 undefined。 */
+			previousEndEventId?: string | null;
+	  }
 	| { status: "completed"; startEventId: string; activeMs: number | null };
 
 interface Execution {
@@ -29,6 +40,10 @@ function stopRunning(current: Execution, at: number) {
 	current.pausedAt = at;
 }
 
+function isPaused(status: string, reason: unknown) {
+	return status === "rescheduling" || (status === "idle" && reason === "requires_action");
+}
+
 function completeTurn(current: Execution, status: string, reason: unknown, at: number): ProviderTurn | null {
 	if (status !== "idle" || reason !== "end_turn" || !current.startEventId) return null;
 	const activeMs = current.pausedAt !== undefined && at >= current.pausedAt ? current.activeMs : null;
@@ -38,6 +53,7 @@ function completeTurn(current: Execution, status: string, reason: unknown, at: n
 /** 复用事件账本的顺序。只累计 Provider 声明运行的区间，乐观消息与连接状态不参与。 */
 export function projectProviderTurn(observations: readonly { event: SessionEvent }[]): ProviderTurn | null {
 	let current: Execution | undefined;
+	let previousEndEventId: string | null | undefined = null;
 	let completed: ProviderTurn | null = null;
 	for (const { event } of observations) {
 		const status = sessionStatusOf(event);
@@ -47,13 +63,17 @@ export function projectProviderTurn(observations: readonly { event: SessionEvent
 			completed = null;
 			continue;
 		}
+		// 重连历史可能只保留复用 ID 的最新 running，此时仍须保留该事件之前的主轮终态。
+		if (isMainTurnEnd(event)) previousEndEventId = event.event_id || undefined;
 		if (!current) continue;
 		const reason = stopReasonOf(event)?.type;
 		const at = Date.parse(event.created_at ?? "");
 		stopRunning(current, at);
-		if (status === "rescheduling" || (status === "idle" && reason === "requires_action")) continue;
+		if (isPaused(status, reason)) continue;
 		completed = completeTurn(current, status, reason, at);
 		current = undefined;
 	}
-	return current?.startEventId ? { status: "active", startEventId: current.startEventId } : completed;
+	return current?.startEventId
+		? { status: "active", startEventId: current.startEventId, previousEndEventId }
+		: completed;
 }

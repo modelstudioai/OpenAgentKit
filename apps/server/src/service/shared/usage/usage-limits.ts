@@ -52,7 +52,7 @@ interface Collection {
 	unconfirmed: Set<string>;
 }
 type Accepted = { event_ids: string[] };
-type DeliveryOrigin = { expectedTurnId?: string; unchanged: () => boolean };
+type DeliveryOrigin = { expectedTurnId?: string; expectedTurnBoundary?: string | null; unchanged: () => boolean };
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
 type Admission = {
 	send: (startsTurn: boolean) => Promise<Accepted>;
@@ -325,8 +325,9 @@ export class UsageLimitService {
 		const id = input.clientMessageId ?? randomUUID();
 		const message = `message:${id}`;
 		const inbox = `inbox:${id}`;
-		const payload = [input.delivery, input.text];
+		const payload: (string | null | undefined)[] = [input.delivery, input.text];
 		if (origin?.expectedTurnId) payload.push(origin.expectedTurnId);
+		if (origin?.expectedTurnBoundary !== undefined) payload.push(origin.expectedTurnBoundary);
 		return this.execute(
 			sessionId,
 			input.delivery ? inbox : message,
@@ -470,9 +471,13 @@ export class UsageLimitService {
 		};
 	}
 
+	private async laterInputs(row: UsageLimitSession) {
+		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return [];
+		return this.accounting.laterInputs(row.session_id, resetAtFor(row.admission_month));
+	}
+
 	private async queueObservation(row: UsageLimitSession, info: GatewaySessionInfo) {
-		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return;
-		const requests = await this.accounting.laterInbox(row.session_id, resetAtFor(row.admission_month));
+		const requests = await this.laterInputs(row);
 		if (!requests.length) return;
 		if (info.status === "deleted") return new QueueObservation(requests);
 		const { events, latestStatus } = await this.history(row.session_id);
@@ -533,6 +538,8 @@ export class UsageLimitService {
 			result.details.set(sessionId, info);
 		} catch {
 			// 不回传 Provider 异常或将旧快照伪装成本次成功；迟到结果不会写入基线。
+			// 远端暂不可读时，本机已受理的跨月任务仍需后续对账，普通新发不能清空基线。
+			if ((await this.laterInputs(row)).length) result.unconfirmed.add(sessionId);
 			result.observations.set(sessionId, { tokens: false, active_seconds: false });
 		}
 	}
@@ -926,7 +933,11 @@ export class UsageLimitService {
 			const { events, latestStatus } = await this.history(sessionId).catch(() => {
 				throw conflict();
 			});
-			if (origin?.expectedTurnId && origin.expectedTurnId !== this.runtime.activeTurnId(events)) throw conflict();
+			if (
+				origin?.expectedTurnId &&
+				!this.runtime.matchesTurn(events, origin.expectedTurnId, origin.expectedTurnBoundary)
+			)
+				throw conflict();
 			return {
 				boundary: this.runtime.deliveryBoundary(events),
 				ended: latestStatus && this.runtime.eventEnded(latestStatus),
@@ -1074,8 +1085,9 @@ export class UsageLimitService {
 					month: monthKey(admittedAt),
 					previousStatus,
 					now: admittedAt.toISOString(),
-					// 排队预留独立 Turn，账本的活动月等历史证实切轮后再更新。
-					continuation: continuation || queued,
+					// 排队切轮未确认期间也可受理不限量的普通新轮。保留原账期与累计基线，
+					// 依据已受理回执在证据齐全后一次分摊；新轮仍独立登记 Turn。
+					continuation: continuation || queued || collected.unconfirmed.has(sessionId),
 					available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
 				});
 				return { reject, rollbackTurn };

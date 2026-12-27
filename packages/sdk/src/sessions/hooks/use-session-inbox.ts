@@ -7,6 +7,8 @@ type Delivery = InboxAction | { delivery: "next_turn" | "steer"; text: string; s
 type InboxOptions = {
 	/** 主轮初次 running 事件 ID。对同一输入的延迟回调保留提交时的目标。 */
 	expectedTurnId?: string;
+	/** 主轮之前的终态 ID，已确认首轮传 null，未核实时只允许排队、编辑和撤回。 */
+	expectedTurnBoundary?: string | null;
 	connected?: boolean;
 	quotaBlocked?: boolean;
 	onQuotaExceeded?: (details: QuotaExceededDetails) => void;
@@ -17,6 +19,7 @@ type Scope = {
 	writing: boolean;
 	refresh?: (poll?: boolean) => void;
 };
+const isSteer = (input: Delivery) => ("delivery" in input ? input.delivery : input.action) === "steer";
 const isQueued = (input: Delivery) => "delivery" in input && input.delivery === "next_turn";
 function queueRejected(input: Delivery, error: unknown) {
 	if (!isQueued(input) || !(error instanceof KitError)) return false;
@@ -37,8 +40,8 @@ function messageId() {
 	return `cm_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function deliver(client: KitClient, id: string, input: Delivery, expectedTurnId?: string) {
-	const target = expectedTurnId ? { expected_turn_id: expectedTurnId } : {};
+async function deliver(client: KitClient, id: string, input: Delivery, options: InboxOptions) {
+	const target = { expected_turn_id: options.expectedTurnId, expected_turn_boundary: options.expectedTurnBoundary };
 	if ("delivery" in input) {
 		const reply = await client.sendMessage(id, {
 			...input,
@@ -60,6 +63,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	const [busy, setBusy] = useState(false);
 	const [blockedId, blockQueue] = useState<string | null>(null);
 	const queueBlocked = running && id !== null && blockedId === id;
+	const steerReady = running && !!options.expectedTurnId && options.expectedTurnBoundary !== undefined;
 	const scope = useRef<Scope | null>(null);
 	const [notice, setNotice] = useState<"sent" | "queued" | "error" | "changed" | null>(null);
 	// SSE 暂断仅暂停读取和新操作。已发出的 HTTP 写入仍由原身份、原会话核对回执。
@@ -130,6 +134,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	function writableScope(input: Delivery) {
 		const current = scope.current;
 		if (!connected || !current || current.client !== client || current.id !== id || current.writing) return;
+		if (!steerReady && isSteer(input)) return;
 		if (queueBlocked && isQueued(input)) return;
 		if (quotaBlocked && ("delivery" in input || input.action === "steer")) return;
 		return current;
@@ -147,7 +152,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 		setBusy(true);
 		setNotice(null);
 		try {
-			const status = await deliver(client, current.id, input, options.expectedTurnId);
+			const status = await deliver(client, current.id, input, options);
 			if (current !== scope.current) return false;
 			setNotice(status);
 			return true;
@@ -166,6 +171,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 		items,
 		busy: busy || (!!id && !connected),
 		queueBlocked,
+		steerReady,
 		notice: notice ?? (queueBlocked ? ("turnRunning" as const) : null),
 		failed: state?.id === id && state.failed,
 		submit,

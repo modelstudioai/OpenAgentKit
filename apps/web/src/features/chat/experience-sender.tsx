@@ -124,6 +124,7 @@ interface ExperienceSenderProps {
 	delivery?: {
 		busy: boolean;
 		queueBlocked?: boolean;
+		steerReady?: boolean;
 		send: (text: string, mode: "next_turn" | "steer", skills?: string[]) => void;
 	};
 	sending?: boolean;
@@ -151,10 +152,17 @@ function deliveryControls(
 ) {
 	const busy = sending || !!delivery?.busy;
 	const queueDisabled = busy || !!delivery?.queueBlocked;
+	const steerDisabled = busy || !!steer?.unavailable || delivery?.steerReady === false;
 	const submitDisabled = delivery
-		? !!steer?.pending || (steer?.enabled ? busy || !!steer.unavailable : queueDisabled)
+		? !!steer?.pending || (steer?.enabled ? steerDisabled : queueDisabled)
 		: busy || !canSend;
 	return { queueDisabled, submitDisabled };
+}
+
+function deliveryPrompt(steer?: SteerControl, ready?: boolean) {
+	if (!steer?.enabled) return "inbox.placeholder";
+	if (steer.unavailable) return "inbox.steerUnavailable";
+	return ready === false ? "inbox.steerWaiting" : "inbox.steerPlaceholder";
 }
 
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
@@ -191,7 +199,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	const steerEnabled = steer?.enabled === true;
 	const { queueDisabled, submitDisabled } = deliveryControls(delivery, steer, sending || processing, canSend);
 	const placeholder = delivery
-		? t(steer?.unavailable ? "inbox.steerUnavailable" : steerEnabled ? "inbox.steerPlaceholder" : "inbox.placeholder")
+		? t(deliveryPrompt(steer, delivery.steerReady))
 		: compactPlaceholder
 			? t("sender.placeholderMobile")
 			: undefined;

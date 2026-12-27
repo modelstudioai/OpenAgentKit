@@ -20,6 +20,32 @@ const running = status("run-b", "running");
 const wait = status("wait-b", "idle", "requires_action");
 
 describe("Inbox 主轮投影", () => {
+	it("首轮等到 running 才有目标，审批恢复不切轮，后续轮复用同一 ID 仍保留不同边界", () => {
+		const store = createSessionStore("s");
+		store.setConnection("connected");
+		const pending = store.beginTurn({ text: "a" });
+		store.acknowledgePending(pending.messageId, ["a"], pending.generation);
+		store.applyEvent(user("a"));
+		expect(store.getSnapshot()).toMatchObject({ phase: "running", providerTurn: null });
+		const active = { status: "active", startEventId: "run-a", previousEndEventId: null };
+		for (const event of [status("run-a", "running"), wait, status("resume", "running")]) {
+			store.applyEvent(event);
+			expect(store.getSnapshot().providerTurn).toEqual(active);
+		}
+		store.applyEvent(end);
+		store.applyEvent(user("b", "next_turn"));
+		store.applyEvent({ ...status("run-a", "running"), created_at: "2026-11-01T00:00:00Z" });
+		expect(store.getSnapshot().providerTurn).toEqual({ ...active, previousEndEventId: "end-a" });
+	});
+	it("终态缺失事件 ID 时不能退回首轮标记", () => {
+		const store = createSessionStore("s");
+		for (const event of [...first, { ...end, event_id: undefined }, running]) store.applyEvent(event);
+		expect(store.getSnapshot().providerTurn).toEqual({
+			status: "active",
+			startEventId: "run-b",
+			previousEndEventId: undefined,
+		});
+	});
 	it("排队项先占位再实际投递，旧轮回复不会排在新用户消息后，后续同 ID 快照不再移动气泡", () => {
 		const store = createSessionStore("s");
 		const b = user("b", "next_turn");
@@ -130,7 +156,7 @@ describe("Inbox 主轮投影", () => {
 		store.finishReplay();
 		expect(store.getSnapshot()).toMatchObject({
 			phase: "requires_action",
-			providerTurn: { status: "active", startEventId: "same" },
+			providerTurn: { status: "active", startEventId: "same", previousEndEventId: "end" },
 		});
 	});
 });

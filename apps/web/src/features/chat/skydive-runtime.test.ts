@@ -22,6 +22,21 @@ it("语音控制按桌面和云端分别判断，普通进度不切换任务，�
 	expect(scope.matches("delegate")).toBe(false);
 });
 
+it("云端换轮复用相同 running ID 时，旧的引导和委派不能作用于下一轮", () => {
+	const state = { control: 1, id: "task", source: "窗口", phase: "paused", automatic: false, summary: "" };
+	const chat = {
+		phase: "running",
+		providerTurn: { status: "active", startEventId: "r", previousEndEventId: null },
+	} as UseChatResult;
+	const scope = createVoiceContext(() => ({ state, props: { chat } }));
+	const first = scope.capture();
+	chat.providerTurn = { status: "active", startEventId: "r", previousEndEventId: "end-a" };
+	expect(scope.matches("steer", first)).toBe(false);
+	expect(scope.matches("delegate", first)).toBe(false);
+	expect(scope.matches("resume", first)).toBe(true);
+	expect(scope.matches("steer", scope.capture())).toBe(true);
+});
+
 it("接管对两条在途推理逐项发出取消，旧响应不得回填到恢复的任务", async () => {
 	const signals: AbortSignal[] = [];
 	const replies: Array<() => void> = [];

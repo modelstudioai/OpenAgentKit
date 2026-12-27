@@ -42,9 +42,10 @@ class VoiceContext {
 	private offset = 0;
 	private readonly spans: { start: number; context?: number }[] = [];
 	private readonly responses = new Map<string, number | undefined>();
+	private readonly starts = new Set<string>();
 	private speech?: number;
 	private outstanding = 0;
-	private current?: number;
+	private unresolved = 0;
 
 	append(audio: string, context?: number) {
 		if (!this.spans.length || this.spans.at(-1)?.context !== context) {
@@ -55,12 +56,15 @@ class VoiceContext {
 		this.offset += Buffer.byteLength(audio, "base64") / 32;
 	}
 
-	start(ms: unknown) {
-		this.current = undefined;
+	start(ms: unknown, eventId: unknown, itemId: unknown) {
+		const keys = [eventId, itemId].flatMap((id, i) => (typeof id === "string" && id ? [`${i}:${id}`] : []));
+		if (keys.some((key) => this.starts.has(key))) return false;
+		for (const key of keys) this.starts.add(key);
+		while (this.starts.size > 256) this.starts.delete(this.starts.values().next().value!);
 		// 起音和工具续答都可能各自产生 response.created。全部重叠响应到齐前不再分配控制身份。
 		if (++this.outstanding > 1) {
 			this.speech = undefined;
-			return;
+			return true;
 		}
 		// 未返回起点时只认从未切换过的单一目标，避免借用当前目标。
 		this.speech =
@@ -69,29 +73,33 @@ class VoiceContext {
 				: this.spans.length === 1
 					? this.spans[0]?.context
 					: undefined;
+		return true;
 	}
 
 	reply() {
 		// 工具回填没有新口头授权。续答和 VAD 响应重叠时，不能靠抵达顺序选择其一。
 		this.outstanding++;
 		this.speech = undefined;
-		this.current = undefined;
 	}
 
 	response(id: unknown) {
 		if (typeof id === "string" && this.responses.has(id)) return;
-		this.current = this.outstanding === 1 ? this.speech : undefined;
+		const origin = this.outstanding === 1 ? this.speech : undefined;
 		if (this.outstanding) this.outstanding--;
+		this.unresolved = this.outstanding ? this.unresolved + 1 : 0;
 		this.speech = undefined;
-		if (typeof id !== "string") return;
+		if (typeof id !== "string" || !id) return;
 		if (this.responses.size >= 128) this.responses.delete(this.responses.keys().next().value!);
-		this.responses.set(id, this.current);
+		this.responses.set(id, origin);
+	}
+
+	get needsReconnect() {
+		// 短暂重叠可自行收敛。连续三个响应仍有未配对起音时，整条连接失效，不能清零后重用。
+		return this.unresolved >= 3;
 	}
 
 	of(id: unknown) {
-		if (typeof id === "string") return this.responses.get(id);
-		// 无法关联到具体响应时，后一句的语音起点不能为旧调用提供新的目标。
-		return this.spans.length === 1 ? this.current : undefined;
+		return typeof id === "string" ? this.responses.get(id) : undefined;
 	}
 }
 
@@ -128,7 +136,18 @@ class VoiceLink {
 		this.socket.send(JSON.stringify({ event_id: "event_" + randomUUID(), type, ...data }));
 	}
 	private readonly context = new VoiceContext();
-	private readonly functions = new Map<string, { name: string; context?: number }>();
+	private readonly functions = new Map<string, { name: string; response?: string }>();
+	private rememberTool(item: { call_id?: string; name?: string }, response: unknown) {
+		const { call_id: id, name } = item;
+		if (!id || typeof id !== "string" || !name || !allowed.has(name) || this.calls.has(id)) return;
+		const pending = this.functions.get(id);
+		if (pending) {
+			if (pending.response !== response || pending.name !== name) pending.response = undefined;
+			return;
+		}
+		if (this.functions.size >= 256) throw unavailable();
+		this.functions.set(id, { name, response: typeof response === "string" ? response : undefined });
+	}
 	private tool(event: { name?: string; call_id?: string; arguments?: string }, response: unknown) {
 		const id = event.call_id;
 		if (!id || this.calls.has(id)) return;
@@ -139,7 +158,9 @@ class VoiceLink {
 		if (typeof text !== "string" || text.length > 3000 || this.calls.size >= 256) throw unavailable();
 		this.calls.add(id);
 		this.functions.delete(id);
-		const context_id = pending ? pending.context : this.context.of(response);
+		// 完成帧必须明确指向原响应。缺少、冲突或迟到的分片不能借用最近一句话的控制身份。
+		const consistent = !pending || (pending.name === name && pending.response === response);
+		const context_id = consistent ? this.context.of(response) : undefined;
 		this.events.push({ type: "tool", value: text, name, id, ...(context_id && { context_id }) });
 	}
 	private message(data: string, ready: () => void) {
@@ -154,8 +175,8 @@ class VoiceLink {
 			case "error":
 				throw unavailable();
 			case "input_audio_buffer.speech_started":
-				this.context.start(e.audio_start_ms);
-				this.events.push({ type: "interrupt", value: "" });
+				if (this.context.start(e.audio_start_ms, e.event_id, e.item_id))
+					this.events.push({ type: "interrupt", value: "" });
 				break;
 			case "response.created":
 				this.context.response(e.response?.id);
@@ -167,8 +188,7 @@ class VoiceLink {
 				if (typeof e.transcript === "string") this.events.push({ type: "text", value: e.transcript });
 				break;
 			case "response.output_item.added":
-				if (e.item?.type === "function_call" && typeof e.item.call_id === "string" && allowed.has(e.item.name))
-					this.functions.set(e.item.call_id, { name: e.item.name, context: this.context.of(e.response_id) });
+				if (e.item?.type === "function_call") this.rememberTool(e.item, e.response_id);
 				break;
 			case "response.function_call_arguments.done":
 				this.tool(e, e.response_id);
@@ -209,6 +229,12 @@ class VoiceLink {
 	}
 	exchange(input: Extract<SkydiveInput, { op: "exchange" }>) {
 		if (!this.active || this.socket.bufferedAmount > 2000000) throw unavailable();
+		if (this.context.needsReconnect) {
+			this.close();
+			throw new KitError("conflict", "语音响应无法对齐，请重新开启语音", {
+				details: { reason: "voice_reconnect_required" },
+			});
+		}
 		this.keepAlive();
 		if (input.audio) {
 			this.context.append(input.audio, input.context_id);

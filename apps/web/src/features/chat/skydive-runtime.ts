@@ -19,7 +19,12 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 		const { state, props } = read();
 		const phase = ["running", "observing", "starting", "checking"].includes(state.phase) ? "running" : state.phase;
 		const nextDesk = JSON.stringify([state.control, state.id, state.source, phase]);
-		const nextCloud = JSON.stringify([props.chat?.phase, props.chat?.providerTurn?.startEventId]);
+		const turn = props.chat?.providerTurn;
+		const nextCloud = JSON.stringify({
+			phase: props.chat?.phase,
+			start: turn?.startEventId,
+			previousEnd: turn?.status === "active" ? turn.previousEndEventId : undefined,
+		});
 		if (nextDesk !== desktop) {
 			desktop = nextDesk;
 			deskSince = ++revision;

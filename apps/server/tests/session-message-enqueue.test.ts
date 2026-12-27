@@ -116,6 +116,34 @@ describe("方案 A · 实时流入队", () => {
 		expect(replica.map((item) => item.event_id)).toEqual(provider.messages.map((item) => item.id));
 	});
 
+	it("排队轮已出队再重连，空 Inbox 也不能让本轮终态被上一轮去重", async () => {
+		const { services, db } = await harness();
+		const { catalog, kitSessions, sessions, gateway, sessionMessageSync } = services;
+		await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+		await catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+		await kitSessions.send("owner", id, { text: "第一项" });
+		const b = await kitSessions.send("owner", id, { text: "第二项", delivery: "next_turn" });
+		await vi.waitFor(() => expect(jobs(db)).toHaveLength(1));
+		expect(services.buffers.get(id)?.positions.has(b.event_ids[0]!)).toBe(true);
+		await sessionMessageSync.sync.runOnce();
+		await sessions.closeStreams();
+		const stream = sessions.openStream(id);
+		try {
+			await stream.next();
+			expect((await kitSessions.inbox("owner", id)).items).toEqual([]);
+			expect((await gateway.getSession(id))?.status).toBe("running");
+			await vi.waitFor(() => expect(jobs(db)).toHaveLength(2), { timeout: 3000 });
+			await sessionMessageSync.sync.runOnce();
+			// 直接读副本，避免请求历史第一页时触发补同步并掩盖漏掉的终态。
+			const copy = await sessionMessageSync.messages.page(id, 100);
+			const provider = await gateway.listMessagePage(id);
+			expect(copy.map((item) => item.event_id)).toEqual(provider.messages.map((item) => item.id));
+		} finally {
+			await stream.return(undefined);
+		}
+	});
+
 	it("requires_action、水合和 not_found 不入队", async () => {
 		const { services, db } = await harness();
 		const pending = await session(services);

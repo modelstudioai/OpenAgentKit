@@ -11,7 +11,7 @@ interface Link {
 	invoke: (event: RealtimeEvent) => Promise<string>;
 	onText: (value: string) => void;
 	onReady: () => void;
-	onFailure: () => void;
+	onFailure: (reason?: "reconnect") => void;
 	onScreenError: () => void;
 }
 
@@ -123,11 +123,12 @@ export function createSkydiveMedia(link: Link) {
 		stream ??= createSkydiveStream({
 			...link,
 			onEvent: (event) => mic?.event(event),
-			onFailure: () => {
+			onFailure: (reason) => {
 				const listening = !!mic;
 				stop();
-				if (listening) link.onFailure();
-				if (sharing) link.onScreenError();
+				if (listening) link.onFailure(reason);
+				if (sharing && listening && reason === "reconnect") ensureStream().startScreen();
+				else if (sharing) link.onScreenError();
 			},
 		});
 		return stream;

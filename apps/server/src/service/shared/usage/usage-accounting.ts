@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, In, Like, MoreThanOrEqual, Not } from "typeorm";
+import { type EntityManager, In, Like, MoreThanOrEqual, Not, Or } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -527,7 +527,7 @@ export class UsageAccountingService {
 				.createQueryBuilder(KitUsageLimitRequestsEntity, "r")
 				.select("1")
 				.where("r.session_id = s.session_id")
-				.andWhere("r.request_key LIKE 'inbox:%'")
+				.andWhere("(r.request_key LIKE 'inbox:%' OR r.request_key LIKE 'message:%')")
 				.andWhere("r.status IN ('accepted', 'settled')")
 				.andWhere("r.created_at >= :start AND r.created_at < :end");
 			return manager
@@ -656,14 +656,14 @@ export class UsageAccountingService {
 		});
 	}
 
-	/** 结清与用量采集可能读取到不同批次的历史；尚未切月时仍须核对已结清的排队项。 */
-	async laterInbox(sessionId: string, since: string) {
+	/** 尚未切月时仍须核对已结清的排队项，以及在等待证据期间受理的普通新轮。 */
+	async laterInputs(sessionId: string, since: string) {
 		return this.db.read((manager) =>
 			manager.find(KitUsageLimitRequestsEntity, {
 				select: { request_key: true, previous_status: true, event_ids: true, created_at: true },
 				where: {
 					session_id: sessionId,
-					request_key: Like("inbox:%"),
+					request_key: Or(Like("inbox:%"), Like("message:%")),
 					status: In(["accepted", "settled"]),
 					created_at: MoreThanOrEqual(since),
 				},

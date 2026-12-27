@@ -1,11 +1,15 @@
+import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import {
 	deriveApprovalState,
+	isMainTurnEnd,
+	isProviderRunning,
 	KitError,
 	mergeEventSnapshots,
 	reconcileUnorderedSnapshot,
 	type SessionEvent,
 	sameSnapshot,
+	sessionStatusOf,
 	snapshotConflict,
 	threadIdOf,
 } from "@openagentkit/sdk/protocol";
@@ -48,6 +52,34 @@ function approvalTimeline(history: SessionEvent[], versions: Map<string, Session
 		}
 	}
 	return ordered.concat([...versions.values()]);
+}
+
+function laterRun(previous: SessionEvent, current: SessionEvent) {
+	return (
+		Date.parse(previous.created_at ?? "") < Date.parse(current.created_at ?? "") &&
+		isDeepStrictEqual({ ...previous, created_at: current.created_at }, current)
+	);
+}
+
+/** 历史可以保留两轮同 ID 的 running，而实时缓存只存最新值。仅时间戳前进、其他内容完全
+ * 一致且中间有独立主轮终态时才收束旧值。当前轮仍按原规则和实时快照逐项核对。 */
+function latestRunningSnapshots(history: SessionEvent[]) {
+	const starts = new Map<string, number>();
+	const superseded = new Set<number>();
+	let boundary = -1;
+	for (const [index, event] of history.entries()) {
+		const id = event.event_id;
+		if (!id || !isMainStatus(event)) continue;
+		if (isMainTurnEnd(event)) boundary = index;
+		if (!isProviderRunning(sessionStatusOf(event))) {
+			starts.delete(id);
+			continue;
+		}
+		const prior = starts.get(id);
+		if (prior !== undefined && prior < boundary && laterRun(history[prior]!, event)) superseded.add(prior);
+		starts.set(id, index);
+	}
+	return superseded.size ? history.filter((_, index) => !superseded.has(index)) : history;
 }
 
 function reconcileApprovalHistory(
@@ -142,7 +174,7 @@ export class SessionHistoryService {
 			if (signal?.aborted) throw new DOMException("已取消", "AbortError");
 			if (overflow) throw new KitError("provider_error", "审批刷新期间事件过多，请重新查询", { retryable: true });
 			return {
-				...reconcileApprovalHistory(history, before, live, latestBefore),
+				...reconcileApprovalHistory(latestRunningSnapshots(history), before, live, latestBefore),
 				events: history,
 			};
 		} finally {

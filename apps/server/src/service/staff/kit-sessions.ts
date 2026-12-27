@@ -13,7 +13,7 @@ import {
 	type SkydiveResult,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
-import type { ProviderGateway } from "../../gateway/types.ts";
+import type { GatewaySkydiveInput, ProviderGateway } from "../../gateway/types.ts";
 import { KIT_PROVIDER_GATEWAY } from "../../utils/injection-tokens.ts";
 import { AgentAccessService } from "../shared/agent-access.ts";
 import { AuditService } from "../shared/audit.ts";
@@ -212,10 +212,21 @@ export class KitSessionService {
 	}
 
 	async skydive(subject: string, id: string, input: SkydiveInput, signal?: AbortSignal): Promise<SkydiveResult> {
-		await this.requireWritableSession(subject, id);
+		const authorize = () => this.requireWritableSession(subject, id);
+		const forward = (command: GatewaySkydiveInput) => {
+			if (!this.gateway.skydive) throw new KitError("provider_error", "尚未配置实时协作");
+			return this.gateway.skydive(subject, id, command, signal);
+		};
+		if (input.op === "share_open" || input.op === "open")
+			return this.shares.openLatest(
+				subject,
+				input.op,
+				authorize,
+				() => (input.op === "share_open" ? this.shares.open(subject, id) : forward(input)),
+				signal,
+			);
+		await authorize();
 		switch (input.op) {
-			case "share_open":
-				return this.shares.open(subject, id);
 			case "share_renew":
 				this.shares.renew(subject, id, input.channel);
 				return {};
@@ -223,16 +234,13 @@ export class KitSessionService {
 				this.shares.close(subject, id, input.channel);
 				return {};
 		}
-		if (!this.gateway.skydive) throw new KitError("provider_error", "尚未配置实时协作");
-		return this.gateway.skydive(subject, id, input, signal);
+		return forward(input);
 	}
 
 	private async authorizeInbox(subject: string, id: string, steer: boolean) {
 		const row = await this.requireWritableSession(subject, id);
 		if (!steer) return;
-		// 目录权限在读取会话后异步核验，期间用户可能在另一客户端关闭引导。
-		const latest = await this.sessionIndex.getForSubject(id, subject);
-		if (!latest) throw new KitError("not_found", "会话不存在");
+		const latest = await this.sessionIndex.steerAccess(id, subject);
 		if (latest.status === "archived" || latest.catalog_entry_id !== row.catalog_entry_id)
 			throw new KitError("conflict", "会话状态已变化，请刷新后重试");
 		if (!latest.textSteerEnabled && !this.shares.active(subject, id) && !this.gateway.hasActiveVoice?.(subject, id))
@@ -240,25 +248,36 @@ export class KitSessionService {
 	}
 
 	async inbox(subject: string, id: string, action?: InboxAction) {
-		const origin = action?.action === "steer" ? this.sessions.watchTurn(id, action.expected_turn_id) : undefined;
+		const origin =
+			action?.action === "steer"
+				? this.sessions.watchTurn(id, action.expected_turn_id, action.expected_turn_boundary)
+				: undefined;
 		const authorize = () => this.authorizeInbox(subject, id, action?.action === "steer");
 		await authorize();
 		const update = this.gateway.updateInbox?.bind(this.gateway);
 		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
 		if (!action) return this.sessions.readInbox(id);
-		await this.sessions.writeInbox(id, async () => {
-			if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize, origin);
-			else await authorize();
-			await update(id, action, authorize);
-			if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
-		});
+		await this.sessions.writeInbox(
+			id,
+			async () => {
+				if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize, origin);
+				else await authorize();
+				await update(id, action, authorize);
+				if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
+			},
+			origin,
+		);
 		return { items: [] };
 	}
 
 	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
 		const { files, quota, sessions, usageLimits } = this;
-		const origin = input.delivery === "steer" ? sessions.watchTurn(sessionId, input.expected_turn_id) : undefined;
-		if (input.expected_turn_id && !origin) throw new KitError("invalid_request", "仅引导消息可以指定原轮次");
+		const origin =
+			input.delivery === "steer"
+				? sessions.watchTurn(sessionId, input.expected_turn_id, input.expected_turn_boundary)
+				: undefined;
+		if (!origin && (input.expected_turn_id || input.expected_turn_boundary !== undefined))
+			throw new KitError("invalid_request", "仅引导消息可以指定原轮次");
 		const row = await this.requireSession(subject, sessionId);
 		// 排队等候或加载附件期间，用户可能已结束协作或撤回文本偏好。
 		const authorize = () =>

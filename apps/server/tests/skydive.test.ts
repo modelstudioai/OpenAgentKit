@@ -173,6 +173,128 @@ it("工具续答与新语音重叠时均不执行控制，下一句独立口令�
 	}
 });
 
+async function voiceFixture() {
+	const gateway = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const event = (type: string, data: object = {}) => socket.onmessage?.({ data: JSON.stringify({ type, ...data }) });
+	const open = async () => {
+		const opened = gateway.skydive("owner", "s", { op: "open" });
+		event("session.updated");
+		const { channel } = await opened;
+		if (!channel) throw Error();
+		return (results?: { id: string; text: string }[]) =>
+			gateway.skydive("owner", "s", {
+				op: "exchange",
+				channel,
+				context_id: 9,
+				audio: Buffer.alloc(3200).toString("base64"),
+				results,
+			});
+	};
+	const start = (id: string, item = id) =>
+		event("input_audio_buffer.speech_started", { event_id: id, item_id: item, audio_start_ms: 10 });
+	const response = (id: string) => event("response.created", { response: { id } });
+	const call = (call_id: string, response_id?: string, name = "resume") =>
+		event("response.function_call_arguments.done", { call_id, response_id, name, arguments: '{"text":"继续"}' });
+	return { gateway, open, event, start, response, call, exchange: await open() };
+}
+
+it("工具分片缺少或混用响应身份时，旧续答不能借用最新口令", async () => {
+	const { gateway, exchange, event, start, response, call } = await voiceFixture();
+	try {
+		await exchange();
+		start("first");
+		response("first");
+		call("status", "first", "status");
+		await exchange();
+		await exchange([{ id: "status", text: "已暂停" }]);
+		response("continuation");
+		start("fresh");
+		response("fresh");
+		const item = (call_id: string) => ({
+			call_id,
+			name: "resume",
+			type: "function_call",
+			arguments: '{"text":"继续"}',
+		});
+		for (const [id, added, done] of [
+			["old", "continuation", "continuation"],
+			["missing", undefined, "continuation"],
+			["mismatch", "fresh", "continuation"],
+			["noDoneId", "fresh", undefined],
+			["valid", "fresh", "fresh"],
+		] as const) {
+			event("response.output_item.added", { response_id: added, item: item(id) });
+			event("response.output_item.done", { response_id: done, item: item(id) });
+		}
+		call("noId");
+		const tools = (await exchange()).events?.filter((e) => e.type === "tool");
+		expect(tools?.map((e) => [e.id, e.context_id])).toEqual([
+			["old", undefined],
+			["missing", undefined],
+			["mismatch", undefined],
+			["noDoneId", undefined],
+			["valid", 9],
+			["noId", undefined],
+		]);
+	} finally {
+		gateway.closeSkydive();
+	}
+});
+
+it("重复 VAD 起音只计一次，下一句独立口令仍可用", async () => {
+	const { gateway, exchange, start, response, call } = await voiceFixture();
+	try {
+		await exchange();
+		start("event", "item");
+		start("event", "item");
+		start("other-event", "item");
+		response("r");
+		call("a", "r");
+		start("new");
+		response("new");
+		call("b", "new");
+		expect((await exchange()).events?.map((e) => [e.type, e.context_id])).toEqual([
+			["interrupt", undefined],
+			["tool", 9],
+			["interrupt", undefined],
+			["tool", 9],
+		]);
+	} finally {
+		gateway.closeSkydive();
+	}
+});
+
+it("缺失响应持续无法核对时关闭旧通道，重新开启后只执行新口令", async () => {
+	const { gateway, exchange, open, start, response, call } = await voiceFixture();
+	try {
+		await exchange();
+		start("lost");
+		for (const id of ["a", "b", "c"]) {
+			start(id);
+			response(id);
+			call(id, id);
+			if (id !== "c") expect((await exchange()).events?.find((e) => e.type === "tool")?.context_id).toBeUndefined();
+		}
+		await expect(exchange()).rejects.toMatchObject({
+			code: "conflict",
+			details: { reason: "voice_reconnect_required" },
+		});
+		expect(gateway.hasActiveVoice("owner", "s")).toBe(false);
+		const fresh = await open();
+		await fresh();
+		start("new");
+		response("new");
+		call("new", "new");
+		expect((await fresh()).events?.filter((e) => e.type === "tool")).toMatchObject([{ id: "new", context_id: 9 }]);
+		await expect(exchange()).rejects.toThrow();
+	} finally {
+		gateway.closeSkydive();
+	}
+});
+
 it("未开通不外发，视觉输入不能包含任意网络地址", async () => {
 	const gateway = skydiveGateway({ apiKey: "unused" });
 	await expect(gateway.skydive("member", "s", { op: "open" })).rejects.toThrow();

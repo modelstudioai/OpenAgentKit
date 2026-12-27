@@ -243,6 +243,38 @@ describe("审批刷新与实时快照交叉", () => {
 		expect(gateway.respondToolApproval).not.toHaveBeenCalled();
 	});
 
+	it.each(["跨轮", "同轮", "审批恢复", "时间倒退", "状态内容冲突", "当前实时冲突"])(
+		"历史保留两个同 ID running 时，仅在可证实时间顺序和主轮终态时使用最新快照（%s）",
+		async (mode) => {
+			const gateway = createMockGateway();
+			const buffers = createEventBufferRegistry();
+			const a: SessionEvent = { ...status(null), created_at: "2026-11-01T10:00:00Z" };
+			const b: SessionEvent = {
+				...status(null),
+				created_at: mode === "时间倒退" ? "2026-11-01T09:59:00Z" : "2026-11-01T10:01:00Z",
+			};
+			if (mode === "状态内容冲突") b.metadata = { ...b.metadata, tool: "different" };
+			const boundary: SessionEvent =
+				mode === "审批恢复"
+					? status("wait", "end")
+					: {
+							event_id: "end",
+							type: "session_status",
+							metadata: { status: "idle", stop_reason: "end_turn" },
+						};
+			const events = mode === "同轮" ? [a, b] : [a, boundary, b];
+			gateway.listEvents = async () => ({ events, next_page_token: null });
+			buffers.seed("s", events);
+			if (mode === "当前实时冲突") buffers.append("s", status("wait"));
+			const snapshot = new SessionHistoryService(gateway).readApprovalSnapshot("s", buffers);
+			if (mode !== "跨轮") {
+				await expect(snapshot).rejects.toMatchObject({ code: "provider_error" });
+				return;
+			}
+			expect(await snapshot).toMatchObject({ latestStatus: b, approvals: { requires_action: false }, events });
+		},
+	);
+
 	it("刷新保留查询前已知的同 ID 状态更新顺序，当前审批仍可提交", async () => {
 		const gateway = createMockGateway();
 		const buffers = createEventBufferRegistry();

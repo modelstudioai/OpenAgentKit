@@ -235,6 +235,8 @@ export {
 	functionThreadOf,
 	interruptThreadOf,
 	isInboxOnly,
+	isMainTurnEnd,
+	isProviderRunning,
 	isSessionRemovedStatus,
 	isTerminalSessionStatus,
 	isTurnEndEvent,

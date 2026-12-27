@@ -70,9 +70,7 @@ it.each([true, false])("排队项在旧轮原位回显时不抢记旧月，补�
 	await checkSplit(f);
 });
 
-it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续采集不重复记账", async () => {
-	const f = await acrossMonth();
-	f.finish(echo, running);
+function deletionService(f: Fixture, flushMessages: () => Promise<void>) {
 	const db = createSqliteDatabase(f.db);
 	const memberUsage = new MemberUsageService(f.snapshots, new MemberDirectoryService(db), f.gateway, f.index, db);
 	const deletion = new SessionDeletionService({
@@ -84,12 +82,19 @@ it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续�
 		memberUsage,
 		usageLimits: f.service,
 		messages: { deleteSession: async () => {} },
-		flushMessages: vi.fn(async () => {}).mockRejectedValueOnce(Error("offline")),
+		flushMessages,
 	});
 	f.gateway.deleteSession = vi.fn(async (id: string) => {
 		f.details.delete(id);
 		f.events.delete(id);
 	});
+	return deletion;
+}
+
+it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续采集不重复记账", async () => {
+	const f = await acrossMonth();
+	f.finish(echo, running);
+	const deletion = deletionService(f, vi.fn(async () => {}).mockRejectedValueOnce(Error("offline")));
 	await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict" });
 	expect(f.gateway.deleteSession).not.toHaveBeenCalled();
 	await deletion.remove("s", Promise.resolve());
@@ -99,6 +104,104 @@ it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续�
 	await f.service.setPolicy({ ...unlimited, monthly_tokens: 250 }, "admin");
 	await f.session("next");
 	await expect(f.run("after-delete", "next")).rejects.toMatchObject({ code: "quota_exceeded", details: { used: 300 } });
+});
+
+it.each(["running", "输入回显"])("排队轮已有终态但缺少%s，限额预览和删除均等待补全", async (missing) => {
+	const f = await acrossMonth();
+	f.finish(missing === "running" ? echo : running);
+	const before = await f.store.session("s");
+	await f.member("member_b");
+	await f.session("other", "member_b");
+	await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 250 }, "admin");
+	await expect(f.run("unknown", "other")).rejects.toMatchObject({
+		code: "conflict",
+		details: { scope: "template", usage_unavailable: true },
+	});
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	expect(await f.store.session("s")).toEqual(before);
+	const deletion = deletionService(f, async () => {});
+	await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict", retryable: true });
+	expect(f.gateway.deleteSession).not.toHaveBeenCalled();
+	f.events.get("s")!.splice(-1, 0, missing === "running" ? running : echo);
+	const recovered = f.make();
+	await recovered.member("member_a");
+	await checkSplit(f);
+	await expect(f.run("known", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { scope: "template", used: 300 },
+	});
+	await deletion.remove("s", Promise.resolve());
+	expect(f.gateway.deleteSession).toHaveBeenCalledOnce();
+	await checkSplit(f);
+});
+
+it.each(["running", "输入回显", "详情和输入回显"])(
+	"排队轮缺少 %s 时普通发送不覆盖原基线，补齐后成员和模版日账一致",
+	async (missing) => {
+		const f = await acrossMonth();
+		f.finish(missing === "running" ? echo : running);
+		const before = await f.store.session("s");
+		if (missing === "详情和输入回显") f.get.mockRejectedValueOnce(Error("offline"));
+		const next = await f.run("C");
+		expect(await f.store.session("s")).toEqual(before);
+		// 后来收到的普通消息与 running 不能代替 B 的证据。
+		f.complete("s", 400, 300, 7);
+		expect((await f.make().member("member_a")).tokens.status).toBe("unavailable");
+		expect(await f.store.session("s")).toEqual(before);
+		const events = f.events.get("s")!;
+		const c = events.findIndex((event) => event.event_id === next.event_ids[0]);
+		events.splice(c - 1, 0, missing === "running" ? running : echo);
+		await f.member("member_b");
+		await f.session("other", "member_b");
+		const limits = { ...unlimited, daily_tokens: 600 };
+		await f.service.setTemplate(f.template, limits, "admin");
+		await expect(f.run("other", "other")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { period: "day", scope: "template", used: 700 },
+		});
+		await f.service.resetTemplate(f.template, "admin");
+		await f.service.setPolicy(limits, "admin");
+		await f.session("later");
+		await expect(f.run("later", "later")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { period: "day", used: 700 },
+		});
+		await f.make().member("member_a");
+		expect(await f.store.memberDayTotals("member_a", "2026-11-01")).toEqual({ tokens: 700, active_seconds: 7 });
+		expect(await f.store.agentDayTotals(entryId(f.db)!, "2026-11-01")).toEqual({ tokens: 700, active_seconds: 7 });
+		for (const [month, tokens] of [
+			["2026-10", 200],
+			["2026-11", 500],
+		] as const) {
+			expect(await f.store.totals("member_a", month)).toMatchObject({ tokens, tokens_unknown: 0 });
+			expect(await f.store.agentTotals(entryId(f.db)!, month)).toMatchObject({ tokens, tokens_unknown: 0 });
+		}
+	},
+);
+
+it("分界未决期间再跨月普通发送，后续月份也受模版预览保护，日账按确认日入账", async () => {
+	const f = await acrossMonth();
+	f.finish(echo);
+	f.time("2026-12-01T00:01:00.000Z");
+	await f.run("C");
+	f.complete("s", 400, 300, 7);
+	await f.member("member_b");
+	await f.session("other", "member_b");
+	await f.service.setTemplate(f.template, { ...unlimited, daily_tokens: 400 }, "admin");
+	await expect(f.run("unconfirmed", "other")).rejects.toMatchObject({
+		code: "conflict",
+		details: { scope: "template", usage_unavailable: true },
+	});
+	const events = f.events.get("s")!;
+	events.splice(events.indexOf(echo) + 1, 0, running);
+	await expect(f.run("confirmed", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", scope: "template", used: 500 },
+	});
+	const view = await f.make().member("member_a");
+	expect(view.day_state.tokens.used).toBe(500);
+	expect(view.tokens.status).toBe("unavailable");
+	expect((await f.store.session("s"))?.admission_month).toBe("2026-12");
 });
 
 it("旧版已删除会话只有累计快照，不能把跨月增量全记到旧月或误放行", async () => {

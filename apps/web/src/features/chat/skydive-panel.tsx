@@ -66,16 +66,17 @@ function phaseLabel(phase: string) {
 type Request = (cmd: SkyCommand) => Promise<unknown>;
 async function cloudTask(p: Props, name: string, text: string) {
 	if (!text) return "任务为空";
-	if (name === "delegate" && p.chat.phase === "running" && p.queue.queueBlocked)
-		return "当前任务完成前无法排队，请稍后再试";
-	if (p.chat.phase === "running" && p.local.controller.getSnapshot().enabled && inferWriteTarget(text))
+	if (p.chat.phase !== "running") {
+		if (name === "steer" || !p.chat.canSend) return "当前没有可引导的任务，或正在等待审批";
+		return (await p.delegate(text)) ? "已受理" : "未确认";
+	}
+	const steering = name === "steer";
+	if (steering && !p.queue.steerReady) return "还未确认当前任务，未发送引导，请等待用户重新指示";
+	if (!steering && p.queue.queueBlocked) return "当前任务完成前无法排队，请稍后再试";
+	if (p.local.controller.getSnapshot().enabled && inferWriteTarget(text))
 		return "请先在输入框确认写入范围，不能在运行中调整写入位置";
-	if (p.chat.phase === "running")
-		return (await p.queue.submit({ delivery: name === "steer" ? "steer" : "next_turn", text }))
-			? "请求已投递，尚未确认执行"
-			: "投递未确认";
-	if (name === "steer" || !p.chat.canSend) return "当前没有可引导的任务，或正在等待审批";
-	return (await p.delegate(text)) ? "已受理" : "未确认";
+	const accepted = await p.queue.submit({ delivery: steering ? "steer" : "next_turn", text });
+	return accepted ? "请求已投递，尚未确认执行" : "投递未确认";
 }
 async function voiceTool(event: Event, p: Props, s: SkyState, request: Request) {
 	const text = event.value.trim();
@@ -221,7 +222,7 @@ function SkyFeedback({
 	notice,
 }: {
 	state: SkyState;
-	error: boolean;
+	error: boolean | "reconnect";
 	visionIssue: boolean;
 	notice: string;
 }) {
@@ -230,7 +231,8 @@ function SkyFeedback({
 	return (
 		<>
 			{notice && <p className="text-[var(--kit-fg-muted)]">{notice}</p>}
-			{error && label !== "sky.error" && <p role="alert">{t("sky.commandFailed")}</p>}
+			{error === "reconnect" && <p role="alert">{t("sky.reconnectVoice")}</p>}
+			{error === true && label !== "sky.error" && <p role="alert">{t("sky.commandFailed")}</p>}
 			{visionIssue && working(state.phase) && <p role="alert">{t("sky.visionIssue")}</p>}
 			<div role="status" className="flex flex-wrap items-center gap-2 text-[var(--kit-fg-muted)] empty:hidden">
 				{label === "sky.error" ? (
@@ -282,7 +284,7 @@ function usePanel(props: Props) {
 	);
 	const [screenError, setScreenError] = useState(false);
 	const resetting = useRef(false);
-	const [error, fail] = useState(false);
+	const [error, fail] = useState<boolean | "reconnect">(false);
 	const [visionIssue, setVisionIssue] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [invitation, invite] = useState<string>();
@@ -314,8 +316,8 @@ function usePanel(props: Props) {
 						: Promise.resolve("任务或接管状态已变，原指令已取消，请等待用户重新指示，不要重试"),
 				onText: setNotice,
 				onReady: () => setVoiceReady(true),
-				onFailure: () => {
-					fail(true);
+				onFailure: (reason) => {
+					fail(reason ?? true);
 					setVoiceReady(false);
 					setActive(false);
 				},

@@ -125,6 +125,7 @@ class QueueHandoff {
 class SessionPump {
 	// 水合会替换历史缓冲区，但不会撤销此连接已经看见的主轮终态。
 	endedTurns = 0;
+	resuming = false;
 	readonly controller = new AbortController();
 	readonly connected = deferred();
 	readonly journal = createLiveEventJournal();
@@ -237,6 +238,8 @@ class SessionSubscription {
 	}
 }
 
+export type SettledTurn = string | { resumedTerminal: string };
+
 export interface SessionStreamsOptions {
 	/**
 	 * 非线程 session_status 归一后的回调（running/requires_action/failed/idle）。
@@ -245,7 +248,7 @@ export interface SessionStreamsOptions {
 	 */
 	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
 	/** 实时帧进入 idle 或 failed。审批挂起本身不入队；挂起后继续跟踪，结束后的 idle/failed 仍入队。水合和 not_found 不调用。 */
-	onLiveSettled?: (sessionId: string, status: "idle" | "failed", queuedEvent?: string) => void;
+	onLiveSettled?: (sessionId: string, status: "idle" | "failed", identity?: SettledTurn) => void;
 	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
 	onSessionRemoved?: (sessionId: string) => void;
 }
@@ -304,13 +307,18 @@ export class SessionStreams {
 	}
 
 	/** 请求入口同步记录，覆盖首次鉴权、等待订阅、水合及挂载附件期间的切轮。 */
-	watchTurn(sessionId: string, expectedTurnId?: string) {
-		const pump = this.pumps.get(sessionId);
-		const ended = pump?.endedTurns;
+	watchTurn(sessionId: string, expectedTurnId?: string, expectedTurnBoundary?: string | null) {
+		let pump = this.pumps.get(sessionId);
+		const ended = pump?.endedTurns ?? 0;
 		return {
 			expectedTurnId,
+			expectedTurnBoundary,
+			// 无订阅的请求也要在等待连接就绪和读历史前绑定，已有连接被替换时不得转移目标。
+			bind: () => {
+				pump ??= this.pumps.get(sessionId);
+			},
 			unchanged: () =>
-				!pump || (pump === this.pumps.get(sessionId) && !pump.controller.signal.aborted && pump.endedTurns === ended),
+				!!pump && pump === this.pumps.get(sessionId) && !pump.controller.signal.aborted && pump.endedTurns === ended,
 		};
 	}
 
@@ -331,10 +339,11 @@ export class SessionStreams {
 		return pump && !pump.hydrated ? this.use(sessionId, query) : query();
 	}
 
-	async use<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
+	async use<T>(sessionId: string, action: () => Promise<T>, origin?: { bind(): void }): Promise<T> {
 		const lease = this.acquire(sessionId);
 		try {
 			const pump = lease.pump;
+			origin?.bind();
 			await pump.connected.promise;
 			if (pump.error) throw pump.error;
 			if (pump.terminal) throw new KitError("conflict", "会话已终止");
@@ -383,6 +392,7 @@ export class SessionStreams {
 			if (!info) throw new KitError("not_found", "会话不存在");
 			pump.terminal = isSessionRemovedStatus(info.status);
 			pump.lastStatus = statusOfInfo(info);
+			pump.resuming = keepsLiveSource(pump.lastStatus);
 			pump.queue.begin(pump.lastStatus);
 			if (pump.terminal) pump.connected.resolve();
 			else void this.consumeSource(pump);
@@ -485,6 +495,15 @@ export class SessionStreams {
 		}
 	}
 
+	/** 排队轮出队后才重连时，无法从空 Inbox 恢复用户回显。首次收尾用终态身份区分同步任务。 */
+	private settledIdentity(pump: SessionPump): SettledTurn | undefined {
+		if (pump.queue.queuedEvent || !pump.resuming) return pump.queue.queuedEvent;
+		const end = this.buffers.get(pump.sessionId)?.latestStatus;
+		return {
+			resumedTerminal: end?.event_id && end.created_at ? `${end.event_id}:${end.created_at}` : pump.journal.cursor(),
+		};
+	}
+
 	private project(pump: SessionPump, force = false, live = false) {
 		const { sessionId } = pump;
 		const { status, finished } = this.runtime.project(this.buffers.ensure(sessionId), this.turns.get(sessionId));
@@ -500,7 +519,8 @@ export class SessionStreams {
 			(status === "idle" || status === "failed") &&
 			(previous === "running" || previous === "requires_action");
 		if (terminalCopy) {
-			this.options.onLiveSettled?.(sessionId, status, pump.queue.queuedEvent);
+			this.options.onLiveSettled?.(sessionId, status, this.settledIdentity(pump));
+			pump.resuming = false;
 			pump.queue.queuedEvent = undefined;
 		}
 		// 排队切轮和等待审批的计时都不能提前结束下一轮的跟踪。
