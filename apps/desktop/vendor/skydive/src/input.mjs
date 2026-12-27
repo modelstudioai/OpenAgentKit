@@ -82,14 +82,16 @@ export function createInput(post, draw = () => {}, cursor = () => null, owner = 
         const p = point(a.x,a.y)
         const end = point(a.to_x,a.to_y)
         move(p)
+        // 宿主校验失败时会同步释放输入，只保留已成功发送的位置。
+        post(2,...p,button,1)
         drag = [...p,button,1]
-        post(2,...drag)
         try {
           for (let i=1;i<=10;i++) {
             await delay(8)
             check()
-            drag = [...p.map((v,j)=>Math.round(v+(end[j]-v)*i/10)),button,1]
-            post(4,...drag)
+            const next = [...p.map((v,j)=>Math.round(v+(end[j]-v)*i/10)),button,1]
+            post(4,...next)
+            drag = next
             draw({kind:'drag',x:drag[0],y:drag[1]})
           }
         } finally { if (drag) post(3,...drag); drag = null }

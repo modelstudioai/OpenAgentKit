@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, In, MoreThanOrEqual, Not } from "typeorm";
+import { type EntityManager, In, Like, MoreThanOrEqual, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -547,11 +547,21 @@ export class UsageAccountingService {
 		);
 	}
 
-	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false) {
+	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false, queuedMonth?: string) {
 		return await this.db.transaction(async () => {
 			const row = await this.session(sessionId);
 			if (!row) throw new KitError("not_found", "会话用量基线不存在");
 			const next = observation(row, values);
+			// 排队轮的首次采集与切月共用事务，成员和模版增量同时切换。迟到或重复的观察不能倒退月份。
+			if (queuedMonth && row.admission_month && queuedMonth > row.admission_month) {
+				await this.prepareAdmission(row, queuedMonth, observationAvailability(next, false));
+				row.admission_month = queuedMonth;
+				if (!next.tokensKnown) {
+					next.input = null;
+					next.output = null;
+				}
+				if (!next.secondsKnown) next.seconds = null;
+			}
 			await this.applyObservation(row, next, now);
 			await this.db.write((manager) =>
 				manager.update(
@@ -567,6 +577,22 @@ export class UsageAccountingService {
 			);
 			return observationAvailability(next, useLastKnown);
 		});
+	}
+
+	/** 仅在跨月时核对尚未结清的 Inbox 受理记录，正文和排队状态从 Provider 读取。 */
+	async laterInbox(sessionId: string, since: string) {
+		return this.db.read((manager) =>
+			manager.find(KitUsageLimitRequestsEntity, {
+				select: { event_ids: true, created_at: true },
+				where: {
+					session_id: sessionId,
+					request_key: Like("inbox:%"),
+					status: "accepted",
+					created_at: MoreThanOrEqual(since),
+				},
+				order: { created_at: "DESC" },
+			}),
+		);
 	}
 
 	async request(sessionId: string, key: string, legacyKey?: string) {

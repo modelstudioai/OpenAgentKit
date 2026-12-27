@@ -169,6 +169,69 @@ async function setup() {
 }
 
 describe("成员月度 Session 用量准入", () => {
+	it.each(["撤回", "同轮引导"])("跨月排队后%s不替换活动轮账期，旧月达限仍拦截引导", async (action) => {
+		const f = await setup();
+		await f.run("october");
+		f.time("2026-11-01T00:01:00.000Z");
+		const message = { text: "下一项", delivery: "next_turn" as const, clientMessageId: "queued" };
+		const reserve = vi.fn();
+		const post = vi.fn(async (_startsTurn: boolean) => ({ event_ids: ["queued"] }));
+		await f.service.runSend("s", message, reserve, post);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+		f.events.get("s")!.push({
+			event_id: "queued",
+			type: "message",
+			role: "user",
+			metadata: {
+				kit_delivery: "next_turn",
+				event_status: "completed",
+				...(action === "撤回" ? { ma_delivery: "canceled" } : {}),
+			},
+		});
+		f.details.set("s", { ...detail("s", 120, 80, 2), status: "running" });
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 200 }, "admin");
+		const recovered = f.make();
+		await recovered.runSend("s", message, reserve, post);
+		await expect(recovered.runSend("s", { text: "补充", delivery: "steer" }, reserve, post)).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { month: "2026-10", used: 200 },
+		});
+		expect(reserve).toHaveBeenCalledOnce();
+		expect(post).toHaveBeenCalledExactlyOnceWith(false);
+		expect((await f.store.totals("member_a", "2026-11")).tokens).toBe(0);
+	});
+
+	it.each(["消息在前", "状态在前"])(
+		"跨月排队等新轮启动再切月，重启后按受理月核对成员及模版增量（%s）",
+		async (order) => {
+			const f = await setup();
+			await listing(f.db);
+			await f.run("october");
+			f.time("2026-11-01T00:01:00.000Z");
+			await f.service.runSend("s", { text: "下一项", delivery: "next_turn" }, undefined, async () => ({
+				event_ids: ["queued"],
+			}));
+			f.complete();
+			expect((await f.service.member("member_a")).tokens.used).toBe(0);
+			const next: SessionEvent[] = [
+				{ type: "message", role: "user", event_id: "queued", metadata: { kit_delivery: "next_turn" } },
+				{ type: "session_status", event_id: "next", metadata: { status: "running" } },
+			];
+			f.events.get("s")!.push(...(order === "消息在前" ? next : next.reverse()));
+			f.complete("s", 300, 200, 5);
+			f.time("2026-12-01T00:00:00.000Z");
+			await f.make().member("member_a");
+			expect((await f.store.session("s"))?.admission_month).toBe("2026-11");
+			for (const [month, tokens, active_seconds] of [
+				["2026-10", 200, 2],
+				["2026-11", 300, 3],
+			] as const) {
+				expect(await f.store.totals("member_a", month)).toMatchObject({ tokens, active_seconds });
+				expect(await f.store.agentTotals(entryId(f.db)!, month)).toMatchObject({ tokens, active_seconds });
+			}
+		},
+	);
+
 	it("跨月引导只在活动轮沿用旧月，空闲引导按新轮记账且同 ID 重放不重复登记", async () => {
 		const f = await setup();
 		await f.service.setPolicy({ ...unlimited, monthly_tokens: 200 }, "admin");

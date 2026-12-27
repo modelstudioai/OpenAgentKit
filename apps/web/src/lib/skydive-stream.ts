@@ -18,7 +18,7 @@ function encodeAudio(packets: Uint8Array[]) {
 	return btoa(packets.map((packet) => String.fromCharCode(...packet)).join(""));
 }
 
-/** 共享与麦克风复用一个实时连接。仅共享时不请求麦克风，也不执行模型产生的工具调用。 */
+/** 每次只管理一条实时连接。纯画面连接不执行工具调用，开启语音时由宿主更换连接。 */
 export function createSkydiveStream(options: StreamOptions) {
 	const { client, session } = options;
 	const controller = new AbortController();

@@ -177,16 +177,25 @@ class VoiceLink {
 export function skydiveGateway(credentials: BailianCredentials) {
 	const links = new Map<string, VoiceLink>();
 	const config = credentials.skydive;
-	const active = new Map<string, number>();
+	const active = new Map<string, Set<AbortSignal>>();
 	async function infer(
 		owner: string,
 		settings: SkydiveConfig,
 		input: Extract<SkydiveInput, { op: "infer" }>,
 		signal?: AbortSignal,
 	) {
-		const count = active.get(owner) ?? 0;
-		if (count >= 2) throw new KitError("rate_limited", "正在核对桌面操作");
-		active.set(owner, count + 1);
+		const slots = active.get(owner) ?? new Set<AbortSignal>();
+		if (slots.size >= 2) throw new KitError("rate_limited", "正在核对桌面操作");
+		const deadline = AbortSignal.timeout(42_000);
+		const lifetime = signal ? AbortSignal.any([signal, deadline]) : deadline;
+		// 取消后可立即恢复，不依赖旧 fetch 何时退栈。旧回调也不能释放新请求的名额。
+		const release = () => {
+			if (!slots.delete(lifetime)) return;
+			if (!slots.size) active.delete(owner);
+		};
+		slots.add(lifetime);
+		active.set(owner, slots);
+		lifetime.addEventListener("abort", release, { once: true });
 		try {
 			const response = await fetch(
 				"https://" + modelHost(credentials.workspaceId) + "/compatible-mode/v1/chat/completions",
@@ -201,18 +210,18 @@ export function skydiveGateway(credentials: BailianCredentials) {
 						enable_thinking: input.enable_thinking,
 						max_tokens: 2048,
 					}),
-					signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(42000)]) : AbortSignal.timeout(42000),
+					signal: lifetime,
 				},
 			);
 			if (!response.ok) throw unavailable();
 			const data = (await response.json()) as { choices?: unknown[] };
+			lifetime.throwIfAborted();
 			const result = SkydiveResultSchema.parse({ choice: data.choices?.[0] });
 			if (!result.choice) throw unavailable();
 			return result;
 		} finally {
-			const n = (active.get(owner) ?? 1) - 1;
-			if (n) active.set(owner, n);
-			else active.delete(owner);
+			lifetime.removeEventListener("abort", release);
+			release();
 		}
 	}
 	function open(owner: string, session: string, config: SkydiveConfig, signal?: AbortSignal) {

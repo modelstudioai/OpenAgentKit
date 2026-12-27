@@ -39,6 +39,23 @@ function acceptTurn(
 }
 
 describe("会话回合投影", () => {
+	it("子线程收尾、输入和恢复都不能决定排队项的主轮归属", () => {
+		const child = { thread_id: "sthr_child" };
+		const queued = (id: string) => ({ ...echo(id), metadata: { kit_delivery: "next_turn" } });
+		const events: SessionEvent[] = [
+			status("running", "old"),
+			{ type: "thread_status", metadata: { ...child, status: "idle" } },
+			queued("supplement"),
+			status("running", "resume"),
+			status("idle", "end"),
+			{ ...queued("child"), metadata: { ...child, kit_delivery: "next_turn" } },
+			queued("next"),
+			{ type: "thread_status", metadata: { ...child, status: "running" } },
+		];
+		expect(runtime.startedQueueItems(events)).toEqual(new Set());
+		expect(runtime.startedQueueItems([...events, status("running", "new")])).toEqual(new Set(["next"]));
+	});
+
 	it("重放相同旧 idle 不能结束 pending turn，真实终态才清除它", () => {
 		const registry = createEventBufferRegistry();
 		const buffer = registry.ensure("s1");

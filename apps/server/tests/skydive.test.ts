@@ -110,8 +110,9 @@ it("视觉推理取消后释放两个名额，可立即处理恢复时的新画�
 		await expect(gateway.skydive("u", "s", input)).rejects.toMatchObject({ code: "rate_limited" });
 		controller.abort();
 		expect(signals.map((s) => s.aborted)).toEqual([true, true]);
-		await Promise.allSettled(old);
+		const previous = Promise.allSettled(old);
 		const result = await Promise.all([gateway.skydive("u", "s", input), gateway.skydive("u", "s", input)]);
+		expect((await previous).map((x) => x.status)).toEqual(["rejected", "rejected"]);
 		expect(result.map((r) => r.choice?.message.content)).toEqual(["new frame", "new frame"]);
 	} finally {
 		vi.unstubAllGlobals();

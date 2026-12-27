@@ -48,6 +48,12 @@ describe("Provider 回合执行时长", () => {
 				content: [{ type: "data", data: { name: "kit_local_call", call_id: "task" } }],
 			}),
 			ev({ role: "user", event_id: "steer", content: text("补充"), metadata: { kit_delivery: "steer" } }),
+			ev({
+				role: "user",
+				event_id: "withdrawn",
+				content: text("撤回项"),
+				metadata: { kit_delivery: "next_turn", ma_delivery: "canceled" },
+			}),
 			ev({ type: "interrupt", event_id: "stop" }),
 			statusEvent("waiting", "idle", 90, "requires_action"),
 			statusEvent("resume", "running", 100),

@@ -443,7 +443,19 @@ export class UsageLimitService {
 		};
 	}
 
-	private async collectSession(sessionId: string, result: Collection) {
+	private async queuedMonth(row: UsageLimitSession) {
+		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return;
+		const later = await this.accounting.laterInbox(row.session_id, resetAtFor(row.admission_month));
+		if (!later.length) return;
+		const started = this.runtime.startedQueueItems((await this.history(row.session_id)).events);
+		for (const request of later) {
+			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
+			if (ids.some((id) => started.has(id))) return request.created_at.slice(0, 7);
+		}
+	}
+
+	private async collectSession(row: UsageLimitSession, result: Collection) {
+		const sessionId = row.session_id;
 		try {
 			const { info, useLastKnown } = await this.readDetail(sessionId);
 			if (!info) throw new Error("unavailable");
@@ -453,6 +465,7 @@ export class UsageLimitService {
 				this.observationValues(info),
 				this.now().toISOString(),
 				useLastKnown,
+				info.status === "deleted" ? undefined : await this.queuedMonth(row),
 			);
 			result.observations.set(sessionId, observed);
 			result.details.set(sessionId, info);
@@ -475,7 +488,7 @@ export class UsageLimitService {
 		}
 		// 自有基线只在成员锁内写入；普通用量列表的后台刷新不会覆盖它。
 		for (let offset = 0; offset < rows.length; offset += 4) {
-			await Promise.all(rows.slice(offset, offset + 4).map((row) => this.collectSession(row.session_id, result)));
+			await Promise.all(rows.slice(offset, offset + 4).map((row) => this.collectSession(row, result)));
 		}
 		return result;
 	}
@@ -932,7 +945,8 @@ export class UsageLimitService {
 					month: monthKey(admittedAt),
 					previousStatus,
 					now: admittedAt.toISOString(),
-					continuation,
+					// 排队预留独立 Turn，账本的活动月等历史证实切轮后再更新。
+					continuation: continuation || queued,
 					available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
 				});
 				return { reject, rollbackTurn };

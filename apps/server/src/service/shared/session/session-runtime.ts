@@ -12,6 +12,7 @@ import {
 	sessionStatusOf,
 	stableEventId,
 	stopReasonOf,
+	threadIdOf,
 } from "@openagentkit/sdk/protocol";
 import type { EventBuffer } from "../../../utils/event-buffer.ts";
 
@@ -41,6 +42,31 @@ export class SessionRuntimeService {
 
 	eventEnded(event?: SessionEvent) {
 		return Boolean(event && this.isTerminal(sessionStatusOf(event), stopReasonOf(event)?.type));
+	}
+
+	private deliveredInput(event: SessionEvent) {
+		const delivery = event.metadata?.ma_delivery;
+		return event.type === "message" && event.role === "user" && delivery !== "pending" && delivery !== "canceled";
+	}
+
+	/** 排队转引导后也可能保留 next_turn。只认主轮结束后的首条输入与新的 running，二者顺序不限。 */
+	startedQueueItems(events: SessionEvent[]) {
+		const started = new Set<string>();
+		let next: { running: boolean; user?: SessionEvent } | undefined;
+		for (const event of events) {
+			if (threadIdOf(event)) continue;
+			if (this.eventEnded(event)) {
+				next = { running: false };
+				continue;
+			}
+			if (!next) continue;
+			next.running ||= sessionStatusOf(event) === "running";
+			if (this.deliveredInput(event)) next.user ??= event;
+			if (!next.running || !next.user) continue;
+			if (next.user.event_id && next.user.metadata?.kit_delivery === "next_turn") started.add(next.user.event_id);
+			next = undefined;
+		}
+		return started;
 	}
 
 	private statusValues(event: SessionEvent) {

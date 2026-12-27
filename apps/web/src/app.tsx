@@ -411,8 +411,9 @@ function chatApprovalGroup(
 	);
 }
 
-function activeChatId(chat: UseChatResult, canExecute: boolean, id: string | null) {
-	return canExecute && chat.connection === "connected" ? id : null;
+function chatSessionIds(chat: UseChatResult, canExecute: boolean, id: string | null) {
+	const writableSession = canExecute ? id : null;
+	return { writableSession, liveSession: chat.connection === "connected" ? writableSession : null };
 }
 function draftEnabled(sessionId: string | null, canSend: boolean, updatingInbox: boolean) {
 	return !updatingInbox && (sessionId === null || canSend);
@@ -794,8 +795,12 @@ function ChatView({
 		branding,
 		...account,
 	};
-	const liveSession = activeChatId(chat, canExecute, readableSessionId);
-	const queue = useSessionInbox(client, liveSession, chat.turnRunning);
+	const { writableSession, liveSession } = chatSessionIds(chat, canExecute, readableSessionId);
+	const queue = useSessionInbox(client, writableSession, chat.turnRunning, {
+		connected: !!liveSession,
+		quotaBlocked: !!quotaError,
+		onQuotaExceeded: setQuotaError,
+	});
 	const { steer, onCollaboration } = useSteer(client, liveSession, sessionDetail, reloadDetails, () =>
 		push({ title: t("inbox.steerSaveFailed") }),
 	);
@@ -906,7 +911,7 @@ function ChatView({
 					<InboxPanel
 						key={`inbox:${sessionId}`}
 						queue={queue}
-						steerEnabled={steer?.enabled && !steer.pending && !steer.unavailable}
+						steerEnabled={!quotaError && steer?.enabled && !steer.pending && !steer.unavailable}
 					/>
 				)}
 				<ExperienceSender

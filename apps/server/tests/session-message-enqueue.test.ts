@@ -67,6 +67,30 @@ describe("方案 A · 实时流入队", () => {
 		await vi.waitFor(() => expect(jobs(db).map((row) => row.trigger_type)).toContain("sse.failed"));
 	});
 
+	it.each([false, true])("同一会话自动执行排队轮仍会二次入队（保持订阅 %s）", async (subscribed) => {
+		const { services, db } = await harness();
+		const sessionId = await session(services);
+		const stream = subscribed ? services.sessions.openStream(sessionId) : undefined;
+		if (stream) await stream.next();
+		try {
+			await services.sessions.send(sessionId, { text: "第一段" });
+			const queued = await services.sessions.send(sessionId, { text: "接着完成下一项", delivery: "next_turn" });
+			const { sync, messages } = services.sessionMessageSync;
+			await vi.waitFor(() => expect(jobs(db).length).toBeGreaterThan(0));
+			expect(await sync.runOnce()).toBe(true);
+			await vi.waitFor(() => expect(jobs(db)).toHaveLength(2), { timeout: 3000 });
+			await sync.runOnce();
+			const provider = await services.gateway.listMessagePage(sessionId);
+			const replica = await messages.page(sessionId, 100);
+			expect(replica.map((item) => item.event_id)).toEqual(provider.messages.map((item) => item.id));
+			const accepted = jobs(db);
+			expect(new Set(accepted.map((j) => j.webhook_id)).size).toBe(2);
+			expect(accepted.some((j) => j.webhook_id.endsWith(queued.event_ids[0]!))).toBe(true);
+			expect((await services.sessionIndex.get(sessionId))?.status).toBe("idle");
+		} finally {
+			await stream?.return(undefined);
+		}
+	});
 	it("requires_action、水合和 not_found 不入队", async () => {
 		const { services, db } = await harness();
 		const pending = await session(services);

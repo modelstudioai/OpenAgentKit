@@ -609,25 +609,32 @@ describe("短暂查询和提交故障的恢复边界", () => {
 		expect(f.controller.getSnapshot().errorCode).toBe("receipt");
 		return f;
 	}
-	it.each(["steer", "next_turn"])("HTTP 回执丢失，%s 之后只有同轮引导可以沿用原本机请求", async (delivery) => {
-		const f = await lost();
-		f.client.listEvents.mockResolvedValue({
-			data: [
-				user,
-				{ ...user, event_id: "additional", metadata: { kit_delivery: delivery } },
-				{ ...request, content: [...request.content] },
-				{ ...reply, content: [...reply.content] },
-			],
-			next_page_token: null,
-		});
-		await f.controller.retry();
-		await vi.advanceTimersByTimeAsync(501);
-		const sameTurn = delivery === "steer";
-		expect(f.controller.getSnapshot().errorCode).toBe(sameTurn ? undefined : "receipt");
-		expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual(sameTurn ? [a.call_id, b.call_id] : [a.call_id]);
-		expect(f.execute).toHaveBeenCalledTimes(sameTurn ? 2 : 1);
-		f.controller.dispose();
-	});
+	it.each(["steer", "next_turn", "pending", "canceled"])(
+		"HTTP 回执丢失，%s 不把未投递项误判为新轮",
+		async (delivery) => {
+			const metadata =
+				delivery === "steer" || delivery === "next_turn"
+					? { kit_delivery: delivery }
+					: { kit_delivery: "next_turn", ma_delivery: delivery };
+			const f = await lost();
+			f.client.listEvents.mockResolvedValue({
+				data: [
+					user,
+					{ ...user, event_id: "additional", metadata },
+					{ ...request, content: [...request.content] },
+					{ ...reply, content: [...reply.content] },
+				],
+				next_page_token: null,
+			});
+			await f.controller.retry();
+			await vi.advanceTimersByTimeAsync(501);
+			const sameTurn = delivery !== "next_turn";
+			expect(f.controller.getSnapshot().errorCode).toBe(sameTurn ? undefined : "receipt");
+			expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual(sameTurn ? [a.call_id, b.call_id] : [a.call_id]);
+			expect(f.execute).toHaveBeenCalledTimes(sameTurn ? 2 : 1);
+			f.controller.dispose();
+		},
+	);
 	it("A 的 HTTP 回包丢失但原输出已入历史，人工核对分页后只执行 B", async () => {
 		const f = await lost();
 		f.client.listEvents

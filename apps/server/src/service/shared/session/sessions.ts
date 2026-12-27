@@ -104,12 +104,15 @@ export class SessionService {
 		const latestBySession = new Map<string, Promise<void>>();
 		this.pendingOps = pendingOps;
 		const enqueueStream = messageSync.enqueueStream();
-		const enqueue = async (sessionId: string, triggerType: string) => {
+		const enqueue = async (sessionId: string, triggerType: string, queuedEvent?: string) => {
 			if (!enqueueStream) return;
 			try {
 				const replica = await sessionIndex.replica(sessionId);
 				await enqueueStream({
-					webhookId: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
+					// 自动切轮没有新的 HTTP 发送，不能只按侧栏时间去重。
+					webhookId: queuedEvent
+						? `sse_${sessionId}_queued_${queuedEvent}`
+						: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
 					sessionId,
 					triggerType,
 				});
@@ -141,12 +144,12 @@ export class SessionService {
 					console.error("[kit-server] 同步会话索引状态失败", error);
 				});
 			},
-			onLiveSettled: (sessionId, status) => {
+			onLiveSettled: (sessionId, status, queuedEvent) => {
 				const write = latestBySession.get(sessionId) ?? Promise.resolve();
 				const pending = trackPending(
 					sessionId,
 					write.then(
-						() => enqueue(sessionId, `sse.${status}`),
+						() => enqueue(sessionId, `sse.${status}`, queuedEvent),
 						() => undefined,
 					),
 				);
@@ -272,6 +275,10 @@ export class SessionService {
 		return this.mutations.run(sessionId, write);
 	}
 
+	removeQueued(sessionId: string, eventId: string) {
+		this.streams.removeQueued(sessionId, eventId);
+	}
+
 	/** 等准入通过后再记录发送前游标。排队、同轮补充和幂等回放均不覆盖活动轮。 */
 	private turnBeforeSend(id: string, clientMessageId?: string): Omit<AcceptedTurn, "eventIds"> {
 		const buffer = this.buffers.ensure(id);
@@ -322,9 +329,12 @@ export class SessionService {
 				// Inbox 的受理 ID 不能建立或替换本页主消息的本机授权。
 				const send = sendInput.delivery ? submit : () => this.writeProof.send(sessionId, sendInput.text, track, submit);
 				let turn: Omit<AcceptedTurn, "eventIds"> | undefined;
-				const dispatch = (startsTurn: boolean) => {
+				const dispatch = async (startsTurn: boolean) => {
 					if (startsTurn) turn = this.turnBeforeSend(sessionId, rest.clientMessageId);
-					return send();
+					const accepted = await send();
+					if (!startsTurn && sendInput.delivery === "next_turn")
+						this.streams.expectQueued(sessionId, accepted.event_ids);
+					return accepted;
 				};
 				const result = await this.sendWithMounts(
 					sessionId,

@@ -247,6 +247,7 @@ export class KitSessionService {
 		await this.sessions.writeInbox(id, async () => {
 			await authorize();
 			await update(id, action, authorize);
+			if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
 		});
 		return { items: [] };
 	}

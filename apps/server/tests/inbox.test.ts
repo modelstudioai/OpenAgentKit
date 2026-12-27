@@ -179,6 +179,40 @@ it("会话删除等待在途编辑，阻止新引导和撤回，删除结果未�
 	}
 });
 
+it("Mock 撤回保留可对账的历史事件，随后开启限额不阻塞同成员的新会话", async () => {
+	const { services } = await fixture();
+	const { members, catalog, kitSessions, gateway, usageLimits } = services;
+	try {
+		const { member } = await members.create(
+			{ username: "withdraw", display_name: "Owner", password: "Queue!Test2026", password_mode: "custom" },
+			"admin",
+		);
+		const owner = member.member_id;
+		await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+		await catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await kitSessions.create(owner, { agent_slug: "assistant" });
+		await kitSessions.send(owner, id, { text: "多智能体" });
+		const queued = await kitSessions.send(owner, id, { text: "下一项", delivery: "next_turn" });
+		const eventId = queued.event_ids[0]!;
+		await kitSessions.inbox(owner, id, { action: "withdraw", event_id: eventId });
+		await kitSessions.interrupt(owner, id);
+		const { events } = await gateway.listEvents(id);
+		expect(events.find((event) => event.event_id === eventId)).toMatchObject({
+			metadata: { ma_delivery: "canceled", kit_delivery: "next_turn" },
+		});
+		await usageLimits.setPolicy(
+			{ monthly_tokens: 1000, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
+			"admin",
+		);
+		const other = await kitSessions.create(owner, { agent_slug: "assistant" });
+		await expect(kitSessions.send(owner, other.session_id, { text: "继续" })).resolves.toMatchObject({
+			accepted: true,
+		});
+	} finally {
+		await services.close();
+	}
+});
+
 it("有限额且余额充足的成员在活动轮排队会收到明确的 409，直接引导仍可用", async () => {
 	const { app, services } = await fixture();
 	try {

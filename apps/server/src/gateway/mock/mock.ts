@@ -938,6 +938,16 @@ export function createMockGateway(
 			if (a.action === "steer") {
 				q.unshift(item);
 				dispatchQueued(session, true);
+			} else {
+				// 真实历史保留已撤回的用户事件，后续启用限额时仍可核对受理 ID。
+				push(session, {
+					event_id: item.event_id,
+					type: "message",
+					role: "user",
+					created_at: new Date().toISOString(),
+					metadata: { kit_delivery: "next_turn", ma_delivery: "canceled", event_status: "completed" },
+					content: [{ type: "text", text: item.text }],
+				});
 			}
 		},
 		async sendMessage(sessionId, input: GatewaySendInput) {

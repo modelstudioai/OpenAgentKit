@@ -51,18 +51,17 @@ function containsWindow(area: Rect, focus: Rect | null) {
 	return focus && focus[0] >= x && focus[1] >= y && focus[0] + focus[2] <= x + w && focus[1] + focus[3] <= y + h;
 }
 export class MacScreen {
-	private readonly post = native();
 	private readonly windowId: number;
-	private stopped = true;
+	private input?: ReturnType<typeof createInput>;
 	private generation = -1;
 	private timer?: NodeJS.Timeout;
 	private pause?: () => void;
 	private view?: { bounds: Rect; width: number; height: number; w: number; h: number };
-	private readonly input = createInput((op, ...args) => this.send(op, args));
 	constructor(
 		private readonly source: string,
 		private readonly display: string,
 		readonly name: string,
+		private readonly post: Native = native(),
 	) {
 		this.windowId = source.startsWith("window:") ? Number(source.split(":")[1]) : 0;
 		if (source.startsWith("window:") && !this.windowId) throw Error("无法识别共享窗口");
@@ -123,13 +122,20 @@ export class MacScreen {
 		};
 	}
 	async observe() {
+		const input = this.input;
+		if (!input) throw new FrameUnavailable("操作已暂停");
 		const frame = await this.capture();
+		if (input !== this.input) throw new FrameUnavailable("观察已过期");
 		const { width, height, bounds } = frame;
-		if (this.view && this.view.bounds.join() !== bounds.join()) this.pause?.();
+		if (this.view && this.view.bounds.join() !== bounds.join()) {
+			this.pause?.();
+			throw new FrameUnavailable("共享目标已变化");
+		}
 		this.view = { width, height, bounds, w: bounds[2], h: bounds[3] };
 		return frame;
 	}
 	arm(pause: () => void) {
+		if (this.input) this.stop();
 		if (!systemPreferences.isTrustedAccessibilityClient(true) || !this.post(-1)) throw Error("请启用辅助功能");
 		if (this.windowId) this.post.bounds(this.windowId, 1);
 		this.view = undefined;
@@ -138,14 +144,17 @@ export class MacScreen {
 			this.post.watch(false);
 			throw Error("无法监听用户接管");
 		}
-		this.stopped = false;
+		// 物理输入计数在恢复时可能不变。每次监听独占按键和拖动状态，旧动作不能借用新监听。
+		this.input = createInput((op, ...args) => this.send(op, args));
 		this.pause = pause;
-		this.timer = setInterval(() => {
-			if (!this.valid()) pause();
-		}, 25);
+		this.timer = setInterval(() => this.checkControl(), 25);
 	}
-	private valid() {
-		return !this.stopped && this.generation >= 0 && this.post.watch(true) === this.generation;
+	private checkControl() {
+		if (!this.input) return false;
+		if (this.post.watch(true) === this.generation) return true;
+		// 分段输入可能先于定时器看到用户接管。先暂停，避免执行循环把它当作任务失败。
+		this.pause?.();
+		return false;
 	}
 	private checkFocus(bounds: Rect) {
 		if (!this.windowId && !containsWindow(bounds, this.post.bounds(0, 0))) {
@@ -164,39 +173,42 @@ export class MacScreen {
 		}
 		// 接管时仍需释放已按下的按键和鼠标，禁止继续移动、点击或输入。
 		if (op === 3 || op === 7) return this.post(op, ...args);
-		const cursor = screen.getCursorScreenPoint();
-		const x = pointer ? Number(args[0]) : cursor.x,
-			y = pointer ? Number(args[1]) : cursor.y;
+		const { x, y } = pointer ? { x: Number(args[0]), y: Number(args[1]) } : screen.getCursorScreenPoint();
 		const mouse = pointer || op === 5;
 		const rect = this.windowId ? this.post.bounds(this.windowId, ...(mouse ? [x, y] : [0])) : this.rect();
 		if (op === 6) this.checkFocus(view.bounds);
-		if (!this.valid() || !rect || rect.join() !== view.bounds.join() || (mouse && !inside(view.bounds, x, y))) {
+		if (!this.checkControl()) throw Error("操作已暂停");
+		if (!rect || rect.join() !== view.bounds.join() || (mouse && !inside(view.bounds, x, y))) {
 			this.pause?.();
 			throw Error("目标已变化");
 		}
 		return this.post(op, ...args);
 	}
 	async execute(action: Action) {
-		if (!this.view || !this.valid()) throw Error("操作已暂停");
+		const input = this.input;
+		if (!input || !this.view || !this.checkControl()) throw Error("操作已暂停");
 		if (
 			this.windowId &&
 			(action.op === "hotkey" || action.op === "press") &&
 			String(action.keys ?? action.key).match(/cmd|meta|command|ctrl|control|⌘/i)
 		)
 			throw Error("窗口共享不允许系统快捷键");
-		return this.input.execute(action, this.view, () => this.valid());
+		return input.execute(action, this.view, () => this.input === input && this.checkControl());
 	}
 	dispose() {
 		this.epoch++;
 		this.stop();
 	}
 	stop() {
-		this.stopped = true;
+		const input = this.input;
+		if (!input) return;
+		this.input = undefined;
 		clearInterval(this.timer);
 		this.pause = undefined;
 		try {
-			this.input.release();
+			input.release();
 		} finally {
+			this.view = undefined;
 			this.post.watch(false);
 		}
 	}

@@ -21,6 +21,8 @@ function keepsLiveSource(status: string | undefined) {
 const MAX_QUEUE_FRAMES = 1024;
 const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
 const DETACHED_TIMEOUT_MS = 30 * 60_000;
+// Provider 在两轮之间会先发 idle，再推送排队项和新的 running。
+const QUEUE_HANDOFF_MS = 30_000;
 const eventSize = (event: SessionEvent) => new TextEncoder().encode(JSON.stringify(event)).byteLength;
 
 function deferred() {
@@ -72,6 +74,20 @@ class SessionPump {
 	hydration?: Promise<void>;
 	error?: KitError;
 	lastStatus?: string;
+	readonly waiting = new Set<string>();
+	queuedEvent?: string;
+
+	get awaitingStart() {
+		return this.waiting.size > 0 || !!this.queuedEvent;
+	}
+
+	observeQueue(event: SessionEvent) {
+		if (event.type !== "message" || event.role !== "user" || !event.event_id || threadIdOf(event)) return;
+		if (event.metadata?.ma_delivery === "pending") return;
+		const queued = this.waiting.delete(event.event_id) || event.metadata?.kit_delivery === "next_turn";
+		if (queued && event.metadata?.ma_delivery !== "canceled") this.queuedEvent = event.event_id;
+	}
+
 	detachTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(readonly sessionId: string) {
@@ -182,7 +198,7 @@ export interface SessionStreamsOptions {
 	 */
 	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
 	/** 实时帧进入 idle 或 failed。审批挂起本身不入队；挂起后继续跟踪，结束后的 idle/failed 仍入队。水合和 not_found 不调用。 */
-	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
+	onLiveSettled?: (sessionId: string, status: "idle" | "failed", queuedEvent?: string) => void;
 	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
 	onSessionRemoved?: (sessionId: string) => void;
 }
@@ -211,6 +227,17 @@ export class SessionStreams {
 		this.turns.set(sessionId, turn);
 		const pump = this.pumps.get(sessionId);
 		if (pump) this.project(pump);
+	}
+
+	/** 仅登记实际已受理的排队事件，不因幂等重放重新等待。 */
+	expectQueued(sessionId: string, eventIds: string[]) {
+		const pump = this.pumps.get(sessionId);
+		if (!pump) return;
+		for (const id of eventIds) pump.waiting.add(id);
+	}
+
+	removeQueued(sessionId: string, eventId: string) {
+		this.pumps.get(sessionId)?.waiting.delete(eventId);
 	}
 
 	/** 当前 Session 是否有活跃订阅者；无订阅时索引 running 可能已落后于 Provider 终态。 */
@@ -306,7 +333,10 @@ export class SessionStreams {
 				this.acceptEvent(pump, event);
 				if (
 					pump.terminal ||
-					(pump.references === 0 && pump.lastStatus !== undefined && !keepsLiveSource(pump.lastStatus))
+					(pump.references === 0 &&
+						pump.lastStatus !== undefined &&
+						!keepsLiveSource(pump.lastStatus) &&
+						!pump.awaitingStart)
 				) {
 					pump.journal.notify();
 					this.endSource(pump);
@@ -327,6 +357,7 @@ export class SessionStreams {
 		if (removed) pump.terminal = true;
 		this.buffers.append(pump.sessionId, event);
 		pump.journal.append(event);
+		pump.observeQueue(event);
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
 		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump, false, true);
 	}
@@ -388,9 +419,12 @@ export class SessionStreams {
 			!pump.terminal &&
 			(status === "idle" || status === "failed") &&
 			(previous === "running" || previous === "requires_action");
-		if (terminalCopy) this.options.onLiveSettled?.(sessionId, status);
-		// 审批结束后会重新进入 running。挂起期间的拆线计时不能把这一段提前掐掉。
-		if (live && previous === "requires_action" && status === "running" && pump.references === 0) {
+		if (terminalCopy) {
+			this.options.onLiveSettled?.(sessionId, status, pump.queuedEvent);
+			pump.queuedEvent = undefined;
+		}
+		// 排队切轮和等待审批的计时都不能提前结束下一轮的跟踪。
+		if (live && changed && pump.references === 0 && (status === "running" || terminalCopy)) {
 			if (pump.detachTimer) {
 				clearTimeout(pump.detachTimer);
 				pump.detachTimer = undefined;
@@ -413,17 +447,21 @@ export class SessionStreams {
 
 	private armDetach(pump: SessionPump) {
 		if (pump.detachTimer || pump.references > 0 || pump.terminal || pump.controller.signal.aborted) return;
-		if (!keepsLiveSource(pump.lastStatus)) return;
-		pump.detachTimer = setTimeout(() => {
-			this.turns.delete(pump.sessionId);
-			this.stop(pump);
-		}, DETACHED_TIMEOUT_MS);
+		const running = keepsLiveSource(pump.lastStatus);
+		if (!running && !pump.awaitingStart) return;
+		pump.detachTimer = setTimeout(
+			() => {
+				this.turns.delete(pump.sessionId);
+				this.stop(pump);
+			},
+			running ? DETACHED_TIMEOUT_MS : QUEUE_HANDOFF_MS,
+		);
 		pump.detachTimer.unref?.();
 	}
 
 	private releaseWhenIdle(pump: SessionPump) {
 		if (pump.references > 0) return;
-		if (!pump.controller.signal.aborted && !pump.terminal && keepsLiveSource(pump.lastStatus)) {
+		if (!pump.controller.signal.aborted && !pump.terminal && (keepsLiveSource(pump.lastStatus) || pump.awaitingStart)) {
 			this.armDetach(pump);
 			return;
 		}

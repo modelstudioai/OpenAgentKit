@@ -2,13 +2,17 @@
 
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
+import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import { useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
+import type { QuotaExceededDetails } from "@openagentkit/sdk/usage";
 import i18n from "i18next";
-import { act, type ComponentProps } from "react";
+import { act, type ComponentProps, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import zh from "../../i18n/locales/zh-CN/chat.ts";
+import usage from "../../i18n/locales/zh-CN/usage.ts";
+import { QuotaBanner } from "../usage/quota-banner";
 import { ExperienceAddMenu } from "./experience-add-menu";
 import { ExperienceSender } from "./experience-sender";
 import { InboxPanel } from "./inbox";
@@ -25,14 +29,16 @@ beforeEach(async () => {
 			disconnect() {}
 		},
 	);
-	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh } } });
+	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh, usage } } });
 });
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function RunningInput(props: Pick<ComponentProps<typeof ExperienceSender>, "steer" | "delivery">) {
+function RunningInput(
+	props: Partial<Pick<ComponentProps<typeof ExperienceSender>, "steer" | "delivery" | "value" | "disabled">>,
+) {
 	return (
 		<ExperienceSender
 			items={[]}
@@ -51,6 +57,151 @@ function RunningInput(props: Pick<ComponentProps<typeof ExperienceSender>, "stee
 		/>
 	);
 }
+
+it("SSE 重连只恢复查询，保留投递锁和原回执，切换会话后隔离旧回执", async () => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const inbox = vi.fn(async () => ({ items: [] }));
+	let finish!: () => void;
+	const sendMessage = vi.fn(async (id: string, input: { client_message_id: string }) => {
+		await new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		return { session_id: id, accepted: true, event_ids: [input.client_message_id] };
+	});
+	const client = { supports: () => true, inbox, sendMessage } as unknown as KitClient;
+	let queue!: ReturnType<typeof useSessionInbox>;
+	function View({ id, connected }: { id: string | null; connected: boolean }) {
+		queue = useSessionInbox(client, id, true, { connected });
+		return null;
+	}
+	const render = (id: string | null, connected: boolean) =>
+		act(async () => root.render(<View id={id} connected={connected} />));
+	const submit = () => queue.submit({ delivery: "next_turn", text: "只提交一次" });
+	let pending!: Promise<boolean>;
+	// 局域网 HTTP 浏览器没有 randomUUID。两次主动提交仍需不同的去重 ID。
+	vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+	try {
+		await render(null, false);
+		expect(queue.busy).toBe(false);
+		await render("s", true);
+		await act(async () => {
+			pending = submit();
+		});
+		await render("s", false);
+		expect(inbox).toHaveBeenCalledOnce();
+		await render("s", true);
+		expect(inbox).toHaveBeenCalledTimes(2);
+		expect(queue.busy).toBe(true);
+		expect(await submit()).toBe(false);
+		await act(async () => {
+			finish();
+			expect(await pending).toBe(true);
+		});
+		expect(queue.notice).toBe("queued");
+		expect(sendMessage).toHaveBeenCalledOnce();
+		await act(async () => {
+			pending = submit();
+		});
+		await render("other", true);
+		await act(async () => {
+			finish();
+			expect(await pending).toBe(false);
+		});
+		expect(queue.notice).toBeNull();
+		expect(queue.busy).toBe(false);
+		const ids = sendMessage.mock.calls.map(([, input]) => input.client_message_id);
+		expect(ids.every((id) => !!id && id.length <= 128)).toBe(true);
+		expect(new Set(ids).size).toBe(2);
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
+
+it.each(["next_turn", "steer"] as const)("%s 超额后保留草稿，仍可撤回，核对恢复后须手动重发", async (delivery) => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const details = {
+		metric: "tokens",
+		month: "2026-12",
+		limit: 100,
+		used: 101,
+		remaining: 0,
+		reset_at: "2027-01-01T00:00:00Z",
+	};
+	const sendMessage = vi
+		.fn(async () => ({ session_id: "s", accepted: true, event_ids: ["e"] }))
+		.mockRejectedValueOnce(new KitError("quota_exceeded", "已超额", { details }));
+	const updateInbox = vi.fn(async () => ({ accepted: true }));
+	const limits = { monthly_tokens: 100, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null };
+	const usageLimits = vi
+		.fn(async () => ({ limits, tokens: { status: "ok" } }))
+		.mockResolvedValueOnce({ limits, tokens: { status: "exceeded" } });
+	const client = {
+		supports: () => true,
+		inbox: async () => ({ items: [] }),
+		sendMessage,
+		updateInbox,
+		usageLimits,
+	} as unknown as KitClient;
+	let queue!: ReturnType<typeof useSessionInbox>;
+	function View() {
+		const [quota, setQuota] = useState<QuotaExceededDetails | null>(null);
+		const [draft, setDraft] = useState("保留这条草稿");
+		queue = useSessionInbox(client, "s", true, { quotaBlocked: !!quota, onQuotaExceeded: setQuota });
+		async function send(text: string, mode: "next_turn" | "steer") {
+			if (await queue.submit({ delivery: mode, text })) setDraft("");
+		}
+		return (
+			<>
+				{quota && <QuotaBanner details={quota} onRecovered={() => setQuota(null)} onOpenUsage={vi.fn()} />}
+				<InboxPanel queue={queue} />
+				<RunningInput
+					disabled={!!quota}
+					value={draft}
+					steer={{ enabled: delivery === "steer", forced: false, pending: false, onChange: vi.fn() }}
+					delivery={{ busy: queue.busy, send }}
+				/>
+			</>
+		);
+	}
+	const banner = () => node.querySelector('[data-testid="quota-banner"]');
+	const recheck = () => act(async () => banner()!.querySelector("button")!.click());
+	const primary = () => node.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	try {
+		await act(async () =>
+			root.render(
+				<KitProvider client={client}>
+					<View />
+				</KitProvider>,
+			),
+		);
+		await act(async () => primary().click());
+		expect(sendMessage).toHaveBeenCalledWith("s", expect.objectContaining({ delivery, text: "保留这条草稿" }));
+		expect(primary().disabled).toBe(true);
+		expect(banner()?.textContent).toContain("101/100");
+		expect(node.textContent).not.toContain(zh.inbox.error);
+		expect(node.textContent).toContain("保留这条草稿");
+		await act(async () => {
+			expect(await queue.submit({ action: "withdraw", event_id: "e" })).toBe(true);
+		});
+		await recheck();
+		expect(primary().disabled).toBe(true);
+		expect(await queue.submit({ delivery, text: "语音发起" })).toBe(false);
+		expect(await queue.submit({ action: "steer", event_id: "e" })).toBe(false);
+		expect(updateInbox).toHaveBeenCalledOnce();
+		await recheck();
+		expect(banner()).toBeNull();
+		expect(sendMessage).toHaveBeenCalledOnce();
+		await act(async () => primary().click());
+		expect(sendMessage).toHaveBeenCalledTimes(2);
+		expect(node.textContent).not.toContain("保留这条草稿");
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
 
 it("登记或续期失败时保留草稿和显式排队，重试成功恢复引导，不改手动设置", async () => {
 	vi.useFakeTimers();

@@ -384,8 +384,8 @@ function usePanel(props: Props) {
 		fail(false);
 		invite(undefined);
 		try {
-			media.startVoice();
 			setActive(true);
+			media.startVoice();
 		} catch {
 			fail(true);
 		}

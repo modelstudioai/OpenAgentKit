@@ -100,3 +100,54 @@ it("旧开通请求在结束后返回，只关闭通道，不发送旧图", asyn
 	expect(skydive).toHaveBeenLastCalledWith("s", { op: "close", channel });
 	expect(options.onScreenError).not.toHaveBeenCalled();
 });
+
+it("开麦换用新通道，画面阶段积压的工具事件不得由语音触发", async () => {
+	vi.useFakeTimers();
+	const { options, skydive } = setup();
+	const voiceId = "4eb5f95a-d801-47e5-86c4-9fa371f90765";
+	let active = channel;
+	let audioPort!: { onmessage: (event: { data: Int16Array }) => void };
+	skydive.mockImplementation(async (_id, input) => {
+		if (input.op === "open") return { channel: active };
+		if (input.op === "exchange" && input.audio && input.channel === channel)
+			return { events: [{ type: "tool", id: "old", name: "desktop", value: "过期任务" }] };
+		return {};
+	});
+	vi.stubGlobal("navigator", {
+		mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) },
+	});
+	vi.stubGlobal(
+		"AudioContext",
+		class {
+			async resume() {}
+			async close() {}
+			audioWorklet = { addModule: async () => {} };
+			createMediaStreamSource() {
+				return { connect: vi.fn() };
+			}
+		},
+	);
+	vi.stubGlobal(
+		"AudioWorkletNode",
+		class {
+			port = { onmessage: vi.fn(), close: vi.fn() };
+			constructor() {
+				audioPort = this.port;
+			}
+			connect() {}
+			disconnect() {}
+		},
+	);
+	const media = createSkydiveMedia(options);
+	media.share(true);
+	await vi.advanceTimersByTimeAsync(200);
+	active = voiceId;
+	media.startVoice();
+	await vi.advanceTimersByTimeAsync(0);
+	audioPort.onmessage({ data: new Int16Array(1600) });
+	await vi.advanceTimersByTimeAsync(100);
+	expect(options.invoke).not.toHaveBeenCalled();
+	expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual(["open", "exchange", "close", "open", "exchange"]);
+	expect(skydive.mock.calls[4]?.[1]).toMatchObject({ channel: voiceId, op: "exchange" });
+	media.stop();
+});

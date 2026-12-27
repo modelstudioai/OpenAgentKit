@@ -111,10 +111,15 @@ function readArtifact(v: unknown): ArtifactDescriptor | undefined {
 	};
 }
 
-/** 同轮引导不切断本机 Function 身份；排队消息没有同轮保证，保留边界。 */
+/** 只用于 UI 和回执观察。已撤回、未投递的队列快照与同轮引导都不代表新轮。 */
 export function isMainTurnMessage(event: SessionEvent): boolean {
 	return (
-		event.type === "message" && event.role === "user" && !threadIdOf(event) && event.metadata?.kit_delivery !== "steer"
+		event.type === "message" &&
+		event.role === "user" &&
+		!threadIdOf(event) &&
+		event.metadata?.kit_delivery !== "steer" &&
+		event.metadata?.ma_delivery !== "pending" &&
+		event.metadata?.ma_delivery !== "canceled"
 	);
 }
 

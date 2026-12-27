@@ -106,7 +106,9 @@ export function createSkydiveMedia(link: Link) {
 	let mic: ReturnType<typeof microphone> | undefined;
 	let stream: ReturnType<typeof createSkydiveStream> | undefined;
 	let sharing = false;
+	let listening = false;
 	function stop() {
+		listening = false;
 		mic?.stop();
 		mic = undefined;
 		stream?.stop();
@@ -133,16 +135,30 @@ export function createSkydiveMedia(link: Link) {
 	}
 	return {
 		startVoice() {
-			if (!mic)
-				mic = microphone(link, ensureStream(), () => {
-					stopVoice();
-					link.onFailure();
-				});
+			if (mic) return;
+			// 纯画面连接中可能还有未消费的模型事件。开麦时新建通道，不让旧事件进入语音工具链。
+			stop();
+			const voice = ensureStream();
+			const onReady = () => {
+				listening = true;
+				if (sharing) voice.startScreen();
+				link.onReady();
+			};
+			const failed = () => {
+				stop();
+				if (sharing) ensureStream().startScreen();
+				link.onFailure();
+			};
+			try {
+				mic = microphone({ ...link, onReady }, voice, failed);
+			} catch {
+				failed();
+			}
 		},
 		stopVoice,
 		share(enabled: boolean) {
 			sharing = enabled;
-			if (sharing) ensureStream().startScreen();
+			if (sharing && (!mic || listening)) ensureStream().startScreen();
 			else if (mic) stream?.clearScreen();
 			else stop();
 		},
