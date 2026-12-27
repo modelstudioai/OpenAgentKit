@@ -6,8 +6,10 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { initReactI18next } from "react-i18next";
 import { expect, it, vi } from "vitest";
+import en from "../../i18n/locales/en/chat.ts";
 import zh from "../../i18n/locales/zh-CN/chat.ts";
 import type { SkyCommand, SkyEvent } from "../../lib/host";
+import { LocalToolsButton } from "./local-tools";
 import { SkydivePanel } from "./skydive-panel";
 import { useSteer } from "./use-steer";
 
@@ -80,6 +82,81 @@ it("结束协作后迟到的麦克风事件不能重新开启共享引导，保�
 			skydive.mockClear();
 		}
 		expect(client.setSessionSteer).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => root.unmount());
+		window.kitDesktop = previous;
+		node.remove();
+	}
+});
+
+it("选助手后只展开一次，切换语言或折叠不会释放共享，桌面目录无第二个授权开关", async () => {
+	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh }, en: { chat: en } } });
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const previous = window.kitDesktop;
+	let receive!: (event: SkyEvent) => void;
+	const request = vi.fn(async (_id: string, cmd: SkyCommand) => (cmd.op === "select" ? {} : undefined));
+	window.kitDesktop = {
+		role: "main",
+		skydive: request,
+		onSkydive: (fn: typeof receive) => {
+			receive = fn;
+			return () => {};
+		},
+	} as unknown as Window["kitDesktop"];
+	const snapshot = {
+		connected: true,
+		enabled: true,
+		ids: ["skydive_task"],
+		tools: [{ id: "skydive_task" }],
+		workspace: "Skydive",
+	};
+	const local = { controller: { getSnapshot: () => snapshot, subscribe: () => () => {} }, disconnect: vi.fn() };
+	const skydive = vi.fn(async () => ({ channel: "share" }));
+	const onOpened = vi.fn();
+	const props = {
+		client: { skydive },
+		session: "s",
+		agent: "assistant",
+		local,
+		onOpened,
+		onCollaboration: vi.fn(),
+	} as unknown as ComponentProps<typeof SkydivePanel>;
+	const render = (openOnMount: boolean) =>
+		act(async () =>
+			root.render(
+				<>
+					<SkydivePanel {...props} openOnMount={openOnMount} />
+					<LocalToolsButton workspace={props.local} />
+				</>,
+			),
+		);
+	try {
+		await render(true);
+		expect(onOpened).toHaveBeenCalledOnce();
+		expect(node.querySelector('[data-testid="local-permission-trigger"]')).toBeNull();
+		await render(false);
+		await act(async () =>
+			receive({
+				session: "s",
+				kind: "state",
+				state: { source: "测试窗口", automatic: true, phase: "idle", summary: "" },
+			}),
+		);
+		expect(node.textContent).toContain(zh.sky.unshare);
+		await act(async () => {
+			await i18n.changeLanguage("en");
+		});
+		expect(node.textContent).toContain(en.sky.unshare);
+		expect(node.textContent).toContain(en.sky.auto);
+		await act(async () => node.querySelector<HTMLButtonElement>("[aria-label=Skydive] button[aria-expanded]")!.click());
+		expect(node.textContent).not.toContain(en.sky.unshare);
+		expect(skydive.mock.calls).toEqual([["s", { op: "share_open" }]]);
+		expect(request.mock.calls.map(([, cmd]) => cmd.op)).not.toContain("close");
+		expect(local.disconnect).not.toHaveBeenCalled();
+		await act(async () => receive({ session: "s", kind: "end" }));
+		expect(local.disconnect).toHaveBeenCalledTimes(1);
+		expect(skydive).toHaveBeenLastCalledWith("s", { op: "share_close", channel: "share" });
 	} finally {
 		await act(async () => root.unmount());
 		window.kitDesktop = previous;

@@ -1,5 +1,5 @@
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Collaboration } from "./use-steer";
 
 type ShareStatus = "starting" | "active" | "failed";
@@ -43,16 +43,26 @@ export function useSkydiveSteer(
 	voiceReady: boolean,
 	onCollaboration: (state: Collaboration) => void,
 ) {
-	const [screen, setScreen] = useState<ShareStatus>("starting");
+	const [retry, setRetry] = useState(0);
+	const lease = useMemo(() => ({ client, session, sharing, retry }), [client, session, sharing, retry]);
+	const [result, setResult] = useState<{ lease: typeof lease; status: ShareStatus }>();
 	useEffect(() => {
-		if (sharing) return trackSharing(client, session, setScreen);
-		setScreen("starting");
-	}, [client, session, sharing]);
-	const ready = voiceReady || (sharing && screen === "active");
-	const state = ready ? "active" : sharing ? "starting" : "inactive";
+		if (!lease.sharing) return;
+		return trackSharing(lease.client, lease.session, (status) => setResult({ lease, status }));
+	}, [lease]);
+	const screen = result?.lease === lease ? result.status : "starting";
+	const shareReady = sharing && screen === "active";
+	const shareFailed = sharing && screen === "failed";
+	const state = voiceReady ? "active" : sharing ? screen : "inactive";
 	useLayoutEffect(() => {
 		onCollaboration(state);
 		return () => onCollaboration("inactive");
 	}, [state, onCollaboration]);
-	return sharing && !voiceReady && screen === "failed";
+	return {
+		shareReady,
+		shareFailed,
+		retryShare: () => {
+			if (shareFailed) setRetry((n) => n + 1);
+		},
+	};
 }

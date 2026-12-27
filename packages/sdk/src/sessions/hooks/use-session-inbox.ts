@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import type { Inbox, InboxAction } from "../../protocol/index.ts";
+import { type Inbox, type InboxAction, KitError } from "../../protocol/index.ts";
 import type { KitClient } from "../../providers/kit/client.ts";
 
 type Delivery = InboxAction | { delivery: "next_turn" | "steer"; text: string; skills?: string[] };
+const isQueued = (input: Delivery) => "delivery" in input && input.delivery === "next_turn";
+function queueRejected(input: Delivery, error: unknown) {
+	if (!isQueued(input) || !(error instanceof KitError)) return false;
+	const { details } = error;
+	return (
+		error.code === "conflict" &&
+		details !== null &&
+		typeof details === "object" &&
+		"reason" in details &&
+		details.reason === "inbox_turn_running"
+	);
+}
+
 async function deliver(client: KitClient, id: string, input: Delivery) {
 	if ("delivery" in input) {
 		const reply = await client.sendMessage(id, { ...input, client_message_id: crypto.randomUUID() });
@@ -17,11 +30,14 @@ async function deliver(client: KitClient, id: string, input: Delivery) {
 export function useSessionInbox(client: KitClient, id: string | null, running: boolean) {
 	const [state, setState] = useState<{ id: string; items: Inbox["items"]; failed: boolean }>();
 	const [busy, setBusy] = useState(false);
+	const [blockedId, blockQueue] = useState<string | null>(null);
+	const queueBlocked = running && id !== null && blockedId === id;
 	const scope = useRef<{ id: string; refresh: (poll?: boolean) => void; writing: boolean } | null>(null);
 	const [notice, setNotice] = useState<"sent" | "queued" | "error" | "changed" | null>(null);
 	useEffect(() => {
 		setBusy(false);
 		setNotice(null);
+		blockQueue(null);
 		setState(undefined);
 		if (!id || !client.supports("inbox")) return;
 		let revision = 0;
@@ -55,6 +71,9 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	}, [client, id]);
 	const items = state?.id === id ? state.items : [];
 	useEffect(() => {
+		if (!running && blockedId) blockQueue(null);
+	}, [running, blockedId]);
+	useEffect(() => {
 		scope.current?.refresh(true);
 		if (!running && !items.length) return;
 		const timer = setInterval(() => scope.current?.refresh(true), 2500);
@@ -72,30 +91,26 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	}, [notice, running]);
 	async function submit(input: Delivery) {
 		const current = scope.current;
-		if (!current || current.id !== id || current.writing) return false;
+		if (!current || current.id !== id || current.writing || (queueBlocked && isQueued(input))) return false;
 		current.writing = true;
 		setBusy(true);
 		setNotice(null);
-		try {
-			const status = await deliver(client, current.id, input);
-			if (current !== scope.current) return false;
-			setNotice(status);
-			return true;
-		} catch {
-			if (current === scope.current) setNotice("error");
-			return false;
-		} finally {
-			current.writing = false;
-			if (current === scope.current) {
-				setBusy(false);
-				current.refresh();
-			}
-		}
+		const status = await deliver(client, current.id, input).catch((error: unknown) =>
+			queueRejected(input, error) ? ("turnRunning" as const) : ("error" as const),
+		);
+		current.writing = false;
+		if (current !== scope.current) return false;
+		setBusy(false);
+		current.refresh();
+		if (status === "turnRunning") blockQueue(current.id);
+		else setNotice(status);
+		return status !== "error" && status !== "turnRunning";
 	}
 	return {
 		items,
 		busy,
-		notice,
+		queueBlocked,
+		notice: notice ?? (queueBlocked ? ("turnRunning" as const) : null),
 		failed: state?.id === id && state.failed,
 		submit,
 		refresh: () => scope.current?.refresh(),

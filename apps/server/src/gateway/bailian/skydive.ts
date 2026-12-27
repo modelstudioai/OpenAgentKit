@@ -113,18 +113,22 @@ class VoiceLink {
 				break;
 		}
 	}
-	async start() {
+	async start(signal?: AbortSignal) {
 		return new Promise<SkydiveResult>((resolve, reject) => {
 			const fail = () => {
+				signal?.removeEventListener("abort", fail);
 				clearTimeout(timeout);
 				this.close();
 				reject(unavailable());
 			};
 			const timeout = setTimeout(fail, 12000);
+			if (signal?.aborted) return fail();
+			signal?.addEventListener("abort", fail, { once: true });
 			this.socket.onmessage = ({ data }) => {
 				try {
 					if (typeof data !== "string" || this.events.length > 256) return fail();
 					this.message(data, () => {
+						signal?.removeEventListener("abort", fail);
 						this.ready = true;
 						clearTimeout(timeout);
 						resolve({ channel: this.id });
@@ -142,7 +146,9 @@ class VoiceLink {
 		if (!this.active || this.socket.bufferedAmount > 2000000) throw unavailable();
 		this.keepAlive();
 		if (input.audio) this.send("input_audio_buffer.append", { audio: input.audio });
-		if (input.audio && input.image && Date.now() - this.imageAt >= 1000) {
+		if (input.image && Date.now() - this.imageAt >= 1000) {
+			// Realtime 要求先追加音频。仅共享画面时补 100ms 静音，不采集麦克风。
+			if (!input.audio) this.send("input_audio_buffer.append", { audio: Buffer.alloc(3200).toString("base64") });
 			this.imageAt = Date.now();
 			this.send("input_image_buffer.append", { image: input.image });
 		}
@@ -172,7 +178,12 @@ export function skydiveGateway(credentials: BailianCredentials) {
 	const links = new Map<string, VoiceLink>();
 	const config = credentials.skydive;
 	const active = new Map<string, number>();
-	async function infer(owner: string, settings: SkydiveConfig, input: Extract<SkydiveInput, { op: "infer" }>) {
+	async function infer(
+		owner: string,
+		settings: SkydiveConfig,
+		input: Extract<SkydiveInput, { op: "infer" }>,
+		signal?: AbortSignal,
+	) {
 		const count = active.get(owner) ?? 0;
 		if (count >= 2) throw new KitError("rate_limited", "正在核对桌面操作");
 		active.set(owner, count + 1);
@@ -190,7 +201,7 @@ export function skydiveGateway(credentials: BailianCredentials) {
 						enable_thinking: input.enable_thinking,
 						max_tokens: 2048,
 					}),
-					signal: AbortSignal.timeout(42000),
+					signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(42000)]) : AbortSignal.timeout(42000),
 				},
 			);
 			if (!response.ok) throw unavailable();
@@ -204,17 +215,23 @@ export function skydiveGateway(credentials: BailianCredentials) {
 			else active.delete(owner);
 		}
 	}
-	function open(owner: string, session: string, config: SkydiveConfig) {
+	function open(owner: string, session: string, config: SkydiveConfig, signal?: AbortSignal) {
 		links.get(owner)?.close();
 		const link = new VoiceLink(session, config, credentials.workspaceId, () => {
 			if (links.get(owner) === link) links.delete(owner);
 		});
 		links.set(owner, link);
-		return link.start();
+		return link.start(signal);
 	}
-	function voice(owner: string, session: string, config: SkydiveConfig, input: Exclude<SkydiveInput, { op: "infer" }>) {
+	function voice(
+		owner: string,
+		session: string,
+		config: SkydiveConfig,
+		input: Exclude<SkydiveInput, { op: "infer" }>,
+		signal?: AbortSignal,
+	) {
 		const current = links.get(owner);
-		if (input.op === "open") return open(owner, session, config);
+		if (input.op === "open") return open(owner, session, config, signal);
 		if (current?.id !== input.channel) throw unavailable();
 		if (current.session !== session) throw unavailable();
 		if (input.op === "close") {
@@ -231,11 +248,12 @@ export function skydiveGateway(credentials: BailianCredentials) {
 		closeSkydive() {
 			for (const link of links.values()) link.close();
 		},
-		async skydive(owner: string, session: string, input: SkydiveInput): Promise<SkydiveResult> {
+		async skydive(owner: string, session: string, input: SkydiveInput, signal?: AbortSignal): Promise<SkydiveResult> {
 			if (!config) throw unavailable();
 			try {
-				if (input.op === "infer") return await infer(owner, config, input);
-				return await voice(owner, session, config, input);
+				signal?.throwIfAborted();
+				if (input.op === "infer") return await infer(owner, config, input, signal);
+				return await voice(owner, session, config, input, signal);
 			} catch (error) {
 				if (error instanceof KitError) throw error;
 				throw unavailable();

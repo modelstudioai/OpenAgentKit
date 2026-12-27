@@ -2,7 +2,7 @@ import type { SessionDetail } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
-export type Collaboration = "inactive" | "starting" | "active";
+export type Collaboration = "inactive" | "starting" | "active" | "failed";
 
 /** 只持久化手动选择，协作结束后直接使用会话详情里的原值。 */
 export function useSteer(
@@ -56,6 +56,7 @@ export function useSteer(
 					enabled: manual || forced,
 					forced,
 					pending: pending || (!manual && state === "starting"),
+					unavailable: !manual && state === "failed",
 					onChange,
 				}
 			: undefined;

@@ -7,7 +7,7 @@ import {
 	type State,
 } from "../../vendor/skydive/src/index.mjs";
 import { SkyControls } from "./skydive-controls.ts";
-import { type MacScreen, selectScreen, supported } from "./skydive-screen.ts";
+import { FrameUnavailable, type MacScreen, selectScreen, supported } from "./skydive-screen.ts";
 
 type Task = {
 	id: string;
@@ -34,6 +34,8 @@ export class Skydive {
 	private session = "";
 	private automatic = false;
 	private generation = 0;
+	private approvalEpoch = 0;
+	private targetCheck?: NodeJS.Timeout;
 	private choosing = false;
 	private pending = new Map<string, (choice?: unknown) => void>();
 	private lastCapture = 0;
@@ -44,12 +46,10 @@ export class Skydive {
 		if (action === "open") this.focus();
 		if (action === "end") {
 			this.emit({ kind: "end" });
-			this.cancel();
-			this.screen?.dispose();
-			this.screen = undefined;
-			this.automatic = false;
+			++this.generation;
 			this.microphone = false;
-			this.bar.close();
+			this.unshare();
+			this.notify();
 		}
 	});
 	constructor(private readonly window: () => BrowserWindow) {}
@@ -90,12 +90,8 @@ export class Skydive {
 	}
 	close() {
 		++this.generation;
-		this.automatic = false;
 		this.microphone = false;
-		this.cancel();
-		this.screen?.dispose();
-		this.screen = undefined;
-		this.current = undefined;
+		this.unshare();
 		for (const done of this.pending.values()) done();
 		this.session = "";
 		this.bar.close();
@@ -127,20 +123,40 @@ export class Skydive {
 		this.stopAgent(task);
 		this.notify();
 	}
+	private unshare() {
+		clearInterval(this.targetCheck);
+		++this.approvalEpoch;
+		this.automatic = false;
+		if (this.current?.agent) this.stopAgent(this.current);
+		this.screen?.dispose();
+		this.screen = undefined;
+		this.current = undefined;
+		this.remoteTask = undefined;
+		this.lastCapture = 0;
+	}
+	private checkTarget(target: MacScreen) {
+		if (target !== this.screen) return false;
+		if (target.exists()) return true;
+		this.unshare();
+		this.notify();
+		return false;
+	}
 	private async share() {
 		if (this.choosing) throw Error("已有授权请求");
 		const epoch = this.generation;
 		this.choosing = true;
 		try {
-			this.cancel();
-			this.screen?.dispose();
-			this.screen = undefined;
-			this.current = undefined;
-			this.automatic = false;
+			this.unshare();
 			this.notify();
 			const source = await selectScreen();
-			if (epoch !== this.generation || !source) return false;
+			if (!source) return false;
+			if (epoch !== this.generation || !source.exists()) {
+				source.dispose();
+				return false;
+			}
 			this.screen = source;
+			// 即使界面收起、用户暂停或未开麦也要发现关窗。这里只查目标是否存在，不采集画面。
+			this.targetCheck = setInterval(() => this.checkTarget(source), 1000);
 			this.notify();
 			return true;
 		} finally {
@@ -169,7 +185,10 @@ export class Skydive {
 				if (choice) resolve(choice);
 				else reject(Error("视觉推理取消或失败"));
 			};
-			const cancel = () => done();
+			const cancel = () => {
+				if (this.pending.has(id)) this.emit({ kind: "infer_cancel", id });
+				done();
+			};
 			const timer = setTimeout(cancel, 45000);
 			if (signal.aborted) return cancel();
 			signal.addEventListener("abort", cancel, { once: true });
@@ -226,23 +245,20 @@ export class Skydive {
 			this.notify();
 		});
 	}
-	private async start(objective: string, alreadyApproved = false) {
+	private async start(objective: string, remote = false) {
 		if (!objective || (this.current && !terminal.has(this.current.phase))) throw Error("请先完成当前任务");
 		const generation = this.generation;
 		const binding = this.remoteEpoch;
 		if (!this.screen && !(await this.share())) return { phase: "declined" };
 		const selected = this.screen;
-		if (
-			!alreadyApproved &&
-			!this.automatic &&
-			!(await this.approve("允许此任务操作所选画面？", this.screen?.name + "\n" + objective))
-		)
+		if (!selected || (remote && binding !== this.remoteEpoch)) throw Error("授权已变化");
+		// 远程工具绑定只允许提交目标，所有入口的桌面授权均由本进程按当前共享目标核验。
+		if (!this.automatic && !(await this.approve("允许此任务操作所选画面？", `${selected.name}\n${objective}`)))
 			return { phase: "declined" };
 		if (
 			generation !== this.generation ||
-			!this.screen ||
-			this.screen !== selected ||
-			(alreadyApproved && binding !== this.remoteEpoch) ||
+			!this.checkTarget(selected) ||
+			(remote && binding !== this.remoteEpoch) ||
 			(this.current && !terminal.has(this.current.phase))
 		)
 			throw Error("授权已变化");
@@ -333,18 +349,31 @@ export class Skydive {
 		task.objective = text;
 		this.run(task);
 	}
-	private async voiceFrame(id: string) {
+	private async sharedFrame(id: string) {
 		const target = this.screen;
-		if (!this.microphone || !target || Date.now() - this.lastCapture < 950) return;
+		if (!target || Date.now() - this.lastCapture < 950) return;
 		this.lastCapture = Date.now();
-		const current = () => target === this.screen && id === this.session && this.microphone;
+		const current = () => id === this.session && this.checkTarget(target);
 		try {
 			const frame = await target.capture();
 			if (current()) return frame.data;
 		} catch (error) {
 			// 用户结束或切换共享时，已释放窗口的在途取帧属于正常取消。
-			if (current()) throw error;
+			if (current() && !(error instanceof FrameUnavailable)) throw error;
 		}
+	}
+	private async setAutomatic(enabled: boolean) {
+		const epoch = ++this.approvalEpoch;
+		const target = this.screen;
+		if (!enabled || !target) {
+			this.automatic = false;
+			return;
+		}
+		const approved = await this.approve(
+			"允许本次协作自动操作电脑？",
+			`${target.name}\n仅限当前共享目标。切换或关闭协作后失效。`,
+		);
+		if (epoch === this.approvalEpoch && this.checkTarget(target)) this.automatic = approved;
 	}
 	private async control(id: string, cmd: Command) {
 		switch (cmd.op) {
@@ -358,27 +387,16 @@ export class Skydive {
 				this.microphone = cmd.value === true;
 				break;
 			case "unshare":
-				this.cancel();
-				this.automatic = false;
-				this.screen?.dispose();
-				this.screen = undefined;
-				this.current = undefined;
+				this.unshare();
 				break;
 			case "frame":
-				return this.voiceFrame(id);
+				return this.sharedFrame(id);
 			case "answer":
 				this.pending.get(cmd.id ?? "")?.(cmd.value);
 				return;
-			case "automatic": {
-				const target = this.screen;
-				if (cmd.value !== true) this.automatic = false;
-				else if (
-					this.screen &&
-					(await this.approve("允许本次协作自动操作电脑？", "仅限当前共享目标。切换或关闭协作后失效。"))
-				)
-					this.automatic = target === this.screen && !!target;
+			case "automatic":
+				await this.setAutomatic(cmd.value === true);
 				break;
-			}
 			case "task":
 				return this.start(clean(cmd.text));
 			case "steer":

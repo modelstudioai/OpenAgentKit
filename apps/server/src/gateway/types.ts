@@ -170,7 +170,7 @@ export interface YamlDraftStorage {
 export type GatewaySkydiveInput = Extract<SkydiveInput, { op: "open" | "exchange" | "close" | "infer" }>;
 
 export interface ProviderGateway {
-	skydive?(owner: string, session: string, input: GatewaySkydiveInput): Promise<SkydiveResult>;
+	skydive?(owner: string, session: string, input: GatewaySkydiveInput, signal?: AbortSignal): Promise<SkydiveResult>;
 	hasActiveVoice?(owner: string, session: string): boolean;
 	closeSkydive?(): void;
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
@@ -179,7 +179,11 @@ export interface ProviderGateway {
 	/** 明确 404 时返回 null，其他读取错误抛出。 */
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	inbox?(id: string): Promise<import("@openagentkit/sdk/protocol").Inbox>;
-	updateInbox?(id: string, action: import("@openagentkit/sdk/protocol").InboxAction): Promise<void>;
+	updateInbox?(
+		id: string,
+		action: import("@openagentkit/sdk/protocol").InboxAction,
+		authorize?: () => Promise<void>,
+	): Promise<void>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	getLocalTools(sessionId: string): Promise<GatewayLocalTools>;
 	sendFunctionOutput(sessionId: string, output: LocalToolOutput): Promise<{ event_ids: string[] }>;

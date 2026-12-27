@@ -3,17 +3,18 @@ productName: OpenAgentKit
 # Mac 打成 icns，Windows 打成 ico。源图是正方形 PNG。
 icon: assets/icon.png
 npmRebuild: false
+afterPack: ./native/build.mjs
 directories:
   output: release
 files:
   - out/**
   - package.json
-asarUnpack:
-  - out/native/**
-extraResources:
   - from: vendor/skydive
     to: licenses/skydive
     filter: [LICENSE, NOTICE, README.md]
+asarUnpack:
+  - out/native/**
+  - vendor/skydive/**
 mac:
   extendInfo:
     NSMicrophoneUsageDescription: 仅在用户开启实时协作后采集语音。

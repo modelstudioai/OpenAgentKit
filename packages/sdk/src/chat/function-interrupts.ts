@@ -1,11 +1,17 @@
 import { isDirectLocalTool } from "../protocol/direct-local-tools.ts";
-import { eventDataOf, interruptThreadOf, type SessionEvent, threadIdOf } from "../protocol/events.ts";
+import {
+	eventDataOf,
+	interruptThreadOf,
+	isMainTurnMessage,
+	type SessionEvent,
+	threadIdOf,
+} from "../protocol/events.ts";
 
 type Pending = Map<string, { id: string; thread?: string }>;
 
 function updatePending(pending: Pending, event: SessionEvent) {
 	const thread = threadIdOf(event);
-	if (event.type === "message" && event.role === "user" && !thread) pending.clear();
+	if (isMainTurnMessage(event)) pending.clear();
 	if (event.type !== "function_call" && event.type !== "function_call_output") return;
 	const data = eventDataOf(event);
 	if (typeof data?.call_id !== "string") return;

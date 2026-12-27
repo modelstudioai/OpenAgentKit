@@ -1,5 +1,5 @@
 import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
-import { inferWriteTarget, SkydiveInputSchema, type SkydiveResult } from "@openagentkit/sdk/protocol";
+import { inferWriteTarget, type SkydiveResult } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import type { useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
 import { Badge, Button, Card, Input } from "@openagentpack/kit-chat-ui";
@@ -21,9 +21,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { type SkyCommand, type SkyEvent, type SkyState, skydiveHost } from "../../lib/host";
-import type { LocalWorkspace } from "../../lib/local-tools";
-import { startVoice } from "../../lib/skydive-voice";
+import { type SkyCommand, type SkyState, skydiveHost } from "../../lib/host";
+import { isSkydiveWorkspace, type LocalWorkspace } from "../../lib/local-tools";
+import { createSkydiveMedia } from "../../lib/skydive-voice";
+import { createDelegation, createVisionRequests } from "./skydive-runtime";
 import { useSkydiveSteer } from "./use-screen-steer";
 import type { Collaboration } from "./use-steer";
 
@@ -37,9 +38,10 @@ type Props = {
 	agent: string;
 	delegate: (value: string) => Promise<boolean>;
 	onCollaboration: (state: Collaboration) => void;
+	openOnMount?: boolean;
+	onOpened?: () => void;
 };
 const initial: SkyState = { source: "", automatic: false, summary: "", phase: "idle" };
-const isSky = (local: LocalWorkspace) => local.controller.getSnapshot().tools.some((t) => t.id === "skydive_task");
 
 function phaseLabel(phase: string, error: boolean, busy: boolean, paused: boolean) {
 	if (error) return "sky.error";
@@ -49,42 +51,10 @@ function phaseLabel(phase: string, error: boolean, busy: boolean, paused: boolea
 	return phase === "completed" ? "sky.done" : "sky.stopped";
 }
 type Request = (cmd: SkyCommand) => Promise<unknown>;
-async function answerVision(
-	event: SkyEvent,
-	client: KitClient,
-	session: string,
-	signal: AbortSignal,
-	request: Request,
-) {
-	try {
-		const input = SkydiveInputSchema.parse({ ...event.payload, op: "infer" });
-		const result = await client.skydive(session, input, signal);
-		if (!signal.aborted) await request({ op: "answer", id: event.id, value: result.choice });
-	} catch (error) {
-		if (!signal.aborted) await request({ op: "answer", id: event.id }).catch(() => {});
-		throw error;
-	}
-}
-function syncPermission(local: LocalWorkspace, automatic: boolean) {
-	if (isSky(local)) local.controller.setPermission(automatic ? "session" : "ask");
-}
-async function toggleTools(local: LocalWorkspace) {
-	if (isSky(local)) {
-		local.disconnect();
-		return;
-	}
-	if (local.controller.getSnapshot().connected || !(await local.connect("", "", "skydive"))) throw Error();
-	const ids = local.controller.getSnapshot().tools.map((tool) => tool.id);
-	try {
-		if (!ids.length || ids.some((id) => !id.startsWith("skydive_"))) throw Error();
-		await local.controller.enable(ids, false);
-	} catch (error) {
-		local.disconnect();
-		throw error;
-	}
-}
 async function cloudTask(p: Props, name: string, text: string) {
 	if (!text) return "任务为空";
+	if (name === "delegate" && p.chat.phase === "running" && p.queue.queueBlocked)
+		return "当前任务完成前无法排队，请稍后再试";
 	if (p.chat.phase === "running" && p.local.controller.getSnapshot().enabled && inferWriteTarget(text))
 		return "请先在输入框确认写入范围，不能在运行中调整写入位置";
 	if (p.chat.phase === "running")
@@ -257,57 +227,113 @@ function SkyFeedback({
 	);
 }
 
-export function SkydivePanel(props: Props) {
-	const { client, session, local, agent, onCollaboration } = props;
-	const host = useMemo(skydiveHost, []);
+function ShareAlert({ syncFailed, retry }: { syncFailed: boolean; retry: () => void }) {
+	const { t } = useTranslation("chat");
+	return (
+		<div role="alert">
+			{t(syncFailed ? "inbox.shareSyncFailed" : "sky.shareUnavailable")}{" "}
+			<Button variant="outline" size="xs" onClick={retry}>
+				{t(syncFailed ? "inbox.retryShare" : "sky.retryScreen")}
+			</Button>
+		</div>
+	);
+}
+
+function useOpenPanel(host: ReturnType<typeof skydiveHost>, open?: boolean, onOpened?: () => void) {
 	const [expanded, show] = useState(false);
+	useEffect(() => {
+		if (!host || !open) return;
+		show(true);
+		onOpened?.();
+	}, [host, open, onOpened]);
+	return [expanded, show] as const;
+}
+
+function usePanel(props: Props) {
+	const { client, session, local, onCollaboration, openOnMount, onOpened } = props;
+	const host = useMemo(skydiveHost, []);
+	const [expanded, show] = useOpenPanel(host, openOnMount, onOpened);
 	const [state, update] = useState(initial);
 	const [active, setActive] = useState(false);
 	const [voiceReady, setVoiceReady] = useState(false);
-	const shareFailed = useSkydiveSteer(client, session, !!state.source, voiceReady, onCollaboration);
+	const { shareFailed, shareReady, retryShare } = useSkydiveSteer(
+		client,
+		session,
+		!!state.source,
+		voiceReady,
+		onCollaboration,
+	);
+	const [screenError, setScreenError] = useState(false);
 	const resetting = useRef(false);
 	const [error, fail] = useState(false);
 	const [notice, setNotice] = useState("");
-	const [invitation, invite] = useState("");
+	const [invitation, invite] = useState<string>();
 	const [goal, setGoal] = useState("");
-	const voice = useRef<ReturnType<typeof startVoice> | undefined>(undefined);
+
 	const current = useRef({ props, state });
 	current.current = { props, state };
 	const localState = useSyncExternalStore(local.controller.subscribe, local.controller.getSnapshot);
-	const { t } = useTranslation("chat");
 	const request = useCallback((cmd: SkyCommand) => host!.request(session, cmd), [host, session]);
-	const stopVoice = useCallback(() => {
-		voice.current?.stop();
-		voice.current = undefined;
+	const delegation = useMemo(() => createDelegation(local), [local]);
+	const vision = useMemo(() => createVisionRequests(client, session, request), [client, session, request]);
+	const media = useMemo(
+		() =>
+			createSkydiveMedia({
+				client,
+				session,
+				request,
+				invoke: (event) => voiceTool(event, current.current.props, current.current.state, request),
+				onText: setNotice,
+				onReady: () => setVoiceReady(true),
+				onFailure: () => {
+					fail(true);
+					setVoiceReady(false);
+					setActive(false);
+				},
+				onScreenError: () => setScreenError(true),
+			}),
+		[client, session, request],
+	);
+	const source = shareReady ? state.source : "";
+	useEffect(() => {
+		setScreenError(false);
+		media.share(!!source);
+		return () => media.share(false);
+	}, [media, source]);
+	const clear = useCallback(() => {
+		vision.clear();
+		media.stop();
+		delegation.disconnect();
 		setVoiceReady(false);
 		setActive(false);
-	}, []);
+		setScreenError(false);
+		invite(undefined);
+		setNotice("");
+		setGoal("");
+		update(initial);
+		show(false);
+	}, [vision, media, delegation, show]);
 	const end = useCallback(() => {
 		if (resetting.current) return;
 		resetting.current = true;
-		stopVoice();
-		if (isSky(local)) local.disconnect();
+		clear();
 		void request({ op: "reset" })
 			.catch(() => fail(true))
 			.finally(() => {
 				resetting.current = false;
 			});
-		invite("");
-		setNotice("");
-		update(initial);
-		show(false);
-	}, [local, request, stopVoice]);
+	}, [clear, request]);
 	useEffect(() => {
 		if (!host) return;
-		const controller = new AbortController();
+		let closed = false;
 		function sync(next: SkyState) {
-			if (current.current.state.source !== next.source) voice.current?.clearFrame();
+			if (current.current.state.source !== next.source) media.share(false);
 			update(next);
 			if (next.phase !== "idle") show(true);
 		}
 		const unsubscribe = host.subscribe((event) => {
 			// mic(false) 的旧画面状态可能晚于本地结束操作。此时不能重新登记共享。
-			if (event.session !== session || resetting.current) return;
+			if (closed || event.session !== session || resetting.current) return;
 			if (event.state) sync(event.state);
 			switch (event.kind) {
 				case "open":
@@ -320,85 +346,140 @@ export function SkydivePanel(props: Props) {
 					void request({ op: "resume", id: current.current.state.id }).catch(() => fail(true));
 					break;
 				case "invite":
-					invite(event.text || t("sky.voice"));
+					invite(event.text ?? "");
 					show(true);
 					break;
 				case "infer":
-					void answerVision(event, client, session, controller.signal, request).catch(() => {
-						if (!controller.signal.aborted) fail(true);
+					void vision.infer(event).catch(() => {
+						if (!closed) fail(true);
 					});
+					break;
+				case "infer_cancel":
+					if (event.id) vision.cancel(event.id);
 					break;
 			}
 		});
 		void host.request(session, { op: "select" }).catch(() => fail(true));
+		const online = () => {
+			if (!closed) return;
+			closed = false;
+			void host.request(session, { op: "select" }).catch(() => fail(true));
+		};
 		const offline = () => {
-			controller.abort();
-			stopVoice();
-			update(initial);
+			if (closed) return;
+			closed = true;
+			clear();
 			void host.request(session, { op: "close" }).catch(() => {});
 		};
 		window.addEventListener("offline", offline);
+		window.addEventListener("online", online);
 		return () => {
 			window.removeEventListener("offline", offline);
+			window.removeEventListener("online", online);
 			unsubscribe();
 			offline();
 		};
-	}, [host, client, session, request, end, t, stopVoice]);
-	if (!host) return null;
+	}, [host, session, request, end, clear, media, vision, show]);
 	function start() {
 		fail(false);
-		invite("");
-		voice.current = startVoice({
-			client,
-			session,
-			request,
-			invoke: (event) => voiceTool(event, current.current.props, current.current.state, request),
-			onText: setNotice,
-			onReady: () => setVoiceReady(true),
-			onFailure: () => {
-				fail(true);
-				setVoiceReady(false);
-				setActive(false);
-				voice.current = undefined;
-			},
-		});
-		setActive(true);
+		invite(undefined);
+		try {
+			media.startVoice();
+			setActive(true);
+		} catch {
+			fail(true);
+		}
+	}
+	function stopVoice() {
+		media.stopVoice();
+		setVoiceReady(false);
+		setActive(false);
 	}
 	async function command(op: string) {
 		fail(false);
 		try {
 			if (op === "connect") {
-				await toggleTools(local);
+				await delegation.toggle();
 				return;
-			}
-			if (["share", "unshare"].includes(op)) {
-				voice.current?.clearFrame();
-				syncPermission(local, false);
 			}
 			const value = (await request({ op, id: state.id, text: goal, value: !state.automatic })) as SkyState;
 			if (op === "task" && value.phase !== "declined") setGoal("");
-			if (op === "automatic") syncPermission(local, value.automatic);
 		} catch {
 			fail(true);
 		}
 	}
+	return {
+		host,
+		state,
+		localState,
+		expanded,
+		show,
+		active,
+		end,
+		start,
+		stopVoice,
+		command,
+		error,
+		notice,
+		goal,
+		setGoal,
+		invitation,
+		invite,
+		shareFailed,
+		screenError,
+		retry: shareFailed
+			? retryShare
+			: () => {
+					if (!source) return;
+					setScreenError(false);
+					media.share(true);
+				},
+	};
+}
+
+function SkyToggle({ active, expanded, toggle }: { active: boolean; expanded: boolean; toggle: () => void }) {
+	const { t } = useTranslation("chat");
+	return (
+		<Button size="sm" variant={active ? "secondary" : "ghost"} aria-expanded={expanded} onClick={toggle}>
+			<AudioLines aria-hidden="true" className={active ? "text-[var(--kit-success)]" : undefined} />
+			Skydive · {active ? t("sky.listening") : t("sky.title")}
+			<ChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+		</Button>
+	);
+}
+
+export function SkydivePanel(props: Props) {
+	const {
+		host,
+		state,
+		localState,
+		expanded,
+		show,
+		active,
+		end,
+		start,
+		stopVoice,
+		command,
+		error,
+		notice,
+		goal,
+		setGoal,
+		invitation,
+		invite,
+		shareFailed,
+		screenError,
+		retry,
+	} = usePanel(props);
+	const { t } = useTranslation("chat");
+	if (!host) return null;
 	const paused = state.phase === "paused";
 	const busy = ["running", "observing", "checking", "starting"].includes(state.phase);
-	const linked = isSky(local);
+	const linked = isSkydiveWorkspace(localState);
 	const label = phaseLabel(state.phase, error, busy, paused);
 	return (
 		<section className="mb-1 w-full min-w-0 space-y-1 text-[length:var(--kit-text-label)]" aria-label="Skydive">
 			<div className="flex flex-wrap items-center gap-1.5">
-				<Button
-					size="sm"
-					variant={active ? "secondary" : "ghost"}
-					aria-expanded={expanded}
-					onClick={() => show(!expanded)}
-				>
-					<AudioLines aria-hidden="true" className={active ? "text-[var(--kit-success)]" : undefined} />
-					Skydive · {active ? t("sky.listening") : t("sky.title")}
-					<ChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
-				</Button>
+				<SkyToggle active={active} expanded={expanded} toggle={() => show(!expanded)} />
 				<SkyStatus
 					state={state}
 					paused={paused}
@@ -411,7 +492,7 @@ export function SkydivePanel(props: Props) {
 			{expanded && (
 				<Card className="grid max-h-64 auto-rows-max grid-cols-1 gap-2 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere] motion-safe:animate-[var(--kit-animate-expand)]">
 					<SkyToolbar
-						agent={agent}
+						agent={props.agent}
 						state={state}
 						linked={linked}
 						locked={localState.busy || (!linked && localState.connected)}
@@ -420,18 +501,18 @@ export function SkydivePanel(props: Props) {
 						stopVoice={stopVoice}
 						command={command}
 					/>
-					{shareFailed && <p role="alert">{t("inbox.shareSyncFailed")}</p>}
+					{(shareFailed || screenError) && <ShareAlert syncFailed={shareFailed} retry={retry} />}
 					<p className="flex items-start gap-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 						<Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
 						{t("sky.privacy")}
 					</p>
-					{invitation && (
+					{invitation !== undefined && (
 						<div className="flex flex-wrap items-center gap-1 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-2">
-							<span className="min-w-0 flex-1 basis-32">{invitation}</span>
+							<span className="min-w-0 flex-1 basis-32">{invitation || t("sky.voice")}</span>
 							<Button size="xs" onClick={start} disabled={active}>
 								{t("sky.accept")}
 							</Button>
-							<Button size="xs" variant="ghost" onClick={() => invite("")}>
+							<Button size="xs" variant="ghost" onClick={() => invite(undefined)}>
 								{t("sky.decline")}
 							</Button>
 						</div>

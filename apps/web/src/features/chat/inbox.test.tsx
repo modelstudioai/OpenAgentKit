@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
+import { KitError } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
 import i18n from "i18next";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +12,8 @@ import zh from "../../i18n/locales/zh-CN/chat.ts";
 import { ExperienceAddMenu } from "./experience-add-menu";
 import { ExperienceSender } from "./experience-sender";
 import { InboxPanel } from "./inbox";
+import { useSkydiveSteer } from "./use-screen-steer";
+import { useSteer } from "./use-steer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(async () => {
@@ -27,6 +30,145 @@ beforeEach(async () => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+function RunningInput(props: Pick<ComponentProps<typeof ExperienceSender>, "steer" | "delivery">) {
+	return (
+		<ExperienceSender
+			items={[]}
+			turnRunning
+			canSend={false}
+			disabled={false}
+			processing={false}
+			onPickFile={vi.fn()}
+			onDrop={vi.fn()}
+			onRemove={vi.fn()}
+			onSend={vi.fn()}
+			onStop={vi.fn()}
+			value="保留这条草稿"
+			onValueChange={vi.fn()}
+			{...props}
+		/>
+	);
+}
+
+it("登记或续期失败时保留草稿和显式排队，重试成功恢复引导，不改手动设置", async () => {
+	vi.useFakeTimers();
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const send = vi.fn();
+	const skydive = vi
+		.fn(async (_id: string, input: { op: string }) => {
+			if (input.op === "share_renew") throw Error("lost");
+			return { channel: "test" };
+		})
+		.mockRejectedValueOnce(Error("offline"));
+	const client = { supports: () => true, setSessionSteer: vi.fn(), skydive } as unknown as KitClient;
+	let retry!: () => void;
+	function View({
+		sharing = true,
+		voice = false,
+		manual = false,
+	}: {
+		sharing?: boolean;
+		voice?: boolean;
+		manual?: boolean;
+	}) {
+		const { steer, onCollaboration } = useSteer(
+			client,
+			"s",
+			{ session_id: "s", agent_slug: "demo", created_at: "", text_steer_enabled: manual },
+			vi.fn(),
+			vi.fn(),
+		);
+		const screen = useSkydiveSteer(client, "s", sharing, voice, onCollaboration);
+		retry = screen.retryShare;
+		return <RunningInput steer={steer} delivery={{ busy: false, send }} />;
+	}
+	const primary = () => node.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	const queue = () => node.querySelector<HTMLButtonElement>('[data-slot="button-group"] button[type="button"]')!;
+	try {
+		await act(async () => root.render(<View />));
+		expect(primary().disabled).toBe(true);
+		expect(queue().disabled).toBe(false);
+		await act(async () => queue().click());
+		expect(send).toHaveBeenCalledWith("保留这条草稿", "next_turn", []);
+		await act(async () => retry());
+		expect(primary().disabled).toBe(false);
+		expect(primary().textContent).toBe(zh.inbox.steer);
+		await act(async () => vi.advanceTimersByTimeAsync(10_001));
+		expect(primary().disabled).toBe(true);
+		expect(queue().disabled).toBe(false);
+		await act(async () => root.render(<View voice />));
+		expect(primary().disabled).toBe(false);
+		await act(async () => root.render(<View manual />));
+		expect(primary().disabled).toBe(false);
+		await act(async () => root.render(<View sharing={false} />));
+		expect(primary().textContent).toBe(zh.inbox.queue);
+		expect(client.setSessionSteer).not.toHaveBeenCalled();
+		expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual([
+			"share_open",
+			"share_open",
+			"share_renew",
+			"share_close",
+		]);
+		expect(send).toHaveBeenCalledOnce();
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+		vi.useRealTimers();
+	}
+});
+
+it("明确拒绝排队时提示原因并保留引导，下一轮恢复，其他冲突仍提示未确认", async () => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const sendMessage = vi
+		.fn(async () => ({ session_id: "s", accepted: true, event_ids: ["e"] }))
+		.mockRejectedValueOnce(new KitError("conflict", "blocked", { details: { reason: "inbox_turn_running" } }))
+		.mockRejectedValueOnce(new KitError("conflict", "unknown"));
+	const client = { supports: () => true, inbox: async () => ({ items: [] }), sendMessage } as unknown as KitClient;
+	function View({ running = true, enabled = false }: { running?: boolean; enabled?: boolean }) {
+		const queue = useSessionInbox(client, "s", running);
+		return (
+			<>
+				<InboxPanel queue={queue} />
+				{running && (
+					<RunningInput
+						steer={{ enabled, forced: false, pending: false, onChange: vi.fn() }}
+						delivery={{
+							busy: queue.busy,
+							queueBlocked: queue.queueBlocked,
+							send: (text, delivery) => void queue.submit({ text, delivery }),
+						}}
+					/>
+				)}
+			</>
+		);
+	}
+	const primary = () => node.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	try {
+		await act(async () => root.render(<View />));
+		await act(async () => primary().click());
+		expect(node.textContent).toContain(zh.inbox.turnRunning);
+		expect(node.textContent).toContain("保留这条草稿");
+		expect(primary().disabled).toBe(true);
+		await act(async () => root.render(<View enabled />));
+		expect(primary().disabled).toBe(false);
+		expect(node.querySelector<HTMLButtonElement>('[data-slot="button-group"] button[type="button"]')!.disabled).toBe(
+			true,
+		);
+		await act(async () => root.render(<View running={false} />));
+		expect(node.textContent).not.toContain(zh.inbox.turnRunning);
+		await act(async () => root.render(<View />));
+		expect(primary().disabled).toBe(false);
+		await act(async () => primary().click());
+		expect(node.textContent).toContain(zh.inbox.error);
+		expect(sendMessage).toHaveBeenCalledTimes(2);
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
 });
 
 it("添加菜单可切换本会话引导，Skydive 协作期间锁定且解释原因", async () => {

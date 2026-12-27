@@ -2,6 +2,20 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createComputerModel } from '../src/model.mjs'
 
+test('Kit advertises only supported desktop actions and handles unexpected annotations without dispatch', async () => {
+  for (const op of ['draw_screen', 'annotate_screen', 'explain_screen', 'clear_annotations']) {
+    const model = createComputerModel({ transport: async ({ messages }) => {
+      assert.doesNotMatch(messages[0].content, /draw_screen|annotate_screen|explain_screen|clear_annotations|rendered receipt/)
+      return { message: { content: JSON.stringify({ op }) } }
+    } })
+    const input = { frame: { width: 100, height: 100 }, messages: [] }
+    assert.deepEqual(await model({ ...input, role: 'fast' }), { op: 'check' })
+    const result = await model({ ...input, role: 'slow' })
+    assert.equal(result.op, 'report')
+    assert.equal(result.outcome, 'blocked')
+  }
+})
+
 // Kit transport converts before the desktop adapter applies display scale and offset.
 test('Kit normalizes both drag endpoints against a rectangular capture and rejects out-of-bounds actions', async () => {
   let action = { op: 'drag', x: 500, y: 555, to_x: 999, to_y: 0 }

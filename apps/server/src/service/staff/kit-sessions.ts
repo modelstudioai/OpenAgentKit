@@ -191,9 +191,12 @@ export class KitSessionService {
 	}
 
 	async setTextSteer(subject: string, sessionId: string, enabled: boolean) {
-		const row = await this.requireWritableSession(subject, sessionId);
-		await this.sessionIndex.setTextSteer(row, enabled);
-		return { ...row.summary, text_steer_enabled: enabled, ...(this.access.mode === "enforced" ? row.access : {}) };
+		await this.requireWritableSession(subject, sessionId);
+		return this.sessions.writeInbox(sessionId, async () => {
+			const row = await this.requireWritableSession(subject, sessionId);
+			await this.sessionIndex.setTextSteer(row, enabled);
+			return { ...row.summary, text_steer_enabled: enabled, ...(this.access.mode === "enforced" ? row.access : {}) };
+		});
 	}
 
 	async listPage(subject: string, query: Omit<SessionDirectoryQuery, "catalogEntryIds">) {
@@ -208,7 +211,7 @@ export class KitSessionService {
 		this.gateway.closeSkydive?.();
 	}
 
-	async skydive(subject: string, id: string, input: SkydiveInput): Promise<SkydiveResult> {
+	async skydive(subject: string, id: string, input: SkydiveInput, signal?: AbortSignal): Promise<SkydiveResult> {
 		await this.requireWritableSession(subject, id);
 		switch (input.op) {
 			case "share_open":
@@ -221,25 +224,31 @@ export class KitSessionService {
 				return {};
 		}
 		if (!this.gateway.skydive) throw new KitError("provider_error", "尚未配置实时协作");
-		return this.gateway.skydive(subject, id, input);
+		return this.gateway.skydive(subject, id, input, signal);
 	}
 
-	private async requireSteer(subject: string, id: string) {
+	private async authorizeInbox(subject: string, id: string, steer: boolean) {
 		const row = await this.requireWritableSession(subject, id);
-		if (!row.textSteerEnabled && !this.shares.active(subject, id) && !this.gateway.hasActiveVoice?.(subject, id))
+		if (
+			steer &&
+			!row.textSteerEnabled &&
+			!this.shares.active(subject, id) &&
+			!this.gateway.hasActiveVoice?.(subject, id)
+		)
 			throw new KitError("forbidden", "当前会话未开启引导");
 	}
 
 	async inbox(subject: string, id: string, action?: InboxAction) {
-		if (action?.action === "steer") await this.requireSteer(subject, id);
-		else await this.requireWritableSession(subject, id);
-		if (!this.gateway.inbox || !this.gateway.updateInbox)
-			throw new KitError("provider_error", "当前服务暂不支持等待队列");
-		if (action) {
-			await this.gateway.updateInbox(id, action);
-			return { items: [] };
-		}
-		return this.gateway.inbox(id);
+		const authorize = () => this.authorizeInbox(subject, id, action?.action === "steer");
+		await authorize();
+		const update = this.gateway.updateInbox?.bind(this.gateway);
+		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
+		if (!action) return this.gateway.inbox(id);
+		await this.sessions.writeInbox(id, async () => {
+			await authorize();
+			await update(id, action, authorize);
+		});
+		return { items: [] };
 	}
 
 	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
@@ -247,12 +256,10 @@ export class KitSessionService {
 		const row = await this.requireSession(subject, sessionId);
 		// 排队等候或加载附件期间，用户可能已结束协作或撤回文本偏好。
 		const authorize = () =>
-			input.delivery === "steer"
-				? this.requireSteer(subject, sessionId)
+			input.delivery
+				? this.authorizeInbox(subject, sessionId, input.delivery === "steer")
 				: this.requireUse(subject, row.catalog_entry_id);
 		await authorize();
-		const steering =
-			input.delivery === "steer" && (await this.gateway.getSession(row.session_id))?.status === "running";
 		if (input.delivery && input.write_target) throw new KitError("conflict", "写入范围只在普通新轮次设置");
 		// 附件归属在挂载前校验，挂载、发送与失败回滚由共享会话服务完成。
 		if (input.attachments?.length) await files.requireUploads(subject, input.attachments);
@@ -268,7 +275,6 @@ export class KitSessionService {
 			},
 			async () => {
 				// 本地成员使用月度限额，匿名和外部身份继续使用 Credits 政策。
-				if (steering) return;
 				return quota.reserveTurn({
 					enforceLimit: !(await usageLimits.isMember(subject)),
 					subjectId: subject,

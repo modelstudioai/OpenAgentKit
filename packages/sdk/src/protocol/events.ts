@@ -111,6 +111,13 @@ function readArtifact(v: unknown): ArtifactDescriptor | undefined {
 	};
 }
 
+/** 同轮引导不切断本机 Function 身份；排队消息没有同轮保证，保留边界。 */
+export function isMainTurnMessage(event: SessionEvent): boolean {
+	return (
+		event.type === "message" && event.role === "user" && !threadIdOf(event) && event.metadata?.kit_delivery !== "steer"
+	);
+}
+
 export function eventDataOf(event: SessionEvent): Record<string, unknown> | undefined {
 	for (const block of event.content ?? []) {
 		if (block.type === "data" && block.data && typeof block.data === "object" && !Array.isArray(block.data))

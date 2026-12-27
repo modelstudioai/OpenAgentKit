@@ -1,5 +1,7 @@
+import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createInbox } from "../src/gateway/bailian/inbox.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
@@ -29,6 +31,11 @@ it("等待消息保留附件和版本，引导与撤回只操作同一事件，�
 	expect((await gateway.inbox("s")).items[0]).toMatchObject({ text: "old", editable: true });
 	const edit = { action: "edit" as const, event_id: "evt_1", text: "new", expected_version: 2 };
 	await expect(gateway.updateInbox("s", { ...edit, expected_version: 1 })).rejects.toMatchObject({ code: "conflict" });
+	await expect(
+		gateway.updateInbox("s", edit, async () => {
+			throw new KitError("forbidden", "读取附件后授权已变化");
+		}),
+	).rejects.toMatchObject({ code: "forbidden" });
 	await gateway.updateInbox("s", edit);
 	await gateway.updateInbox("s", { action: "steer", event_id: "evt_1" });
 	await gateway.updateInbox("s", { action: "withdraw", event_id: "evt_1" });
@@ -113,6 +120,109 @@ it("本人可管理排队消息，编辑冲突和撤回不影响另一条消息"
 		await services.kitSessions.interrupt("owner", session_id);
 		await services.sessionIndex.setStatus(session_id, "archived");
 		expect((await request("", preference)).status).toBe(409);
+		const posts = vi.spyOn(services.gateway, "sendMessage");
+		expect((await request("messages", { text: "不可排队", delivery: "next_turn" })).status).toBe(409);
+		expect((await request("messages", { text: "不可引导", delivery: "steer" })).status).toBe(409);
+		expect(posts).not.toHaveBeenCalled();
+	} finally {
+		await services.close();
+	}
+});
+
+it("会话删除等待在途编辑，阻止新引导和撤回，删除结果未知的保护在重启后仍然有效", async () => {
+	const f = await fixture();
+	const { gateway, kitSessions, catalog, sessions } = f.services;
+	await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+	await catalog.setStatus("assistant", "listed");
+	const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+	await kitSessions.setTextSteer("owner", id, true);
+	const steer = { action: "steer" as const, event_id: "e" };
+	let release!: () => void;
+	const paused = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const post = vi
+		.fn()
+		.mockResolvedValue(undefined)
+		.mockImplementationOnce(() => paused);
+	gateway.updateInbox = post;
+	const remove = vi.spyOn(gateway, "deleteSession").mockRejectedValueOnce(new Error("unknown"));
+	const edit = kitSessions.inbox("owner", id, { action: "edit", event_id: "e", expected_version: 0, text: "编辑" });
+	await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+	const deleting = expect(sessions.delete(id)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
+	try {
+		await vi.waitFor(() =>
+			expect(f.db.prepare("SELECT stage FROM kit_session_deletions WHERE session_id=?").get(id)?.stage).toBe(
+				"preparing",
+			),
+		);
+		await expect(kitSessions.inbox("owner", id, steer)).rejects.toMatchObject({ code: "conflict" });
+		await expect(kitSessions.inbox("owner", id, { action: "withdraw", event_id: "e" })).rejects.toMatchObject({
+			code: "conflict",
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(post).toHaveBeenCalledOnce();
+	} finally {
+		release();
+		await edit;
+		await deleting;
+	}
+	expect(remove).toHaveBeenCalledOnce();
+	await f.restart();
+	const retried = vi.spyOn(f.services.gateway, "updateInbox");
+	try {
+		await expect(f.services.kitSessions.inbox("owner", id, steer)).rejects.toMatchObject({ code: "conflict" });
+		await expect(f.services.kitSessions.setTextSteer("owner", id, false)).rejects.toMatchObject({ code: "conflict" });
+		expect(retried).not.toHaveBeenCalled();
+	} finally {
+		await f.services.close();
+	}
+});
+
+it("有限额且余额充足的成员在活动轮排队会收到明确的 409，直接引导仍可用", async () => {
+	const { app, services } = await fixture();
+	try {
+		const account = { username: "queued", password: "Queue!Test2026" };
+		const { member } = await services.members.create(
+			{ ...account, display_name: "Owner", password_mode: "custom" },
+			"admin",
+		);
+		const login = await app.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: { ...loginHeaders, "content-type": "application/json" },
+			body: JSON.stringify(account),
+		});
+		const headers = testHeaders((await readLogin(login)).credential);
+		const owner = member.member_id;
+		await services.catalog.upsert({
+			slug: "assistant",
+			display_name: "Assistant",
+			remote_agent_id: "agent_mock_assistant",
+		});
+		await services.catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await services.kitSessions.create(owner, { agent_slug: "assistant" });
+		await services.kitSessions.setTextSteer(owner, id, true);
+		await services.usageLimits.setPolicy(
+			{ monthly_tokens: 10_000, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
+			"admin",
+		);
+		const state = await services.gateway.getSession(id);
+		vi.spyOn(services.gateway, "getSession").mockResolvedValue({ ...state!, status: "running" });
+		const post = vi.spyOn(services.gateway, "sendMessage").mockResolvedValue({ event_ids: ["supplement"] });
+		const send = (delivery: string) =>
+			app.request(`/api/kit/sessions/${id}/messages`, {
+				headers: { ...headers, "content-type": "application/json", "x-kit-protocol-version": "3.0.0" },
+				method: "POST",
+				body: JSON.stringify({ text: "补充", delivery }),
+			});
+		const result = await send("next_turn");
+		expect(result.status).toBe(409);
+		expect(await result.json()).toMatchObject({
+			error: { code: "conflict", details: { reason: "inbox_turn_running" } },
+		});
+		expect(post).not.toHaveBeenCalled();
+		expect((await send("steer")).status).toBe(202);
+		expect(post).toHaveBeenCalledOnce();
 	} finally {
 		await services.close();
 	}

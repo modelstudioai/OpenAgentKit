@@ -15,6 +15,51 @@ describe("Provider 回合执行时长", () => {
 		};
 	}
 
+	it.each(["实时流", "历史回放"])("%s中，中断后由排队启动的新轮独立完成并计时", (mode) => {
+		const store = createSessionStore("s");
+		store.setConnection("connected");
+		if (mode === "历史回放") store.beginReplay();
+		for (const event of [
+			ev({ event_id: "user", role: "user", content: text("原任务") }),
+			statusEvent("first", "running", 0),
+			ev({ type: "interrupt", event_id: "stop" }),
+			statusEvent("interrupted", "idle", 120, "interrupted"),
+			ev({ role: "user", event_id: "next", content: text("下一项"), metadata: { kit_delivery: "next_turn" } }),
+			statusEvent("second", "running", 240),
+			statusEvent("complete", "idle", 1540, "end_turn"),
+		])
+			store.applyEvent(event);
+		if (mode === "历史回放") store.finishReplay();
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "idle",
+			canSend: true,
+			turnRunning: false,
+			providerTurn: { status: "completed", startEventId: "second", activeMs: 1300 },
+		});
+	});
+	it("同轮引导不切断本机请求身份，等待审批后的 running 仍属于正在中断的当前轮", () => {
+		const store = createSessionStore("s");
+		for (const event of [
+			ev({ event_id: "user", role: "user", content: text("原任务") }),
+			statusEvent("first", "running", 0),
+			ev({
+				type: "function_call",
+				event_id: "local",
+				content: [{ type: "data", data: { name: "kit_local_call", call_id: "task" } }],
+			}),
+			ev({ role: "user", event_id: "steer", content: text("补充"), metadata: { kit_delivery: "steer" } }),
+			ev({ type: "interrupt", event_id: "stop" }),
+			statusEvent("waiting", "idle", 90, "requires_action"),
+			statusEvent("resume", "running", 100),
+			statusEvent("done", "idle", 120, "end_turn"),
+		])
+			store.applyEvent(event);
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "interrupted",
+			interruptedLocalRequests: ["local"],
+			providerTurn: null,
+		});
+	});
 	it("真实 Inbox 回放中已撤回消息可晚于 end_turn，不重启输入锁或显示作废气泡", () => {
 		const store = createSessionStore("s");
 		store.setConnection("connected");

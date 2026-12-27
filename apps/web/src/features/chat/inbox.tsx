@@ -20,7 +20,7 @@ function Feedback({ queue }: { queue: Queue }) {
 			</Button>
 		);
 	if (!queue.notice) return null;
-	const error = queue.notice === "error";
+	const error = queue.notice === "error" || queue.notice === "turnRunning";
 	return (
 		<div
 			role="status"

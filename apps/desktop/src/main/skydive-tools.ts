@@ -11,16 +11,16 @@ export function desktopCatalog(invoke: (kind: string, text: string, signal: Abor
 		["cancel", "task_id", "用户明确要求停止时取消指定桌面任务。"],
 	] as const;
 	return operations.map(([kind, key, description]) => ({
-		id: "skydive_" + kind,
+		id: `skydive_${kind}`,
 		kind: "mcp",
 		source: "manual",
-		label: "Skydive / " + kind,
+		label: `Skydive / ${kind}`,
 		description,
 		actions: [
 			{
 				spec: {
 					type: "function",
-					name: "kit_local_mcp_skydive_" + kind,
+					name: `kit_local_mcp_skydive_${kind}`,
 					description,
 					parameters: {
 						type: "object",
@@ -29,7 +29,8 @@ export function desktopCatalog(invoke: (kind: string, text: string, signal: Abor
 						properties: { [key]: { type: "string", maxLength: 3000 } },
 					},
 				},
-				confirmation: kind === "task" || kind === "cancel",
+				// task 的逐任务确认或限目标的自动授权由 Skydive 主进程统一处理。
+				confirmation: kind === "cancel",
 				async run(args, signal) {
 					const text = args[key];
 					if (typeof text !== "string" || !text.trim() || text.length > 3000 || Object.keys(args).length !== 1)

@@ -99,7 +99,7 @@ export function createInbox(credentials: BailianCredentials) {
 	}
 	return {
 		inbox,
-		async updateInbox(id: string, a: InboxAction) {
+		async updateInbox(id: string, a: InboxAction, authorize?: () => Promise<void>) {
 			const path = "/inbox/events/" + encodeURIComponent(a.event_id);
 			if (a.action === "withdraw") {
 				await call(id, path, "DELETE");
@@ -111,6 +111,8 @@ export function createInbox(credentials: BailianCredentials) {
 				if (item?.version !== a.expected_version || !editable(item.content))
 					throw new KitError("conflict", "原消息已变化，请核对后再编辑");
 				content = item.content.map((block) => (block.type === "text" ? { type: "text", text: a.text } : block));
+				// 查询原始附件期间，成员可能已失去访问权。
+				await authorize?.();
 			}
 			const result = await (a.action === "steer"
 				? call(id, path + "/steer", "POST")

@@ -45,6 +45,14 @@ interface Collection {
 }
 type Accepted = { event_ids: string[] };
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
+type Admission = {
+	send: (startsTurn: boolean) => Promise<Accepted>;
+	authorize?: () => Promise<void>;
+	recordTurn?: RecordSendTurn;
+	continuation?: boolean;
+	delivery?: GatewaySendInput["delivery"];
+	legacyKey?: string;
+};
 type UsageLimitTimingConfig = Partial<ServerConfig> & {
 	usageLimitTiming?: { now?: () => Date; timeoutMs?: number };
 };
@@ -299,7 +307,7 @@ export class UsageLimitService {
 		sessionId: string,
 		input: GatewaySendInput,
 		recordTurn: RecordSendTurn | undefined,
-		send: () => Promise<Accepted>,
+		send: Admission["send"],
 		authorize?: () => Promise<void>,
 	) {
 		// Inbox 单独记账，不替换主消息的审批证明。同一客户端 ID 仍须跨两类发送查重。
@@ -316,7 +324,7 @@ export class UsageLimitService {
 				recordTurn,
 				send,
 				authorize,
-				continuation: input.delivery === "steer",
+				delivery: input.delivery,
 				legacyKey: input.delivery ? message : inbox,
 			},
 		);
@@ -809,38 +817,56 @@ export class UsageLimitService {
 			throw this.uncertainSendError();
 	}
 
-	private async execute(
-		sessionId: string,
-		key: string,
-		hash: string,
-		{
-			send,
-			authorize,
-			recordTurn,
-			continuation = false,
-			legacyKey,
-		}: {
-			send: () => Promise<Accepted>;
-			authorize?: () => Promise<void>;
-			recordTurn?: RecordSendTurn;
-			continuation?: boolean;
-			legacyKey?: string;
-		},
-	): Promise<Accepted> {
+	private activeDelivery(info: GatewaySessionInfo | null | undefined) {
+		if (info?.status === "running") return true;
+		if (info?.status === "idle" && this.runtime.detailEnded(info)) return false;
+		throw new KitError("conflict", "无法确认当前回合是否可接收消息，请刷新会话后重试", { retryable: true });
+	}
+
+	/** 运行中引导续用原轮，排队预留新轮但不替换活动轮。无活动轮时两者都按新轮处理。 */
+	private admission(sessionId: string, input: Admission, info?: GatewaySessionInfo | null) {
+		const active = input.delivery ? this.activeDelivery(info) : false;
+		const continuation = input.continuation ?? (active && input.delivery === "steer");
+		return {
+			continuation,
+			queued: active && input.delivery === "next_turn",
+			recordTurn: continuation ? undefined : input.recordTurn,
+			send: () => input.send(!active),
+			beforePost: async () => {
+				// 采集、记账期间轮次已切换时，只回滚本次准入，不让 Provider 按另一种方式消费。
+				if (input.delivery && this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId))) !== active)
+					throw new KitError("conflict", "当前回合已变化，消息未发送，请核对后重试", { retryable: true });
+				await input.authorize?.();
+			},
+		};
+	}
+
+	private async execute(sessionId: string, key: string, hash: string, input: Admission): Promise<Accepted> {
+		const { authorize, delivery, legacyKey } = input;
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
 			await authorize?.();
+			const info = delivery ? await this.bounded(this.gateway.getSession(sessionId)) : undefined;
+			const { recordTurn, beforePost, send } = this.admission(sessionId, input, info);
 			const rollbackTurn = await recordTurn?.();
-			return this.submitAuthorized(send, authorize, rollbackTurn);
+			return this.submitAuthorized(send, beforePost, rollbackTurn);
 		}
 		return this.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key, legacyKey), hash);
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
+			// 先在成员锁内核实目标会话，再按同一判定选择准入月份、Turn 预留和实时登记。
+			const target = delivery ? await this.collect(local.subject_id, (id) => id === sessionId) : undefined;
+			const { continuation, queued, recordTurn, beforePost, send } = this.admission(
+				sessionId,
+				input,
+				target?.details.get(sessionId),
+			);
 			const collected = await this.collectAdmission(
 				local.subject_id,
 				sessionId,
 				await this.admissionMonth(sessionId, continuation),
+				target,
 			);
 			const current = await this.view(
 				local.subject_id,
@@ -868,6 +894,11 @@ export class UsageLimitService {
 						sessionId,
 					),
 				);
+				if (queued)
+					throw new KitError("conflict", "当前会话启用了用量限制，请等待本轮结束后发送", {
+						details: { reason: "inbox_turn_running" },
+						retryable: true,
+					});
 				await this.checkPending(local.subject_id, collected, continuation ? sessionId : undefined);
 				const info = collected.details.get(sessionId);
 				const status = (await this.history(sessionId)).latestStatus;
@@ -908,7 +939,7 @@ export class UsageLimitService {
 			});
 			return this.submitAuthorized(
 				() => this.finishSend(sessionId, key, send, reject),
-				authorize,
+				beforePost,
 				() =>
 					this.db.transaction(async () => {
 						await reject();

@@ -101,6 +101,23 @@ static bool hitsWindow(CGPoint point, pid_t owner, CFTypeRef focused) {
   return ok;
 }
 
+// Query only the selected window, including minimized windows and other Spaces.
+// A hidden window can disappear from the on-screen bounds query without closing.
+static napi_value windowExists(napi_env env, napi_callback_info info) {
+  size_t n = 1;
+  napi_value arg, result;
+  uint32_t id = 0;
+  napi_get_cb_info(env, info, &n, &arg, nullptr, nullptr);
+  if (!n || napi_get_value_uint32(env, arg, &id) != napi_ok || !id) {
+    napi_throw_type_error(env, nullptr, "Invalid window id");
+    return nullptr;
+  }
+  auto windows = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, id);
+  napi_get_boolean(env, windows && CFArrayGetCount(windows) > 0, &result);
+  if (windows) CFRelease(windows);
+  return result;
+}
+
 // Window numbers are public CGWindowIDs, not renderer-provided screen coordinates.
 static napi_value bounds(napi_env env,napi_callback_info info){
  @autoreleasepool {
@@ -152,10 +169,12 @@ static napi_value bounds(napi_env env,napi_callback_info info){
 NAPI_MODULE_INIT() {
   napi_value fn;
   napi_create_function(env,"post",NAPI_AUTO_LENGTH,post,nullptr,&fn);
-  napi_value monitorFn,rectFn;
+  napi_value monitorFn,rectFn,existsFn;
   napi_create_function(env,"watch",NAPI_AUTO_LENGTH,watch,nullptr,&monitorFn);
   napi_create_function(env,"bounds",NAPI_AUTO_LENGTH,bounds,nullptr,&rectFn);
+  napi_create_function(env,"windowExists",NAPI_AUTO_LENGTH,windowExists,nullptr,&existsFn);
   napi_set_named_property(env,fn,"watch",monitorFn);
   napi_set_named_property(env,fn,"bounds",rectFn);
+  napi_set_named_property(env,fn,"windowExists",existsFn);
   return fn;
 }

@@ -119,11 +119,12 @@ export interface SteerControl {
 	enabled: boolean;
 	forced: boolean;
 	pending: boolean;
+	unavailable?: boolean;
 	onChange: (enabled: boolean) => void;
 }
 
 /** 整行作为唯一的可交互菜单项，开关图标只展示状态。 */
-function SteerMenuItem({ enabled, forced, pending, onChange }: SteerControl) {
+function SteerMenuItem({ enabled, forced, pending, unavailable, onChange }: SteerControl) {
 	const { t } = useTranslation("chat");
 	const ToggleIcon = enabled ? ToggleRight : ToggleLeft;
 	return (
@@ -131,7 +132,7 @@ function SteerMenuItem({ enabled, forced, pending, onChange }: SteerControl) {
 			icon={<ArrowUpToLine aria-hidden="true" className="size-4" />}
 			active={enabled}
 			disabled={forced || pending}
-			description={t(forced ? "inbox.steerForced" : "inbox.steerDescription")}
+			description={t(unavailable ? "inbox.steerUnavailable" : forced ? "inbox.steerForced" : "inbox.steerDescription")}
 			trailing={
 				<ToggleIcon
 					aria-hidden="true"

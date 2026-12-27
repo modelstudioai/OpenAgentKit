@@ -61,7 +61,7 @@ export class InboxController {
 	@KitRoute(sky)
 	async skydive(@KitInput() req: KitRequest<typeof sky>) {
 		return req.json(
-			{ data: await this.sessions.skydive(req.identity.subjectId, req.pathParam("sessionId"), req.input) },
+			{ data: await this.sessions.skydive(req.identity.subjectId, req.pathParam("sessionId"), req.input, req.signal) },
 			200,
 		);
 	}

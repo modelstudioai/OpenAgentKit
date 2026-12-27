@@ -1,8 +1,10 @@
 import type { ChatMessage, MessagePart, MessageTransformer } from "../messages/types.ts";
+import { isMainTurnMessage } from "../protocol/events.ts";
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
 	interruptThreadOf,
+	isTerminalSessionStatus,
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
@@ -160,23 +162,38 @@ function orderedObservations(entries: EventEntry[], overlays: OptimisticOverlay[
 	return observations.sort(compareOrder);
 }
 
+function mainInterrupt(event: SessionEvent, phase: TurnPhase) {
+	return (
+		event.type === "interrupt" && !interruptThreadOf(event) && (phase === "running" || phase === "requires_action")
+	);
+}
+
+type Interrupt = "requested" | "confirmed" | undefined;
+function nextInterrupt(interrupt: Interrupt, event: SessionEvent, phase: TurnPhase): Interrupt {
+	// 排队项启动时未必有新用户消息。只有上一轮已收尾，新的 running 才能清除旧中断。
+	const status = sessionStatusOf(event);
+	if (isMainTurnMessage(event) || (interrupt === "confirmed" && isProviderRunning(status))) return;
+	if (mainInterrupt(event, phase)) return "requested";
+	if (interrupt && isTerminalSessionStatus(status) && stopReasonOf(event)?.type !== "requires_action")
+		return "confirmed";
+	return interrupt;
+}
+
 function phaseFromObservations(observations: ReturnType<typeof orderedObservations>) {
 	let phase: TurnPhase = "idle";
 	let providerStatus: string | null = null;
-	let interruptRequested = false;
+	let interrupt: Interrupt;
 	for (const observation of observations) {
 		if (observation.overlay) {
-			interruptRequested = false;
+			interrupt = undefined;
 			phase = observation.overlay.message.status === "failed" ? "failed" : "running";
 			continue;
 		}
 		const { event } = observation;
-		if (event.type === "message" && event.role === "user") interruptRequested = false;
 		// 百炼等待 Function 时可能用 end_turn 确认停止。仅将本轮的中断事件与主会话终态合读。
-		if (event.type === "interrupt" && !interruptThreadOf(event) && (phase === "running" || phase === "requires_action"))
-			interruptRequested = true;
+		interrupt = nextInterrupt(interrupt, event, phase);
 		providerStatus = sessionStatusOf(event) ?? providerStatus;
-		phase = eventPhase(event, phase, interruptRequested);
+		phase = eventPhase(event, phase, !!interrupt);
 	}
 	return { phase, providerStatus };
 }

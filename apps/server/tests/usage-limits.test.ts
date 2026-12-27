@@ -169,6 +169,64 @@ async function setup() {
 }
 
 describe("成员月度 Session 用量准入", () => {
+	it("跨月引导只在活动轮沿用旧月，空闲引导按新轮记账且同 ID 重放不重复登记", async () => {
+		const f = await setup();
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 200 }, "admin");
+		await f.run("october");
+		f.time("2026-11-01T00:01:00.000Z");
+		const reserve = vi.fn();
+		const dispatch = vi.fn((_startsTurn: boolean) => f.send());
+		const steer = (clientMessageId: string) =>
+			f.service.runSend("s", { text: "补充", delivery: "steer", clientMessageId }, reserve, dispatch);
+
+		const accepted = await steer("supplement");
+		expect(reserve).not.toHaveBeenCalled();
+		expect(dispatch).toHaveBeenCalledExactlyOnceWith(false);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+		f.complete();
+		// 旧轮用尽十月额度。即使现在已空闲，重放仍只返回原回执。
+		await expect(steer("supplement")).resolves.toEqual(accepted);
+		expect(dispatch).toHaveBeenCalledOnce();
+		expect(reserve).not.toHaveBeenCalled();
+
+		await steer("november");
+		expect(reserve).toHaveBeenCalledOnce();
+		expect(dispatch).toHaveBeenLastCalledWith(true);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-11");
+		expect((await f.store.totals("member_a", "2026-10")).tokens).toBe(200);
+	});
+
+	it("准入后活动轮已结束则不发送引导，回滚这笔受理后可由用户显式重试", async () => {
+		const f = await setup();
+		await f.run("first");
+		const reserve = vi.fn();
+		const message = { text: "补充", clientMessageId: "guide", delivery: "steer" as const };
+		f.get.mockResolvedValueOnce({ ...detail("s"), status: "running" }).mockResolvedValueOnce(detail("s"));
+		await expect(f.service.runSend("s", message, reserve, () => f.send())).rejects.toMatchObject({ code: "conflict" });
+		expect(f.send).toHaveBeenCalledOnce();
+		expect(await f.store.request("s", "inbox:guide")).toBeUndefined();
+		expect(reserve).not.toHaveBeenCalled();
+		f.complete();
+		await f.service.runSend("s", message, reserve, () => f.send());
+		expect(f.send).toHaveBeenCalledTimes(2);
+		expect(reserve).toHaveBeenCalledOnce();
+	});
+
+	it("有限额时空闲引导仍须核对同一会话旧轮结束证据", async () => {
+		const f = await setup();
+		await f.service.setPolicy({ ...unlimited, daily_tokens: 1000 }, "admin");
+		await f.run("first");
+		f.details.set("s", detail("s")); // 主状态仍在运行，不能只按详情认定已结束。
+		const message = { text: "请补充", delivery: "steer" as const };
+		await expect(f.service.runSend("s", message, undefined, () => f.send())).rejects.toMatchObject({
+			code: "conflict",
+		});
+		expect(f.send).toHaveBeenCalledOnce();
+		f.complete();
+		await f.service.runSend("s", message, undefined, () => f.send());
+		expect(f.send).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		{ monthly_tokens: 200, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
 		{ monthly_tokens: null, monthly_active_seconds: 2, daily_tokens: null, daily_active_seconds: null },

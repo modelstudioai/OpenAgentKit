@@ -13,20 +13,22 @@ test("独立桌面清单不能调用 Shell，拒绝不执行，原任务重放�
 	try {
 		const list = (await local.request({ op: "list" })) as { tools: { id: string }[] };
 		expect(list.tools.map((t) => t.id)).toEqual(["skydive_task", "skydive_invite", "skydive_status", "skydive_cancel"]);
-		const { bindingId } = (await local.request({
+		const { bindingId, confirm } = (await local.request({
 			op: "bind",
 			sessionId: "s",
-			ids: ["skydive_task"],
+			ids: ["skydive_task", "skydive_cancel"],
 			automatic: false,
-		})) as { bindingId: string };
+		})) as { bindingId: string; confirm: string[] };
+		expect(confirm).toEqual(["kit_local_mcp_skydive_cancel"]);
 		const call = {
 			name: "kit_local_mcp_skydive_task",
 			arguments: { objective: "按利润排序" },
 			request_event_id: "e",
 			call_id: "c",
 		};
-		const input = { op: "execute", bindingId, sessionId: "s", approved: true, call };
-		expect(await local.request({ ...input, approved: false })).toMatchObject({ is_error: true });
+		const input = { op: "execute", bindingId, sessionId: "s", approved: false, call };
+		const cancel = { ...call, name: "kit_local_mcp_skydive_cancel", arguments: { task_id: "job-1" } };
+		expect(await local.request({ ...input, call: cancel })).toMatchObject({ is_error: true });
 		expect(await local.request({ ...input, call: { ...call, name: "kit_local_shell" } })).toMatchObject({
 			is_error: true,
 		});

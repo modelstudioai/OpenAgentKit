@@ -591,6 +591,11 @@ export function localWorkspaceName(state: Pick<LocalToolsState, "workspace">) {
 	return name && !/^(?:\.{1,2}|[a-z]:)$/iu.test(name) ? name : "";
 }
 
+/** 独立桌面目录由主进程按会话和共享目标授权，不接受普通工作区的自动执行设置。 */
+export function isSkydiveWorkspace(state: Pick<LocalToolsState, "tools">) {
+	return state.tools.some((t) => t.id === "skydive_task");
+}
+
 export function localToolsActive(state: LocalToolsState) {
 	return state.connected && state.enabled && !state.awaitingConnection && canConfigureLocalTools(state);
 }

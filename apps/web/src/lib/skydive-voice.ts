@@ -1,38 +1,28 @@
-import type { SkydiveResult } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import type { SkyCommand } from "./host";
 import processor from "./skydive-audio.js?url";
+import { createSkydiveStream, type RealtimeEvent } from "./skydive-stream";
 
-type Event = NonNullable<SkydiveResult["events"]>[number];
 interface Link {
 	client: KitClient;
 	session: string;
 	request: (input: SkyCommand) => Promise<unknown>;
-	invoke: (event: Event) => Promise<string>;
+	invoke: (event: RealtimeEvent) => Promise<string>;
 	onText: (value: string) => void;
 	onReady: () => void;
 	onFailure: () => void;
+	onScreenError: () => void;
 }
 
-/** 每场协作只保留一条串行音频交换。退出先关设备，迟到的推理或工具结果不再投递。 */
-export function startVoice(link: Link) {
+function microphone(link: Link, stream: ReturnType<typeof createSkydiveStream>, onFailure: () => void) {
 	const control = new AbortController();
-	const { client, session } = link;
 	const { signal } = control;
 	let media: MediaStream | undefined;
-	let channel: string | undefined;
 	let node: AudioWorkletNode | undefined;
-	let next = 0,
-		sending = false,
-		capturing = false;
 	const context = new AudioContext({ sampleRate: 16000 });
+	let next = 0;
 	const playing = new Set<AudioBufferSourceNode>();
-	const audio: string[] = [];
-	const results: Array<{ id: string; text: string }> = [];
 	const seen = new Set<string>();
-	let frame: string | undefined,
-		timer: number | undefined,
-		revision = 0;
 	function silence() {
 		for (const item of playing) item.stop();
 		playing.clear();
@@ -41,20 +31,17 @@ export function startVoice(link: Link) {
 	function stop() {
 		if (signal.aborted) return;
 		control.abort();
-		clearInterval(timer);
 		silence();
 		node?.disconnect();
 		node?.port.close();
 		for (const track of media?.getTracks() ?? []) track.stop();
 		void context.close();
 		void link.request({ op: "mic", value: false }).catch(() => {});
-		if (channel) void client.skydive(session, { channel, op: "close" }).catch(() => {});
 	}
 	function fail() {
-		if (!signal.aborted) {
-			stop();
-			link.onFailure();
-		}
+		if (signal.aborted) return;
+		stop();
+		onFailure();
 	}
 	function play(value: string) {
 		const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
@@ -65,16 +52,14 @@ export function startVoice(link: Link) {
 		const source = context.createBufferSource();
 		source.buffer = buffer;
 		source.connect(context.destination);
-		source.onended = () => {
-			playing.delete(source);
-			source.disconnect();
-		};
+		source.onended = () => playing.delete(source);
 		playing.add(source);
 		next = Math.max(context.currentTime, next);
 		source.start(next);
 		next += buffer.duration;
 	}
-	function event(e: Event) {
+	function event(e: RealtimeEvent) {
+		if (signal.aborted) return;
 		if (e.type === "audio") play(e.value);
 		if (e.type === "interrupt") silence();
 		if (e.type === "text") link.onText(e.value);
@@ -85,26 +70,8 @@ export function startVoice(link: Link) {
 			.invoke(e)
 			.catch(() => "操作未确认，请核对当前状态，不要自动重试")
 			.then((text) => {
-				if (!signal.aborted) results.push({ id, text: text.slice(0, 4000) });
+				if (!signal.aborted) stream.reply(id, text);
 			});
-	}
-	async function pump() {
-		if (!channel || sending || signal.aborted) return;
-		sending = true;
-		try {
-			const image = frame;
-			frame = undefined;
-			const response = await client.skydive(
-				session,
-				{ op: "exchange", channel, audio: audio.splice(0).join(""), image, results: results.splice(0, 8) },
-				signal,
-			);
-			if (!signal.aborted) for (const e of response.events ?? []) event(e);
-		} catch {
-			fail();
-		} finally {
-			sending = false;
-		}
 	}
 	async function open() {
 		await context.resume();
@@ -121,43 +88,67 @@ export function startVoice(link: Link) {
 		media.getAudioTracks()[0]?.addEventListener("ended", fail);
 		await context.audioWorklet.addModule(processor);
 		signal.throwIfAborted();
-		const data = await client.skydive(session, { op: "open" }, signal);
-		if (!data.channel) throw Error("实时连接不可用");
-		channel = data.channel;
-		if (signal.aborted) {
-			void client.skydive(session, { channel, op: "close" }).catch(() => {});
-			return;
-		}
+		await stream.startAudio();
+		signal.throwIfAborted();
 		node = new AudioWorkletNode(context, "kit-microphone");
 		node.port.onmessage = ({ data }: { data: Int16Array }) => {
-			if (signal.aborted) return;
-			if (audio.length > 20) return fail();
-			audio.push(btoa(String.fromCharCode(...new Uint8Array(data.buffer))));
-			void pump();
+			if (!signal.aborted) stream.push(data);
 		};
 		context.createMediaStreamSource(media).connect(node);
 		node.connect(context.destination);
 		link.onReady();
-		timer = window.setInterval(async () => {
-			if (capturing || signal.aborted) return;
-			capturing = true;
-			try {
-				const before = revision;
-				const image = await link.request({ op: "frame" });
-				if (before === revision && !signal.aborted && typeof image === "string") frame = image;
-			} catch {
-				fail();
-			} finally {
-				capturing = false;
-			}
-		}, 1100);
 	}
 	void open().catch(fail);
+	return { stop, event };
+}
+
+export function createSkydiveMedia(link: Link) {
+	let mic: ReturnType<typeof microphone> | undefined;
+	let stream: ReturnType<typeof createSkydiveStream> | undefined;
+	let sharing = false;
+	function stop() {
+		mic?.stop();
+		mic = undefined;
+		stream?.stop();
+		stream = undefined;
+	}
+	function ensureStream() {
+		stream ??= createSkydiveStream({
+			...link,
+			onEvent: (event) => mic?.event(event),
+			onFailure: () => {
+				const listening = !!mic;
+				stop();
+				if (listening) link.onFailure();
+				if (sharing) link.onScreenError();
+			},
+		});
+		return stream;
+	}
+	function stopVoice() {
+		if (!mic) return;
+		// 结束语音轮并丢弃迟到的工具事件。保留用户独立选择的画面。
+		stop();
+		if (sharing) ensureStream().startScreen();
+	}
 	return {
-		stop,
-		clearFrame: () => {
-			revision++;
-			frame = undefined;
+		startVoice() {
+			if (!mic)
+				mic = microphone(link, ensureStream(), () => {
+					stopVoice();
+					link.onFailure();
+				});
+		},
+		stopVoice,
+		share(enabled: boolean) {
+			sharing = enabled;
+			if (sharing) ensureStream().startScreen();
+			else if (mic) stream?.clearScreen();
+			else stop();
+		},
+		stop() {
+			sharing = false;
+			stop();
 		},
 	};
 }

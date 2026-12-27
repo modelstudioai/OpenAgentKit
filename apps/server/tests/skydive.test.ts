@@ -78,3 +78,61 @@ it("未开通不外发，视觉输入不能包含任意网络地址", async () =
 		}).success,
 	).toBe(false);
 });
+
+it("视觉推理取消后释放两个名额，可立即处理恢复时的新画面", async () => {
+	const gateway = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const input = {
+		op: "infer" as const,
+		messages: [{ role: "user" as const, content: "PR test" }],
+		enable_thinking: false,
+	};
+	const signals: AbortSignal[] = [];
+	const pending = (_url: string, init: RequestInit) =>
+		new Promise((_resolve, reject) => {
+			const signal = init.signal!;
+			signals.push(signal);
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+		});
+	const fetcher = vi
+		.fn()
+		.mockImplementationOnce(pending)
+		.mockImplementationOnce(pending)
+		.mockImplementation(async () => Response.json({ choices: [{ message: { content: "new frame" } }] }));
+	vi.stubGlobal("fetch", fetcher);
+	try {
+		const controller = new AbortController();
+		const old = [false, true].map((enable_thinking) =>
+			gateway.skydive("u", "s", { ...input, enable_thinking }, controller.signal),
+		);
+		await expect(gateway.skydive("u", "s", input)).rejects.toMatchObject({ code: "rate_limited" });
+		controller.abort();
+		expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+		await Promise.allSettled(old);
+		const result = await Promise.all([gateway.skydive("u", "s", input), gateway.skydive("u", "s", input)]);
+		expect(result.map((r) => r.choice?.message.content)).toEqual(["new frame", "new frame"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
+it("握手期间离开立即关闭，正常握手后关麦看屏只由服务端补静音", async () => {
+	const g = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const controller = new AbortController();
+	const pending = g.skydive("u", "s", { op: "open" }, controller.signal);
+	controller.abort();
+	await expect(pending).rejects.toMatchObject({ code: "provider_error" });
+	expect(g.hasActiveVoice("u", "s")).toBe(false);
+	const next = g.skydive("u", "s", { op: "open" });
+	socket.onmessage?.({ data: JSON.stringify({ type: "session.updated" }) });
+	const { channel } = await next;
+	socket.sent.length = 0;
+	await g.skydive("u", "s", { op: "exchange", channel: channel!, image: "QUJD" });
+	expect(socket.sent).toEqual(["input_audio_buffer.append", "input_image_buffer.append"]);
+	g.closeSkydive();
+});

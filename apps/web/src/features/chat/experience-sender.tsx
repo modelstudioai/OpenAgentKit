@@ -74,10 +74,12 @@ function AttachmentPanel({
 function DeliveryActions({
 	steerEnabled,
 	disabled,
+	queueDisabled,
 	onQueue,
 }: {
 	steerEnabled: boolean;
 	disabled: boolean;
+	queueDisabled: boolean;
 	onQueue: () => void;
 }) {
 	const { t } = useTranslation("chat");
@@ -89,7 +91,7 @@ function DeliveryActions({
 					variant="outline"
 					size="sm"
 					type="button"
-					disabled={disabled}
+					disabled={queueDisabled}
 					onClick={onQueue}
 					title={t("inbox.queueHint")}
 				>
@@ -119,7 +121,11 @@ interface ExperienceSenderProps {
 	/** 当前 Agent 可用的 MCP 服务；"/" 候选里选中插 `@name ` 意图标记，保留在正文提示模型（ADR-0016）。 */
 	mcpServers?: SenderMcpServer[];
 	turnRunning: boolean;
-	delivery?: { busy: boolean; send: (text: string, mode: "next_turn" | "steer", skills?: string[]) => void };
+	delivery?: {
+		busy: boolean;
+		queueBlocked?: boolean;
+		send: (text: string, mode: "next_turn" | "steer", skills?: string[]) => void;
+	};
 	sending?: boolean;
 	canSend: boolean;
 	/** 禁发原因（如「暂无可用 Agent」）：发送键置灰时悬停/聚焦提示，缺省不出气泡。 */
@@ -134,6 +140,21 @@ interface ExperienceSenderProps {
 	onStop: () => void;
 	value: string;
 	onValueChange: (value: string) => void;
+}
+
+/** 引导暂不可用时，不能把 Enter 悄悄改成排队。显式排队只受自身准入和提交锁限制。 */
+function deliveryControls(
+	delivery: ExperienceSenderProps["delivery"],
+	steer: SteerControl | undefined,
+	sending: boolean,
+	canSend: boolean,
+) {
+	const busy = sending || !!delivery?.busy;
+	const queueDisabled = busy || !!delivery?.queueBlocked;
+	const submitDisabled = delivery
+		? !!steer?.pending || (steer?.enabled ? busy || !!steer.unavailable : queueDisabled)
+		: busy || !canSend;
+	return { queueDisabled, submitDisabled };
 }
 
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
@@ -168,9 +189,9 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	const senderRef = useRef<SenderRef>(null);
 	const hasDeliveryActions = !!delivery && !!value.trim();
 	const steerEnabled = steer?.enabled === true;
-	const submitDisabled = sending || processing || (delivery ? delivery.busy || !!steer?.pending : !canSend);
+	const { queueDisabled, submitDisabled } = deliveryControls(delivery, steer, sending || processing, canSend);
 	const placeholder = delivery
-		? t(steerEnabled ? "inbox.steerPlaceholder" : "inbox.placeholder")
+		? t(steer?.unavailable ? "inbox.steerUnavailable" : steerEnabled ? "inbox.steerPlaceholder" : "inbox.placeholder")
 		: compactPlaceholder
 			? t("sender.placeholderMobile")
 			: undefined;
@@ -282,6 +303,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 										<DeliveryActions
 											steerEnabled={steerEnabled}
 											disabled={disabled || submitDisabled}
+											queueDisabled={disabled || queueDisabled}
 											onQueue={() => delivery.send(value, "next_turn", draftSkills)}
 										/>
 									)}

@@ -3,9 +3,9 @@ import {
 	functionEventCompleted,
 	functionThreadOf,
 	interruptThreadOf,
+	isMainTurnMessage,
 	normalizeFunctionThread,
 	type SessionEvent,
-	threadIdOf,
 	toolIdentityConflict,
 } from "../protocol/events.ts";
 import type { LocalToolCall, LocalToolOutput } from "../protocol/local-tools.ts";
@@ -45,7 +45,7 @@ function matchesRequest(event: SessionEvent, call: LocalToolCall) {
 }
 
 function interrupted(event: SessionEvent, owner: string) {
-	if (event.type === "message") return event.role === "user" && !threadIdOf(event);
+	if (isMainTurnMessage(event)) return true;
 	if (event.type !== "interrupt") return false;
 	const target = interruptThreadOf(event);
 	return !target || target === owner;
@@ -83,14 +83,7 @@ function complete(event: SessionEvent) {
 	);
 }
 function isTurnStart(event: SessionEvent) {
-	return (
-		event.type === "message" &&
-		event.role === "user" &&
-		!threadIdOf(event) &&
-		!event.is_error &&
-		!event.metadata?.is_error &&
-		functionEventCompleted(event)
-	);
+	return isMainTurnMessage(event) && !event.is_error && !event.metadata?.is_error && functionEventCompleted(event);
 }
 
 function conflictingCall(event: SessionEvent, call: LocalToolCall) {

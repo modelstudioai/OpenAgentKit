@@ -9,8 +9,10 @@ type Rect = [number, number, number, number];
 type Native = {
 	(op: number, ...args: (number | string)[]): unknown;
 	bounds(id: number, ...args: number[]): Rect | null;
+	windowExists(id: number): boolean;
 	watch(enabled: boolean): number;
 };
+export class FrameUnavailable extends Error {}
 export const supported = process.platform === "darwin" && process.arch === "arm64";
 function native(): Native {
 	if (!supported) throw Error("仅支持 Apple Silicon Mac");
@@ -26,17 +28,19 @@ export async function selectScreen() {
 		s.id.startsWith("screen:") ? !!s.display_id : !!s.name && !s.name.includes("OpenAgentKit"),
 	);
 	if (!candidates.length) throw Error("请先允许屏幕录制");
-	return new Promise<MacScreen | undefined>((resolve) => {
+	const selection = await new Promise<Electron.DesktopCapturerSource | undefined>((resolve) => {
 		const menu = Menu.buildFromTemplate([
 			{ label: "所选画面将发送给模型服务", enabled: false },
 			{ type: "separator" },
 			...candidates.map((s) => ({
 				label: (s.id.startsWith("screen:") ? "整屏 · " : "窗口 · ") + s.name.slice(0, 72),
-				click: () => resolve(new MacScreen(s.id, s.display_id, s.name)),
+				click: () => resolve(s),
 			})),
 		]);
 		menu.popup({ callback: () => setImmediate(() => resolve(undefined)) });
 	});
+	if (selection)
+		return new MacScreen(selection.id, selection.display_id, selection.name || `屏幕 ${selection.display_id}`);
 }
 
 function inside([left, top, width, height]: Rect, x: number, y: number) {
@@ -63,6 +67,11 @@ export class MacScreen {
 		this.windowId = source.startsWith("window:") ? Number(source.split(":")[1]) : 0;
 		if (source.startsWith("window:") && !this.windowId) throw Error("无法识别共享窗口");
 	}
+	exists() {
+		return this.windowId
+			? this.post.windowExists(this.windowId)
+			: screen.getAllDisplays().some((d) => String(d.id) === this.display);
+	}
 	private rect(): Rect {
 		if (this.windowId) {
 			const b = this.post.bounds(this.windowId);
@@ -71,7 +80,7 @@ export class MacScreen {
 			const d = screen.getAllDisplays().find((d) => String(d.id) === this.display);
 			if (d) return [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height];
 		}
-		throw Error("共享目标已变化");
+		throw new FrameUnavailable("共享目标已变化");
 	}
 	private epoch = 0;
 
@@ -91,7 +100,7 @@ export class MacScreen {
 			)?.thumbnail;
 			if (image && !image.isEmpty()) return image;
 		}
-		throw Error("共享目标不可见");
+		throw new FrameUnavailable("共享目标不可见");
 	}
 
 	async capture() {

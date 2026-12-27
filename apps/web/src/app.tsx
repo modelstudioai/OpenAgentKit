@@ -50,7 +50,7 @@ import { InboxPanel } from "./features/chat/inbox";
 import { LocalApproval, LocalToolsButton, useLocalChat } from "./features/chat/local-tools.tsx";
 import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { SkydivePanel } from "./features/chat/skydive-panel";
-import { SkySwitch } from "./features/chat/skydive-switch";
+import { SkySwitch, useSkydiveEntry } from "./features/chat/skydive-switch";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
 import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
@@ -438,6 +438,7 @@ function queueEnabled(
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	local,
+	onSkydiveOpened,
 	writeTarget,
 	retainProtection,
 	setWriteTarget,
@@ -461,6 +462,7 @@ function ChatView({
 	...account
 }: {
 	local: LocalWorkspace;
+	onSkydiveOpened?: () => void;
 	writeTarget?: WriteTarget;
 	retainProtection: boolean;
 	setWriteTarget: (target?: WriteTarget) => void;
@@ -896,14 +898,22 @@ function ChatView({
 						queue={queue}
 						delegate={delegateVoice}
 						onCollaboration={onCollaboration}
+						openOnMount={!!onSkydiveOpened}
+						onOpened={onSkydiveOpened}
 					/>
 				)}
 				{sessionId && (
-					<InboxPanel key={`inbox:${sessionId}`} queue={queue} steerEnabled={steer?.enabled && !steer.pending} />
+					<InboxPanel
+						key={`inbox:${sessionId}`}
+						queue={queue}
+						steerEnabled={steer?.enabled && !steer.pending && !steer.unavailable}
+					/>
 				)}
 				<ExperienceSender
 					steer={steer}
-					delivery={canQueue ? { busy: queue.busy, send: submitWhileRunning } : undefined}
+					delivery={
+						canQueue ? { busy: queue.busy, queueBlocked: queue.queueBlocked, send: submitWhileRunning } : undefined
+					}
 					key={draftScope}
 					localTools={
 						<LocalToolsButton
@@ -1040,9 +1050,10 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
 		if (id === sessionId) navigate({ view: "chat", session: null }, { replace: true });
 	});
+	const skydive = useSkydiveEntry(sessionId, navigate, directory.reload);
 	const sessionFeedback = (
 		<>
-			<SkySwitch agents={agents} navigate={navigate} />
+			<SkySwitch agents={agents} enter={skydive.enter} />
 			<SessionActionDialog
 				busy={directory.actions.busy}
 				pending={directory.actions.pending}
@@ -1074,6 +1085,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			<>
 				<ChatView
 					local={local}
+					onSkydiveOpened={skydive.onOpened}
 					writeTarget={writeTarget}
 					retainProtection={retainProtection}
 					setWriteTarget={setWriteTarget}

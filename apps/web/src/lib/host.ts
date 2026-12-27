@@ -3,7 +3,7 @@ import type { ArtifactHost, ArtifactPreviewTarget } from "@openagentkit/sdk/file
 export type SkyState = { id?: string; phase: string; source: string; summary: string; automatic: boolean };
 export type SkyEvent = {
 	session: string;
-	kind: "state" | "open" | "invite" | "infer" | "end" | "resume";
+	kind: "state" | "open" | "invite" | "infer" | "infer_cancel" | "end" | "resume";
 	state?: SkyState;
 	id?: string;
 	text?: string;

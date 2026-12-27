@@ -10,7 +10,7 @@
 		"dev": "node native/build.mjs && pnpm --filter @openagentkit/local-tools build && node ../../scripts/ensure-electron-dev-signature.mjs && electron-vite dev --watch",
 		"build": "node native/build.mjs && pnpm --filter @openagentkit/local-tools build && electron-vite build",
 		"typecheck": "tsc --noEmit",
-		"test": "vitest run src && node --test vendor/skydive/test/*.test.mjs",
+		"test": "vitest run src && node --test native/*.test.mjs vendor/skydive/test/*.test.mjs",
 		"dist": "pnpm run build && electron-builder --publish never",
 		"clean": "rm -rf out release"
 	},

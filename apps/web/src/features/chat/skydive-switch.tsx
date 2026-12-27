@@ -3,12 +3,37 @@ import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
 import { Button } from "@openagentpack/kit-chat-ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Bot, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { skydiveHost } from "../../lib/host";
 import type { NavigateFn } from "../../lib/use-route";
 
-export function SkySwitch({ agents, navigate }: { agents: AgentSummary[]; navigate: NavigateFn }) {
+/** 由 Shell 保留一次展开意图，等新会话连上才消费，避免刷新或回退时再次展开。 */
+export function useSkydiveEntry(sessionId: string | null, navigate: NavigateFn, reload: () => void) {
+	const [target, setTarget] = useState<string | null>(null);
+	useEffect(() => {
+		setTarget((current) => (current === sessionId ? current : null));
+	}, [sessionId]);
+	const onOpened = useCallback(() => {
+		setTarget((current) => (current === sessionId ? null : current));
+	}, [sessionId]);
+	return {
+		enter(agent: string, session: string) {
+			setTarget(session);
+			navigate({ view: "chat", agent, session });
+			reload();
+		},
+		onOpened: target && target === sessionId ? onOpened : undefined,
+	};
+}
+
+export function SkySwitch({
+	agents,
+	enter,
+}: {
+	agents: AgentSummary[];
+	enter: (agent: string, session: string) => void;
+}) {
 	const client = useKitClient();
 	const { t } = useTranslation("chat");
 	const [show, setShow] = useState(false);
@@ -36,7 +61,7 @@ export function SkySwitch({ agents, navigate }: { agents: AgentSummary[]; naviga
 			const result = await client.createSession({ agentSlug });
 			if (!mounted.current) return;
 			setShow(false);
-			navigate({ view: "chat", agent: agentSlug, session: result.session_id });
+			enter(agentSlug, result.session_id);
 		} catch {
 			if (mounted.current) fail(true);
 		} finally {
