@@ -166,6 +166,20 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 	};
 }
 
+it("心跳时间仅来自本实例成功的响应，断线和重启不会伪造在线", async () => {
+	const f = fixture();
+	const worker = await f.connect();
+	expect(worker.lastHeartbeatAt).toBeUndefined();
+	await worker.poll();
+	const beat = worker.lastHeartbeatAt;
+	expect(beat).toBeGreaterThan(0);
+	f.stateInfo.offline = true;
+	await expect(worker.poll()).rejects.toThrow("connection_lost");
+	expect(worker.lastHeartbeatAt).toBe(beat);
+	worker.close();
+	expect((await f.connect()).lastHeartbeatAt).toBeUndefined();
+});
+
 it("只配对一次，独立私有凭据和本地账本防止同一作业再次开工", async () => {
 	const f = fixture();
 	const worker = await f.connect();

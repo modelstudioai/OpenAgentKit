@@ -21,6 +21,8 @@ import { createDeviceWorker, type Driver } from "@openagentkit/device-sdk/worker
 时先由宿主验证身份及允许范围。不要把凭据、真实设备 ID 或工作路径当作目标标识。
 ## 设备 Worker
 
+`worker.lastHeartbeatAt` 为当前实例最近一次收到有效心跳响应时的本机 Unix 毫秒时间。首次响应前为 `undefined`，重启后重新观测。宿主结合运行状态和心跳时效展示连接情况，该时间不代表执行器就绪或获得开工许可。
+
 宿主向 `createDeviceWorker({ url, state, workspace, code, drivers })` 显式传入已就绪的本机驱动。
 执行器 ID 格式为 `^[a-z][a-z0-9_-]{0,63}$`。SDK 只报告已注册且配对允许的执行器，
 不会自动安装、登录或切换执行器。缺少驱动时在配对前失败。由业务宿主处理别名、专属词和默认执行器。

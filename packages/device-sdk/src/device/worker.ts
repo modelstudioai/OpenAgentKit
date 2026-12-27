@@ -220,6 +220,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		onPhase?.(phase, { jobId: entry.jobId, agent: entry.agent, ...(status && { status }) });
 	let match: { id: string; found: boolean } | undefined;
 	let planningSupported = false;
+	let lastHeartbeatAt: number | undefined;
 	async function heartbeat(signal: AbortSignal, ref?: DeviceRef) {
 		const reply = (await request(
 			"heartbeat",
@@ -236,6 +237,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			}
 		}
 		ensure(typeof reply?.cancelled === "boolean", "invalid_heartbeat");
+		lastHeartbeatAt = Date.now();
 		return reply.cancelled;
 	}
 	async function submit(value: Pending, signal: AbortSignal) {
@@ -509,5 +511,16 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		stopped.abort();
 		if (!active) journal.close();
 	}
-	return { deviceId: device.deviceId, scope: structuredClone(device.scope), ready: [...ready], poll, run, close };
+	return {
+		deviceId: device.deviceId,
+		scope: structuredClone(device.scope),
+		ready: [...ready],
+		/** 本实例最近一次收到有效心跳响应的本机时间。配对、启动和失败重试均不刷新。 */
+		get lastHeartbeatAt() {
+			return lastHeartbeatAt;
+		},
+		poll,
+		run,
+		close,
+	};
 }
