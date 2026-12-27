@@ -152,6 +152,7 @@ const BAR_TRANSITION =
  * 多个锚点同时高亮），点击经 onSelect 交还调用方。刻度不足两个时不渲染。 */
 export function MessageAnchorRail({
 	items,
+	firstTurnNumber = 1,
 	activeIndex,
 	activeIndexes,
 	onSelect,
@@ -159,6 +160,8 @@ export function MessageAnchorRail({
 	strings: stringsOverride,
 }: {
 	items: readonly MessageAnchorItem[];
+	/** 分页时首个回合的显示序号，不改变选中索引。 */
+	firstTurnNumber?: number;
 	/** 兼容旧用法的单一激活索引；与 activeIndexes 同时提供时以集合为准。 */
 	activeIndex?: number;
 	/** 视口内可见的全部回合：一屏显示多条消息时多个锚点一起高亮。 */
@@ -207,7 +210,7 @@ export function MessageAnchorRail({
 								>
 									<button
 										type="button"
-										aria-label={format(strings.turnAria, { index: index + 1, label: item.label })}
+										aria-label={format(strings.turnAria, { index: index + firstTurnNumber, label: item.label })}
 										aria-current={active || undefined}
 										data-turn={index}
 										onFocus={() => rail.setFocused(index)}

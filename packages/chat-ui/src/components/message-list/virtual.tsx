@@ -1,5 +1,14 @@
 import type { ChatMessage } from "@openagentkit/sdk/messages";
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
 /** 分窗渲染参数：行高未实测前按估算占位；窗口在视口上下各多渲染若干行吸收快速滚动。 */
 const VIRTUALIZE_THRESHOLD = 24;
@@ -163,6 +172,20 @@ export function useVirtualMessages({
 		previousScrollKeyRef.current = scrollKey;
 		heightsRef.current.clear();
 	}
+
+	// 非分窗时这些行已按真实高度参与布局。跨阈值时不能再把它们当作估算占位来补偿。
+	const previousRows = useRef<{ key: typeof scrollKey; ids: Set<string> } | null>(null);
+	useLayoutEffect(() => {
+		const previous = previousRows.current;
+		previousRows.current = !enabled && virtualize ? { key: scrollKey, ids: new Set(messages.map((m) => m.id)) } : null;
+		if (!enabled || !previous || previous.key !== scrollKey) return;
+		for (const id of previous.ids) {
+			const height = elementByIdRef.current.get(id)?.offsetHeight;
+			if (height) heightsRef.current.set(id, height);
+		}
+		revisionRef.current++;
+		scheduleLayout();
+	}, [enabled, messages, scheduleLayout, scrollKey, virtualize]);
 
 	const measureRow = useCallback(
 		(id: string, element: HTMLElement | null) => {
