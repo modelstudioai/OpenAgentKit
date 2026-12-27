@@ -50,6 +50,29 @@ function workspaceIdentity(path: string) {
 	return JSON.stringify([path, String(info.dev), String(info.ino), String(info.birthtimeNs)]);
 }
 
+/** 仅在宿主已停止领单、持有实例锁时检查。待补交、开工不明和待核对记录不能随配对删除。 */
+export function assertWorkerSettled(state: string): void {
+	const dir = realpathSync(state);
+	ensure(lstatSync(state).isDirectory() && dir === state, "unsafe_state");
+	const lock = database(dir, "owner.sqlite");
+	try {
+		lock.exec("BEGIN EXCLUSIVE");
+		const db = database(dir, "device.sqlite");
+		try {
+			const pending = db.prepare("SELECT 1 FROM outbox LIMIT 1").get();
+			// 旧版正常拒单和明确未获开工许可也会标为 review。真正未确认的提交仍在 outbox 中。
+			const unresolved = db
+				.prepare("SELECT 1 FROM jobs WHERE phase NOT IN ('claimed','settled','review') LIMIT 1")
+				.get();
+			ensure(!pending && !unresolved, "unsettled_jobs");
+		} finally {
+			db.close();
+		}
+	} finally {
+		lock.close();
+	}
+}
+
 export class Journal {
 	readonly workspace: string;
 	private readonly fingerprint: string;

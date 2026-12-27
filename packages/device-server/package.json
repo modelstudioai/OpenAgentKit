@@ -1,6 +1,6 @@
 {
   "name": "@openagentkit/device-server",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "可选的主动领单、任务调度和回执对账模块",
   "private": true,
   "license": "Apache-2.0",

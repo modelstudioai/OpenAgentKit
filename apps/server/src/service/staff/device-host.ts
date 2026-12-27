@@ -91,6 +91,7 @@ export class DeviceHost implements DeviceApplicationHost {
 			| "cancelTurn"
 			| "recoverSubmission"
 			| "acceptedHash"
+			| "isCancelled"
 			| "bindDirect"
 			| "directResult"
 		>,
@@ -173,9 +174,9 @@ export class DeviceHost implements DeviceApplicationHost {
 		return this.dispatch.submit(this.binding.owner, this.submission(input), onRejectedBeforeSend);
 	}
 
-	async recover(input: DeviceSubmission) {
+	async recover(input: DeviceSubmission, includeClosed = false) {
 		const { owner } = await this.authorize(input.sessionId);
-		return this.dispatch.recoverSubmission(owner, this.submission(input));
+		return this.dispatch.recoverSubmission(owner, this.submission(input), includeClosed);
 	}
 
 	private async job(turn: DeviceTurnRef) {
@@ -185,6 +186,8 @@ export class DeviceHost implements DeviceApplicationHost {
 
 	async preview(turn: DeviceTurnRef) {
 		const job = await this.job(turn);
+		if (!job && this.dispatch.isCancelled(this.binding.owner, turn))
+			return { text: "原设备授权已失效或目标不可用，请核对后重新指定。", outcome: "cancelled" as const };
 		if (isDirectSession(turn.sessionId)) {
 			if (job?.state !== "delivered") pending();
 			const result = this.dispatch.directResult(job, this.binding.workspace);

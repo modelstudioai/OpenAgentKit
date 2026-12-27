@@ -72,7 +72,8 @@ type DeviceSubmission = import("./routing.js").DeviceSubmission;
 export interface DeviceChannelHost {
 	authorize(sessionId: string): Promise<{ owner: string; workspace: string }>;
 	submit(input: DeviceSubmission, onRejectedBeforeSend: () => void): Promise<Accepted>;
-	recover(input: DeviceSubmission): Promise<Accepted | undefined>;
+	/** 工作台对账可显式取回已关闭的受理引用，以终结未决状态。该引用不能重新派单。 */
+	recover(input: DeviceSubmission, includeClosed?: boolean): Promise<Accepted | undefined>;
 	preview(turn: DeviceTurnRef): Promise<{ text: string; outcome: ChannelReview["outcome"]; jobId?: string }>;
 	/** 已取消或没有可执行作业时完成。原轮已交付则返回 completed，状态未明时抛错等待对账。 */
 	cancel(turn: DeviceTurnRef): Promise<undefined | "completed">;

@@ -25,8 +25,9 @@ export interface DeviceDispatchHost {
 	recoverSubmission(entry: SubmissionKey, hash?: string, request?: string): Promise<string | undefined>;
 	/** undefined 表示证据不完整，只能等下一次核对。 */
 	discover(turn: DeviceTurn): Promise<DeviceRequest | "ended" | undefined>;
-	verify(job: DeviceJob): Promise<DeviceRequest | "ended" | undefined>;
-	interrupt(owner: string, sessionId: string): Promise<void>;
+	/** 取消后只用撤销前冻结的原提示摘要核对中断目标，不能据此签发执行许可。 */
+	verify(job: DeviceJob, cancellationHash?: string): Promise<DeviceRequest | "ended" | undefined>;
+	interrupt(owner: string, sessionId: string, original?: DeviceJob): Promise<void>;
 	encode(job: DeviceJob, result: DeviceResult): DeviceOutput;
 	/** 在宿主唯一回填锁内重新核验。仅当 reserve 成功才能真正发出请求。 */
 	submitResult(

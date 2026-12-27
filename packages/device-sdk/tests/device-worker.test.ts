@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createExampleDeviceWorker } from "../examples/device-worker-example.js";
 import {
+	assertWorkerSettled,
 	createDeviceWorker,
 	type DeviceAssignment,
 	type DeviceWorkerOptions,
@@ -565,6 +566,33 @@ it.each([false, true])("隔离规划遵守本机目标限制且不进入普通�
 	expect(f.execute).not.toHaveBeenCalled();
 	expect(f.calls.includes("ack")).toBe(allowed);
 	expect(f.calls.includes("start")).toBe(allowed);
+});
+
+it("开工前拒绝且没有待交结果时可以解除配对", async () => {
+	const f = fixture();
+	const worker = await f.connect({ acceptTarget: () => false });
+	await worker.poll();
+	worker.close();
+	expect(f.execute).not.toHaveBeenCalled();
+	expect(() => assertWorkerSettled(f.state)).not.toThrow();
+});
+
+it("回执丢失后禁止销毁账本，重启补交成功后才允许解除配对", async () => {
+	const f = fixture();
+	const first = await f.connect();
+	f.stateInfo.ackLost = true;
+	await expect(first.poll()).rejects.toThrow();
+	first.close();
+	expect(() => assertWorkerSettled(f.state)).toThrow("unsettled_jobs");
+	vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2000);
+	f.stateInfo.ackLost = false;
+	f.stateInfo.claim = false;
+	const next = await f.connect();
+	await next.poll();
+	next.close();
+	expect(f.execute).toHaveBeenCalledOnce();
+	expect(f.submitted).toHaveLength(2);
+	expect(() => assertWorkerSettled(f.state)).not.toThrow();
 });
 
 it("程序化入口无驱动时拒绝初始化，不能退回示例执行器或消耗配对码", async () => {
