@@ -14,6 +14,11 @@ type Native = {
 	windowExists(id: number): boolean;
 };
 export class FrameUnavailable extends Error {}
+class FrameMoved extends FrameUnavailable {
+	constructor() {
+		super("共享画面的位置或尺寸已变化，请核对目标后再交给 Agent。");
+	}
+}
 export const supported = process.platform === "darwin" && process.arch === "arm64";
 function native(): Native {
 	if (!supported) throw Error("仅支持 Apple Silicon Mac");
@@ -90,14 +95,18 @@ export class MacScreen {
 	// 首次枚举窗口时 Electron 可能给出空缩略图。只重新读取同一目标，不重试键鼠动作。
 	private async thumbnail(bounds: Rect) {
 		const epoch = this.epoch;
+		const checkBounds = () => {
+			if (epoch !== this.epoch) throw new FrameUnavailable("观察已过期");
+			if (this.rect().join() !== bounds.join()) throw new FrameMoved();
+		};
 		for (let n = 0; n < 3; n++) {
 			if (n) await wait(80);
-			if (epoch !== this.epoch || this.rect().join() !== bounds.join()) break;
+			checkBounds();
 			const frames = await desktopCapturer.getSources({
 				types: [this.windowId ? "window" : "screen"],
 				thumbnailSize: { width: 1152, height: 864 },
 			});
-			if (epoch !== this.epoch || this.rect().join() !== bounds.join()) break;
+			checkBounds();
 			const image = frames.find(
 				(s) => s.id === this.source && (this.windowId || s.display_id === this.display),
 			)?.thumbnail;
@@ -125,19 +134,33 @@ export class MacScreen {
 			bounds: b,
 		};
 	}
+	private focusInScope(bounds: Rect, focus: Rect | null) {
+		return this.windowId ? focus?.join() === bounds.join() : containsWindow(bounds, focus);
+	}
 	async observe() {
 		const input = this.input;
 		if (!input) throw new FrameUnavailable("操作已暂停");
 		const before = this.post.keyboardTarget?.();
-		const frame = await this.capture();
-		if (input !== this.input) throw new FrameUnavailable("观察已过期");
-		const { width, height, bounds } = frame;
-		if (this.view && this.view.bounds.join() !== bounds.join()) {
-			this.pause?.("共享画面的位置或尺寸已变化，请核对目标后再交给 Agent。");
-			throw new FrameUnavailable("共享目标已变化");
+		const focus = before ? this.post.bounds(this.windowId, 0) : null;
+		let frame: Awaited<ReturnType<MacScreen["capture"]>>;
+		try {
+			frame = await this.capture();
+			if (input !== this.input) throw new FrameUnavailable("观察已过期");
+			if (this.view && this.view.bounds.join() !== frame.bounds.join()) throw new FrameMoved();
+		} catch (error) {
+			// 只有当前执行器的观察可以暂停任务。仅共享取帧与接管前的旧请求不影响新任务。
+			if (input === this.input && error instanceof FrameMoved) this.pause?.(error.message);
+			throw error;
 		}
-		// 采集期间焦点变化的帧仍能用于定位和点击，不能用来派发键盘事件。
-		const keyboardTarget = before && this.post.keyboardTarget?.(before) === before ? before : null;
+		const { width, height, bounds } = frame;
+		// 系统焦点可能来自其他窗口或屏幕。采集前后均在共享范围内才允许按键，仍可用鼠标定位。
+		const keyboardTarget =
+			before &&
+			this.focusInScope(bounds, focus) &&
+			this.focusInScope(bounds, this.post.bounds(this.windowId, 0)) &&
+			this.post.keyboardTarget?.(before) === before
+				? before
+				: null;
 		this.view = { width, height, bounds, w: bounds[2], h: bounds[3], keyboardTarget };
 		return { ...frame, keyboardTarget };
 	}

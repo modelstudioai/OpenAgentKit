@@ -470,6 +470,36 @@ test('resume skips the typed draft but permits the first Enter and skips subsequ
   assert.deepEqual(checks, [0, 0, 0])
 })
 
+const typeText = text => ({ op: 'text', text })
+const pressKey = key => ({ op: 'press', key })
+
+test('同一控件提交后重新拆分或合并文本，交还时不能重复提交', async t => {
+  const split = keyboardTask(t)
+  await split.run([draft, submit], { afterAction: pauseAfterSend })
+  await split.run([typeText('he'), typeText('llo'), { op: 'hotkey', keys: 'command+return' }])
+  assert.deepEqual(split.down, [0, 36, 0, 0])
+  assert.deepEqual(split.checks, [2])
+  const joined = keyboardTask(t)
+  await joined.run([typeText('he'), typeText('llo'), submit], { afterAction: pauseAfterSend })
+  await joined.run([draft, submit])
+  assert.deepEqual(joined.down, [0, 0, 36])
+  assert.deepEqual(joined.checks, [0, 0])
+})
+
+test('等价 Unicode 和刚提交后的删除键不能触发重发', async t => {
+  const { run, down } = keyboardTask(t)
+  await run([typeText('café'), submit, typeText('cafe\u0301'), submit,
+    pressKey('backspace'), typeText('café'), submit])
+  assert.deepEqual(down, [0, 36, 51])
+})
+
+test('同一消息换成按键输入时拦截提交，允许连续相同的字符和前缀相同的新消息', async t => {
+  const { run, down } = keyboardTask(t)
+  await run([draft, submit, typeText('he'), pressKey('l'), pressKey('l'), pressKey('o'), submit,
+    typeText('!'), submit, typeText('he'), typeText('lp'), submit])
+  assert.deepEqual(down, [0, 36, 0, 37, 37, 31, 0, 36, 0, 0, 36])
+})
+
 test('a paused send is not replayed before the first host promise settles', { timeout: 1500 }, async t => {
   const { run, down, checks } = keyboardTask(t)
   const sent = Promise.withResolvers(), release = Promise.withResolvers()

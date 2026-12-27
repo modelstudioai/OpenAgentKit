@@ -1,5 +1,5 @@
 import { ComputerConversation } from './session.mjs'
-import { keyboardEffect } from './input.mjs'
+import { keyboardReceipt } from './input.mjs'
 import { randomUUID } from 'node:crypto'
 import { PixelStream } from './pixel-stream.mjs'
 
@@ -364,13 +364,11 @@ export class SkydiveAgent {
         }
         // An old plan or an unchanged screenshot must not append the same
         // draft again. Ask for a fresh verification before any further input.
-        const effect = keyboardEffect(decision)
         const field = frame.keyboardTarget?.id ?? frame.keyboardTarget
         const keyboard = this.conversation.keyboard
         const last = keyboard.last
-        const same = last && (!last.field || !field || last.field === field)
-        if (same && ((effect === 'text' && decision.text === last.text)
-          || (effect === 'submit' && (last.submitted || last.pending)))) {
+        const effect = keyboardReceipt(decision, field, last)
+        if (effect?.duplicate) {
           input.record({ duplicateInputSkipped: decision.op, actionCount, revision })
           decision = { op: 'check' }
         }
@@ -389,10 +387,7 @@ export class SkydiveAgent {
         if (effect) inputBarrier = actionCount + 1
         // Reserve before calling the host. A handover may interrupt a text
         // chunk or happen after key-down but before the promise settles.
-        const reserved = effect === 'text' || effect === 'submit' ? {
-          field, text: effect === 'text' ? action.text : same ? last.text : undefined,
-          submitted: effect === 'submit', pending: true,
-        } : null
+        const reserved = effect?.reserve
         if (reserved) keyboard.last = reserved
         stage = 'action'
         const actionStart = performance.now()
@@ -416,7 +411,7 @@ export class SkydiveAgent {
           }
           executed = true
           if (reserved) reserved.pending = false
-          else if (keyboard.last === last && ((effect === 'edit' && same) || (action.op === 'click' && !last?.field))) {
+          else if (keyboard.last === last && (effect?.clear || (action.op === 'click' && !last?.field))) {
             keyboard.last = undefined
           }
           drawingRetries = 0

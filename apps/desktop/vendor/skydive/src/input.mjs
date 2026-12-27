@@ -29,17 +29,48 @@ function actionKeys(action) {
 
 // Kit: classify exactly the keys that will be posted, including alias chords.
 // Navigation, selection, scrolling and copying do not create another draft.
-export function keyboardEffect(action) {
-  if (action?.op === 'text' && action.text) return 'text'
+function keyboardEffect(action) {
+  if (action?.op === 'text' && typeof action.text === 'string' && action.text) {
+    return { text: action.text.normalize('NFC') }
+  }
   if (action?.op !== 'press' && action?.op !== 'hotkey') return
   const keys = actionKeys(action)
-  if (keys.includes('enter')) return 'submit'
-  if (keys.includes('delete') || keys.includes('backspace')) return 'edit'
+  if (keys.includes('enter')) return { submit: true }
+  if (keys.includes('delete') || keys.includes('backspace')) return { erase: true }
   if (keys.includes('cmd') || keys.includes('ctrl')) {
-    if (keys.includes('cmd') && (keys.includes('x') || keys.includes('v'))) return 'edit'
+    if (keys.includes('cmd') && (keys.includes('x') || keys.includes('v'))) return { edit: true }
     return
   }
-  if (keys.some(name => name.length === 1 || name === 'space')) return 'edit'
+  if (keys.length === 1 && keys[0] === 'space') return { text: ' ' }
+  if (keys.length === 1 && keys[0].length === 1) return { text: keys[0] }
+  if (keys.some(name => name.length === 1 || name === 'space')) return { edit: true }
+}
+
+// 同一控件仅保留最近一次提交和正在输入的草稿。超过上限后不把后缀当作完整内容。
+const draftLimit = 16_384
+export function keyboardReceipt(action, field, last) {
+  const effect = keyboardEffect(action)
+  if (!effect) return
+  const previous = last && (!last.field || !field || last.field === field) ? last : undefined
+  if (effect.submit) {
+    if (previous?.submitted || previous?.pending || (previous?.draft && previous.draft === previous.sent)) {
+      return { duplicate: true }
+    }
+    return { reserve: { field, submitted: true, sent: previous?.draft, pending: true } }
+  }
+  if (effect.text) {
+    const part = effect.text
+    const draft = previous?.draft === undefined ? '' : previous.draft
+    if (action.op === 'text' && (part === previous?.part || part === draft
+      || (draft === '' && part === previous?.sent))) return { duplicate: true }
+    // 前缀相同的新消息仍可继续输入。分段方式改变时，在提交键前比较完整草稿。
+    const joined = draft === null ? null : (draft + part).normalize('NFC')
+    const reserve = { field, part, draft: joined, sent: previous?.sent, pending: true }
+    if (joined && joined.length > draftLimit) reserve.draft = null
+    return { reserve }
+  }
+  // 刚提交后空输入框上的删除键不能证明出现了新内容。剪贴板和复杂组合键不猜测结果。
+  return { clear: !!previous && !(effect.erase && previous.submitted) }
 }
 
 function integer(value, low, high) {

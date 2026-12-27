@@ -323,10 +323,13 @@ export class Skydive {
 		try {
 			target.arm((reason) => this.pause(reason));
 		} catch (error) {
+			const remoteStart = task.attempt === 1 && this.remoteTask === task.id;
 			task.phase = "failed";
 			task.summary = "请检查辅助功能权限和当前共享目标";
 			this.stopAgent(task);
 			this.notify();
+			// 首次委派已生成终态回执，交给 waitForTask 返回原任务号与脱敏摘要。
+			if (remoteStart) return;
 			throw error;
 		}
 		const timer = setTimeout(() => {

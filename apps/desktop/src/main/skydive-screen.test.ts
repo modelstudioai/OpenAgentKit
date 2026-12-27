@@ -1,7 +1,9 @@
 import { expect, test, vi } from "vitest";
 import { FrameUnavailable, MacScreen } from "./skydive-screen.ts";
 
+const sources = vi.hoisted(() => vi.fn<() => Promise<unknown[]>>());
 vi.mock("electron", () => ({
+	desktopCapturer: { getSources: sources },
 	screen: {
 		getCursorScreenPoint: () => ({ x: 10, y: 10 }),
 		getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 100, height: 100 } }],
@@ -14,6 +16,7 @@ function windowTarget(source = "window:1:0") {
 	const frame = { width: 100, height: 100, data: "QUJD", time: 1, x: 10, y: 10, bounds };
 	const events: (string | number)[][] = [];
 	const hit = vi.fn((x: number) => x < 100);
+	const focus = vi.fn<(id: number) => typeof bounds | null>(() => bounds);
 	const watch = vi.fn(() => 1);
 	const keyboardTarget = vi.fn<() => string | { readonly id: string } | null>(() => "编辑框");
 	const post = Object.assign(
@@ -22,7 +25,10 @@ function windowTarget(source = "window:1:0") {
 			return true;
 		},
 		{
-			bounds: (_id: number, ...point: number[]) => (point.length === 2 && !hit(point[0]!) ? null : bounds),
+			bounds: (id: number, ...point: number[]) => {
+				if (point.length === 1 && point[0] === 0) return focus(id);
+				return point.length === 2 && !hit(point[0]!) ? null : ([...bounds] as typeof bounds);
+			},
 			windowExists: () => true,
 			keyboardTarget,
 			watch,
@@ -36,7 +42,7 @@ function windowTarget(source = "window:1:0") {
 		return target.observe();
 	}
 	const takeOver = () => pause();
-	return { target, start, events, hit, pause, capture, frame, takeOver, watch, keyboardTarget };
+	return { target, start, events, hit, pause, capture, frame, takeOver, watch, keyboardTarget, focus };
 }
 
 const drag = { op: "drag", x: 10, y: 10, to_x: 80, to_y: 10 };
@@ -117,6 +123,27 @@ test("接管前的取帧结果不能覆盖恢复后的观察或暂停新任务",
 	}
 });
 
+test.each(["当前观察", "旧观察", "仅共享"])("截图过程中移动窗口只暂停当前执行器：%s", async (mode) => {
+	const { target, capture, pause, frame } = windowTarget();
+	capture.mockRestore();
+	sources.mockResolvedValueOnce([]);
+	try {
+		target.arm(pause);
+		const old = mode === "仅共享" ? target.capture() : target.observe();
+		if (mode === "旧观察") {
+			target.stop();
+			target.arm(pause);
+		}
+		// 原生窗口位置在异步枚举期间改变，截图后应重新读取边界。
+		frame.bounds[0] = 20;
+		await expect(old).rejects.toBeInstanceOf(FrameUnavailable);
+		expect(pause).toHaveBeenCalledTimes(mode === "当前观察" ? 1 : 0);
+		if (mode === "当前观察") expect(pause).toHaveBeenCalledWith(expect.stringContaining("位置或尺寸"));
+	} finally {
+		target.dispose();
+	}
+});
+
 test("分段输入中显式接管立即中止，交还后不重放旧指令", async () => {
 	const { target, start, events, pause, takeOver } = windowTarget();
 	try {
@@ -182,6 +209,29 @@ test("焦点未知或在截图期间变化时允许鼠标定位，不能用新�
 			await target.execute({ op: "click", x: 10, y: 10 }, decision);
 			await target.observe();
 			await expect(target.execute({ op: "press", key: "Enter" }, decision)).rejects.toThrow("输入焦点");
+		}
+		expect(events.map(([op]) => op)).toEqual([1, 2, 3, 1, 2, 3]);
+		expect(pause).toHaveBeenCalledTimes(2);
+	} finally {
+		target.dispose();
+	}
+});
+
+test.each(["screen:1:0", "window:1:0"])("%s 同一控件在截图前或截图后越界，移回后不能使用旧决策", async (source) => {
+	const { target, start, focus, events, frame, pause } = windowTarget(source);
+	// 单窗原生检查按窗口 ID 核对焦点，其他窗口即使有同名控件也返回 null。
+	const single = source.startsWith("window:");
+	const outside = single ? null : ([100, 0, 80, 80] as typeof frame.bounds);
+	try {
+		for (const before of [true, false]) {
+			if (!before) focus.mockReturnValueOnce(frame.bounds);
+			focus.mockReturnValueOnce(outside);
+			const decision = await start();
+			expect(focus).toHaveBeenCalledWith(single ? 1 : 0);
+			await target.execute({ op: "click", x: 10, y: 10 }, decision);
+			await target.observe();
+			const text = { op: "text", text: "旧指令" };
+			await expect(target.execute(text, decision)).rejects.toMatchObject({ inputNotSent: true });
 		}
 		expect(events.map(([op]) => op)).toEqual([1, 2, 3, 1, 2, 3]);
 		expect(pause).toHaveBeenCalledTimes(2);

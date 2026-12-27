@@ -485,6 +485,29 @@ test("真实 Skydive 循环：接管丢弃迟到动作，明确恢复后重新�
 	}
 });
 
+test("MA 启动时辅助功能不可用，返回可查询的任务号与安全摘要，手工启动仍提示失败", async () => {
+	const { sky, state } = await desktopTask();
+	const denied = () => {
+		throw Error("private-native-error");
+	};
+	try {
+		screen.arm.mockImplementationOnce(denied);
+		const receipt = await sky.remote("s", "task", "只读天气");
+		expect(receipt).toMatchObject({
+			status: "failed",
+			task_id: state().id,
+			summary: "请检查辅助功能权限和当前共享目标",
+		});
+		expect(JSON.stringify(receipt)).not.toContain("private-native-error");
+		await expect(sky.remote("s", "status", state().id)).resolves.toEqual(receipt);
+		screen.arm.mockImplementationOnce(denied);
+		await expect(sky.request("s", { op: "task", text: "只读天气" })).rejects.toThrow();
+		expect(screen.execute).not.toHaveBeenCalled();
+	} finally {
+		sky.close();
+	}
+});
+
 test("视觉模型无法解析时面板与 MA 保留失败阶段，不回显原始内容", async () => {
 	const { sky, state, settle, latestInference } = await desktopTask();
 	try {
