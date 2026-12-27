@@ -109,6 +109,63 @@ it("语音起点和响应绑定原音频代次，换轮后收到旧参数时不�
 	}
 });
 
+it("工具续答与新语音重叠时均不执行控制，下一句独立口令可恢复", async () => {
+	const g = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const event = (type: string, data: object = {}) => socket.onmessage?.({ data: JSON.stringify({ type, ...data }) });
+	const opened = g.skydive("owner", "s", { op: "open" });
+	event("session.updated");
+	const { channel } = await opened;
+	if (!channel) throw Error();
+	const exchange = (context_id: number, results?: { id: string; text: string }[]) =>
+		g.skydive("owner", "s", {
+			op: "exchange",
+			channel,
+			context_id,
+			audio: Buffer.alloc(3200).toString("base64"),
+			results,
+		});
+	const call = (id: string, name = "resume") => {
+		event("response.created", { response: { id } });
+		event("response.function_call_arguments.done", {
+			response_id: id,
+			call_id: id,
+			name,
+			arguments: JSON.stringify({ text: "继续" }),
+		});
+	};
+	try {
+		await exchange(1);
+		event("input_audio_buffer.speech_started", { audio_start_ms: 10 });
+		call("a", "status");
+		await exchange(2);
+		event("input_audio_buffer.speech_started", { audio_start_ms: 120 });
+		await exchange(2, [{ id: "a", text: "A 暂停" }]);
+		expect(socket.sent.at(-1)).toBe("response.create");
+		await exchange(3);
+		call("continuation");
+		call("overlap");
+		event("input_audio_buffer.speech_started", { audio_start_ms: 250 });
+		event("input_audio_buffer.speech_started", { audio_start_ms: 315 });
+		call("first");
+		call("second");
+		event("input_audio_buffer.speech_started", { audio_start_ms: 380 });
+		call("fresh");
+		const tools = (await exchange(3)).events?.filter((e) => e.type === "tool");
+		expect(tools?.map((e) => [e.id, e.context_id])).toEqual([
+			["continuation", undefined],
+			["overlap", undefined],
+			["first", undefined],
+			["second", undefined],
+			["fresh", 3],
+		]);
+	} finally {
+		g.closeSkydive();
+	}
+});
+
 it("未开通不外发，视觉输入不能包含任意网络地址", async () => {
 	const gateway = skydiveGateway({ apiKey: "unused" });
 	await expect(gateway.skydive("member", "s", { op: "open" })).rejects.toThrow();

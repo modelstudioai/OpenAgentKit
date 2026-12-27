@@ -123,19 +123,30 @@ function completeBatch(state: ToolApprovalsResponse, status?: SessionEvent) {
 	return pending == null || (Array.isArray(pending) && !pending.length);
 }
 
-/** 只接受本轮已实际投递、先后次序可核验的主消息和运行证据。 */
+/** 以主轮终态和 running 划界。排队转引导可保留 next_turn，用户回显也可能晚于工具请求。 */
 function inboxTurn(events: SessionEvent[]) {
 	const end = events.findLastIndex(
 		(event) => isTerminalSessionStatus(sessionStatusOf(event)) && stopReasonOf(event)?.type !== "requires_action",
 	);
 	const current = events.slice(end + 1);
-	const user = current.find(userMessage);
-	const delivery = user?.metadata?.kit_delivery;
-	if (!user?.event_id || (delivery !== "next_turn" && delivery !== "steer") || !completed(user) || failed(user)) return;
+	const inputs = current.filter(userMessage);
+	const user = inputs[0];
+	if (!user?.event_id || !completed(user) || failed(user)) return;
+	const inbox = user.metadata?.kit_delivery ? inputs : inputs.slice(1);
+	for (const event of inbox) {
+		const delivery = event.metadata?.kit_delivery;
+		if (!event.event_id || !completed(event) || failed(event) || (delivery !== "next_turn" && delivery !== "steer"))
+			return;
+	}
+	if (!user.metadata?.kit_delivery && !inbox.some((event) => event.metadata?.kit_delivery === "next_turn")) return;
 	const running = current.find((event) => sessionStatusOf(event) === "running");
 	if (!running?.event_id || current.some((event) => event.type === "interrupt")) return;
-	const first = Math.max(current.indexOf(user), current.indexOf(running));
-	return { user: user.event_id, running: running.event_id, events: current.slice(first + 1) };
+	return {
+		user: user.event_id,
+		inbox: inbox.map((event) => [event.event_id, event.metadata?.kit_delivery]),
+		running: running.event_id,
+		events: current.slice(current.indexOf(running) + 1),
+	};
 }
 
 function inboxRequests(turn: ReturnType<typeof inboxTurn>, state: ToolApprovalsResponse) {
@@ -151,6 +162,7 @@ function inboxRequests(turn: ReturnType<typeof inboxTurn>, state: ToolApprovalsR
 	}
 	return {
 		user: turn.user,
+		inbox: turn.inbox,
 		running: turn.running,
 		requests: requests.map((event) => ({
 			id: event.event_id,

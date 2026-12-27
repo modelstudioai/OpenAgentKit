@@ -13,7 +13,9 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 	let cloud = "";
 	let deskSince = 0;
 	let cloudSince = 0;
+	const listeners = new Set<(context: number) => void>();
 	function capture() {
+		const before = revision;
 		const { state, props } = read();
 		const phase = ["running", "observing", "starting", "checking"].includes(state.phase) ? "running" : state.phase;
 		const nextDesk = JSON.stringify([state.control, state.id, state.source, phase]);
@@ -26,7 +28,13 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 			cloud = nextCloud;
 			cloudSince = ++revision;
 		}
+		if (before !== revision) for (const notify of listeners) notify(revision);
 		return revision;
+	}
+	function watch(notify: (context: number) => void) {
+		notify(capture());
+		listeners.add(notify);
+		return () => listeners.delete(notify);
 	}
 	function matches(name?: string, origin?: number) {
 		const now = capture();
@@ -34,7 +42,7 @@ export function createVoiceContext(read: () => { state: SkyState; props: { chat:
 		const since = name === "delegate" || name === "steer" ? cloudSince : deskSince;
 		return origin !== undefined && origin >= since && origin <= now;
 	}
-	return { capture, matches };
+	return { capture, matches, watch };
 }
 
 /** 主进程的每个推理 ID 独立取消。快速接管、恢复时不等待旧模型请求超时。 */

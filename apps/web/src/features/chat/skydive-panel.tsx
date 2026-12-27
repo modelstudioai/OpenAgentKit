@@ -307,7 +307,7 @@ function usePanel(props: Props) {
 				client,
 				session,
 				request,
-				context: context.capture,
+				watchContext: context.watch,
 				invoke: (event) =>
 					context.matches(event.name, event.context_id)
 						? voiceTool(event, current.current.props, current.current.state, request)

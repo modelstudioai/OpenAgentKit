@@ -43,6 +43,9 @@ class VoiceContext {
 	private readonly spans: { start: number; context?: number }[] = [];
 	private readonly responses = new Map<string, number | undefined>();
 	private speech?: number;
+	private awaitingSpeechResponse = false;
+	private replies = 0;
+	private current?: number;
 
 	append(audio: string, context?: number) {
 		if (!this.spans.length || this.spans.at(-1)?.context !== context) {
@@ -54,6 +57,13 @@ class VoiceContext {
 	}
 
 	start(ms: unknown) {
+		this.current = undefined;
+		// 上一句尚无响应标识时再次起音，不能用后一句覆盖其归属。
+		if (this.awaitingSpeechResponse) {
+			this.speech = undefined;
+			return;
+		}
+		this.awaitingSpeechResponse = true;
 		// 未返回起点时只认从未切换过的单一目标，避免借用当前目标。
 		this.speech =
 			typeof ms === "number" && ms >= 0 && ms < this.offset
@@ -63,16 +73,27 @@ class VoiceContext {
 					: undefined;
 	}
 
+	reply() {
+		// 工具回填没有新口头授权。续答和 VAD 响应重叠时，不能靠抵达顺序选择其一。
+		this.replies++;
+		this.current = undefined;
+	}
+
 	response(id: unknown) {
-		if (typeof id !== "string" || this.responses.has(id)) return;
+		if (typeof id === "string" && this.responses.has(id)) return;
+		this.current = this.replies ? undefined : this.speech;
+		if (this.replies) this.replies--;
+		this.speech = undefined;
+		this.awaitingSpeechResponse = false;
+		if (typeof id !== "string") return;
 		if (this.responses.size >= 128) this.responses.delete(this.responses.keys().next().value!);
-		this.responses.set(id, this.speech);
+		this.responses.set(id, this.current);
 	}
 
 	of(id: unknown) {
 		if (typeof id === "string") return this.responses.get(id);
 		// 无法关联到具体响应时，后一句的语音起点不能为旧调用提供新的目标。
-		return this.spans.length === 1 ? this.speech : undefined;
+		return this.spans.length === 1 ? this.current : undefined;
 	}
 }
 
@@ -208,7 +229,10 @@ class VoiceLink {
 				item: { type: "function_call_output", call_id: result.id, output: result.text },
 			});
 		}
-		if (input.results?.length) this.send("response.create");
+		if (input.results?.length) {
+			this.context.reply();
+			this.send("response.create");
+		}
 		return { events: this.events.splice(0) };
 	}
 	close() {

@@ -50,15 +50,23 @@ export class SessionRuntimeService {
 		return event.type === "message" && event.role === "user" && delivery !== "pending" && delivery !== "canceled";
 	}
 
-	private queueInputId(event?: SessionEvent) {
-		return event?.metadata?.kit_delivery === "next_turn" ? event.event_id : undefined;
+	private queueInputId(event?: SessionEvent, accepted?: ReadonlySet<string>) {
+		if (!event?.event_id) return;
+		// 历史可能省略投递元数据。只有本会话受理过的 Inbox 事件且已验证新轮起点才参与归月。
+		const delivery = event.metadata?.kit_delivery;
+		if (delivery === "next_turn" || (!delivery && accepted?.has(event.event_id))) return event.event_id;
 	}
 
-	private observeQueueInput(next: QueueTransition, event: SessionEvent, started: Map<string, string | undefined>) {
+	private observeQueueInput(
+		next: QueueTransition,
+		event: SessionEvent,
+		started: Map<string, string | undefined>,
+		accepted?: ReadonlySet<string>,
+	) {
 		next.running ||= sessionStatusOf(event) === "running";
 		if (this.deliveredInput(event)) next.user ??= event;
 		if (!next.running || !next.user) return next;
-		const id = this.queueInputId(next.user);
+		const id = this.queueInputId(next.user, accepted);
 		if (id) started.set(id, next.previousEnd);
 	}
 
@@ -67,7 +75,7 @@ export class SessionRuntimeService {
 		return this.queueProgress(events).starts;
 	}
 
-	queueProgress(events: SessionEvent[], activeDetail = false) {
+	queueProgress(events: SessionEvent[], activeDetail = false, accepted?: ReadonlySet<string>) {
 		const started = new Map<string, string | undefined>();
 		let missingInputAfter: string | undefined;
 		let next: QueueTransition | undefined;
@@ -79,14 +87,14 @@ export class SessionRuntimeService {
 				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
-			if (next) next = this.observeQueueInput(next, event, started);
+			if (next) next = this.observeQueueInput(next, event, started, accepted);
 		}
 		return {
 			starts: started,
 			// 切轮的两个事件可能分批抵达，不能在此时将新轮累计计入旧月。
 			missingInputAfter,
 			awaitingInput: Boolean(next && (next.running || activeDetail)),
-			awaitingRun: this.queueInputId(next?.user),
+			awaitingRun: this.queueInputId(next?.user, accepted),
 		};
 	}
 

@@ -7,7 +7,6 @@ export type RealtimeEvent = NonNullable<SkydiveResult["events"]>[number];
 interface StreamOptions {
 	client: KitClient;
 	session: string;
-	context?: () => number;
 	request: (command: SkyCommand) => Promise<unknown>;
 	onEvent: (event: RealtimeEvent) => void;
 	onFailure: () => void;
@@ -135,12 +134,12 @@ export function createSkydiveStream(options: StreamOptions) {
 			signal.throwIfAborted();
 			voice = true;
 		},
-		push(data: Int16Array) {
+		push(data: Int16Array, context?: number) {
 			if (!voice || signal.aborted) return;
 			if (audio.length >= 20) return fail();
 			audio.push({
 				bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-				context: options.context?.(),
+				context,
 			});
 			void exchange();
 		},

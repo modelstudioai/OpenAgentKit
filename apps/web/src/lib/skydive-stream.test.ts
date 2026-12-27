@@ -36,6 +36,35 @@ function setup() {
 	return { options, sent, skydive };
 }
 
+it("录音块在采集中途换代时保留首样本的身份，后续完整块使用新代次", async () => {
+	const packets: { pcm: Int16Array; context?: number }[] = [];
+	type Processor = {
+		port: { onmessage: (event: { data: number }) => void };
+		process: (inputs: Float32Array[][]) => void;
+	};
+	let microphone!: Processor;
+	vi.stubGlobal(
+		"AudioWorkletProcessor",
+		class {
+			port = { postMessage: (data: (typeof packets)[number]) => packets.push(structuredClone(data)) };
+		},
+	);
+	vi.stubGlobal("registerProcessor", (_name: string, Processor: new () => Processor) => {
+		microphone = new Processor();
+	});
+	const modules = import.meta.glob("./skydive-audio.js");
+	await modules["./skydive-audio.js"]!();
+	const capture = (n: number) => microphone.process([[new Float32Array(n)]]);
+	microphone.port.onmessage({ data: 1 });
+	capture(800);
+	microphone.port.onmessage({ data: 2 });
+	capture(2400);
+	expect(packets.map(({ context, pcm }) => [context, pcm.length])).toEqual([
+		[1, 1600],
+		[2, 1600],
+	]);
+});
+
 it("慢交换累积的 PCM 仅编码一次，各分块不丢样本且按序抵达", async () => {
 	vi.useFakeTimers();
 	const { options, sent } = setup();
@@ -58,15 +87,13 @@ it("慢交换累积的 PCM 仅编码一次，各分块不丢样本且按序抵�
 it("在途交换期间收到的 PCM 按采集时的控制代次拆包，不能借用接管后的身份", async () => {
 	vi.useFakeTimers();
 	const { options, sent } = setup();
-	let context = 1;
-	const stream = createSkydiveStream({ ...options, context: () => context });
+	const stream = createSkydiveStream(options);
 	await stream.startAudio();
-	stream.push(new Int16Array(1600));
+	stream.push(new Int16Array(1600), 1);
 	await vi.advanceTimersByTimeAsync(5);
-	stream.push(new Int16Array(1600));
-	context++;
-	stream.push(new Int16Array(1600));
-	stream.push(new Int16Array(1600));
+	stream.push(new Int16Array(1600), 1);
+	stream.push(new Int16Array(1600), 2);
+	stream.push(new Int16Array(1600), 2);
 	await vi.advanceTimersByTimeAsync(800);
 	expect(sent.map((x) => [x.context_id, Buffer.byteLength(x.audio!, "base64")])).toEqual([
 		[1, 3200],
@@ -127,7 +154,7 @@ it("开麦换用新通道，画面阶段积压的工具事件不得由语音触�
 	const { options, skydive } = setup();
 	const voiceId = "4eb5f95a-d801-47e5-86c4-9fa371f90765";
 	let active = channel;
-	let audioPort!: { onmessage: (event: { data: Int16Array }) => void };
+	let audioPort!: { onmessage: (event: { data: { pcm: Int16Array } }) => void };
 	skydive.mockImplementation(async (_id, input) => {
 		if (input.op === "open") return { channel: active };
 		if (input.op === "exchange" && input.audio && input.channel === channel)
@@ -165,7 +192,7 @@ it("开麦换用新通道，画面阶段积压的工具事件不得由语音触�
 	active = voiceId;
 	media.startVoice();
 	await vi.advanceTimersByTimeAsync(0);
-	audioPort.onmessage({ data: new Int16Array(1600) });
+	audioPort.onmessage({ data: { pcm: new Int16Array(1600) } });
 	await vi.advanceTimersByTimeAsync(100);
 	expect(options.invoke).not.toHaveBeenCalled();
 	expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual(["open", "exchange", "close", "open", "exchange"]);

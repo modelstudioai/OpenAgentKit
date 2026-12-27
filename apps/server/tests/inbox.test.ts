@@ -1,6 +1,7 @@
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createInbox } from "../src/gateway/bailian/inbox.ts";
+import { AgentAccessService } from "../src/service/shared/agent-access.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
@@ -167,6 +168,37 @@ it.each(["direct", "promote"] as const)("%s 引导在初次读取会话时换轮
 		expect(update).not.toHaveBeenCalled();
 		expect((await kitSessions.inbox("owner", id)).items[0]?.event_id).toBe(hint);
 	} finally {
+		await services.close();
+	}
+});
+
+it.each(["direct", "promote"] as const)("%s 最后一次目录查权期间关闭引导，不能使用此前读取的设置", async (mode) => {
+	const { services, id, hint } = await runningQueue();
+	const { gateway, kitSessions } = services;
+	const check = AgentAccessService.prototype.sessionAccess;
+	const access = vi.spyOn(AgentAccessService.prototype, "sessionAccess");
+	try {
+		const get = gateway.getSession.bind(gateway);
+		vi.spyOn(gateway, "getSession")
+			.mockImplementationOnce(get)
+			.mockImplementationOnce(async (sessionId) => {
+				access.mockImplementationOnce(async function (this: AgentAccessService, ...args) {
+					await kitSessions.setTextSteer("owner", id, false);
+					return check.apply(this, args);
+				});
+				return get(sessionId);
+			});
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const result =
+			mode === "direct"
+				? kitSessions.send("owner", id, { text: "只给 A", delivery: "steer" })
+				: kitSessions.inbox("owner", id, { action: "steer", event_id: hint });
+		await expect(result).rejects.toMatchObject({ code: "forbidden" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+	} finally {
+		access.mockRestore();
 		await services.close();
 	}
 });

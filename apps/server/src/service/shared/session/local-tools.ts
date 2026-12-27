@@ -13,6 +13,7 @@ import {
 	isInboxOnly,
 	isLocalExtension,
 	isLocalReadTool,
+	isTerminalSessionStatus,
 	KitError,
 	kitLocalFunctions,
 	type LocalToolCall,
@@ -200,12 +201,39 @@ function originalCalls(events: SessionEvent[], pending: Set<string>) {
 	return { turn_event_id: turn.event_id, pending: calls, readsOnly };
 }
 
-function currentCalls(events: SessionEvent[], status: SessionEvent | undefined, current: GatewayLocalTools) {
+/** 澄清不使用本机授权。新轮的 running 可以先于用户回显和问题，旧轮的中断和回填不得跨越终态。 */
+function clarificationCalls(events: SessionEvent[], pending: Set<string>) {
+	const end = events.findLastIndex(
+		(event) => isTerminalSessionStatus(sessionStatusOf(event)) && stopReasonOf(event)?.type !== "requires_action",
+	);
+	const current = events.slice(end + 1);
+	const mainInput = (event: SessionEvent) =>
+		event.type === "message" && event.role === "user" && !threadIdOf(event) && !isInboxOnly(event);
+	const ordinary = current.findLastIndex((event) => mainInput(event) && !event.metadata?.kit_delivery);
+	const start = ordinary >= 0 ? ordinary : current.findIndex(mainInput);
+	const turn = current[start];
+	if (!turn?.event_id || !completed(turn)) return;
+	const owner = functionThreadOf(turn);
+	if (!owner) return;
+	const running = current.findIndex((event) => sessionStatusOf(event) === "running");
+	const first = ordinary < 0 && running >= 0 ? Math.min(start, running) : start;
+	const tail = current.slice(first + 1);
+	if (tail.some((event) => event.type === "interrupt" && !interruptThreadOf(event))) return;
+	return { turn_event_id: turn.event_id, pending: selectCalls(tail, pending, owner), readsOnly: false };
+}
+
+function currentCalls(
+	events: SessionEvent[],
+	status: SessionEvent | undefined,
+	current: GatewayLocalTools,
+	kind: Target["kind"],
+) {
 	if (!status || sessionStatusOf(status) !== "idle" || !current.requiresAction || current.status !== "idle") return;
 	const reason = stopReasonOf(status);
 	if (reason?.type !== "requires_action" || !Array.isArray(reason.pending_function_call_ids)) return;
 	const ids = new Set(reason.pending_function_call_ids);
 	const pending = new Set(current.pendingIds.filter((id) => ids.has(id)));
+	if (kind === "clarification") return clarificationCalls(events, pending);
 	const start = events.findLastIndex(boundary);
 	const turn = events[start];
 	if (!turn?.event_id || turn.type !== "message" || !completed(turn)) return;
@@ -444,15 +472,15 @@ export class LocalToolService {
 					buffer_sequence_before: before,
 					buffer_sequence_after: this.buffers.get(id)?.sequence,
 				};
-			state.interrupted = events.findLast(boundary)?.type === "interrupt";
 			state.events = events;
 			state.pendingIds = detail.pendingIds;
-			const current = currentCalls(events, latestStatus, detail);
+			const current = currentCalls(events, latestStatus, detail, kind);
 			if (kind === "local" && current?.pending.some((call) => !("questions" in call)))
 				await this.readScope(id, current, state, buffer?.events, attempt);
 			const changed = buffer !== this.buffers.get(id) || epoch !== buffer?.epoch || before !== buffer?.sequence;
 			state.transient = snapshotChange(changed, initial, detail, events, buffer?.events ?? []) ?? state.transient;
 			if (!current) {
+				state.interrupted = events.findLast(boundary)?.type === "interrupt";
 				state.transient ??= "history_behind";
 				return state;
 			}

@@ -6,7 +6,7 @@ import { createSkydiveStream, type RealtimeEvent } from "./skydive-stream";
 interface Link {
 	client: KitClient;
 	session: string;
-	context?: () => number;
+	watchContext?: (notify: (context: number) => void) => () => void;
 	request: (input: SkyCommand) => Promise<unknown>;
 	invoke: (event: RealtimeEvent) => Promise<string>;
 	onText: (value: string) => void;
@@ -20,6 +20,7 @@ function microphone(link: Link, stream: ReturnType<typeof createSkydiveStream>, 
 	const { signal } = control;
 	let media: MediaStream | undefined;
 	let node: AudioWorkletNode | undefined;
+	let unwatch: (() => void) | undefined;
 	const context = new AudioContext({ sampleRate: 16000 });
 	let next = 0;
 	const playing = new Set<AudioBufferSourceNode>();
@@ -32,6 +33,7 @@ function microphone(link: Link, stream: ReturnType<typeof createSkydiveStream>, 
 	function stop() {
 		if (signal.aborted) return;
 		control.abort();
+		unwatch?.();
 		silence();
 		node?.disconnect();
 		node?.port.close();
@@ -92,8 +94,10 @@ function microphone(link: Link, stream: ReturnType<typeof createSkydiveStream>, 
 		await stream.startAudio();
 		signal.throwIfAborted();
 		node = new AudioWorkletNode(context, "kit-microphone");
-		node.port.onmessage = ({ data }: { data: Int16Array }) => {
-			if (!signal.aborted) stream.push(data);
+		const { port } = node;
+		unwatch = link.watchContext?.((revision) => port.postMessage(revision));
+		port.onmessage = ({ data }: { data: { pcm: Int16Array; context?: number } }) => {
+			if (!signal.aborted) stream.push(data.pcm, data.context);
 		};
 		context.createMediaStreamSource(media).connect(node);
 		node.connect(context.destination);

@@ -229,12 +229,13 @@ export class KitSessionService {
 
 	private async authorizeInbox(subject: string, id: string, steer: boolean) {
 		const row = await this.requireWritableSession(subject, id);
-		if (
-			steer &&
-			!row.textSteerEnabled &&
-			!this.shares.active(subject, id) &&
-			!this.gateway.hasActiveVoice?.(subject, id)
-		)
+		if (!steer) return;
+		// 目录权限在读取会话后异步核验，期间用户可能在另一客户端关闭引导。
+		const latest = await this.sessionIndex.getForSubject(id, subject);
+		if (!latest) throw new KitError("not_found", "会话不存在");
+		if (latest.status === "archived" || latest.catalog_entry_id !== row.catalog_entry_id)
+			throw new KitError("conflict", "会话状态已变化，请刷新后重试");
+		if (!latest.textSteerEnabled && !this.shares.active(subject, id) && !this.gateway.hasActiveVoice?.(subject, id))
 			throw new KitError("forbidden", "当前会话未开启引导");
 	}
 

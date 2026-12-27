@@ -42,6 +42,30 @@ async function checkSplit(f: Fixture) {
 	}
 }
 
+it("新轮用户回显缺少投递标记时，仍能按已受理事件与运行证据分月", async () => {
+	const f = await acrossMonth();
+	f.finish({ ...echo, metadata: { event_status: "completed" } }, running);
+	await f.service.member("member_a");
+	await checkSplit(f);
+});
+
+it("排队项在旧轮原位回显而新轮缺少输入时不抢记旧月，补齐后恢复分摊", async () => {
+	const f = await acrossMonth();
+	const events = f.events.get("s")!;
+	events.splice(-1, 0, { ...echo, metadata: { ...echo.metadata, event_status: "completed" } });
+	f.finish(running);
+	const before = await f.store.session("s");
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	expect(await f.store.session("s")).toEqual(before);
+	events.splice(
+		events.findIndex((event) => event.event_id === "B"),
+		1,
+	);
+	events.splice(-1, 0, echo);
+	await f.service.member("member_a");
+	await checkSplit(f);
+});
+
 it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续采集不重复记账", async () => {
 	const f = await acrossMonth();
 	f.finish(echo, running);
@@ -143,6 +167,64 @@ it("先见运行详情再见两轮终态，等用户回显补齐后仍按原分�
 	await f.make().member("member_a");
 	await checkSplit(f);
 });
+
+it.each([true, false])("跨月排队刚启动时暂缺累计，恢复后仍按确认日计入完整增量（已采样 %s）", async (sample) => {
+	const f = await acrossMonth(sample);
+	f.events.get("s")!.push(echo, running);
+	f.details.set("s", { session_id: "s", status: "running" });
+	expect((await f.service.member("member_a")).day_state.tokens.status).toBe("unavailable");
+	f.finish();
+	await f.member("member_b");
+	await f.session("other", "member_b");
+	const limits = { ...unlimited, daily_tokens: 250 };
+	await f.service.setTemplate(f.template, limits, "admin");
+	await expect(f.run("other", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", scope: "template", used: 500 },
+	});
+	await f.service.setPolicy(limits, "admin");
+	await expect(f.run("third")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", used: 500 },
+	});
+	const expected = { tokens: 500, active_seconds: 5 };
+	expect(await f.store.memberDayTotals("member_a", "2026-11-01")).toEqual(expected);
+	expect(await f.store.agentDayTotals(entryId(f.db)!, "2026-11-01")).toEqual(expected);
+	if (sample) await checkSplit(f);
+	else expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+});
+
+it.each(["已采样但历史仍为旧终态", "未采样且新轮缺少用户回显"])(
+	"跨月排队完成，%s时不把新累计归入旧月",
+	async (mode) => {
+		const sampled = mode === "已采样但历史仍为旧终态";
+		const f = await acrossMonth(sampled);
+		if (sampled) f.details.set("s", detail("s", 300, 200, 5));
+		else f.finish(running);
+		await f.member("member_b");
+		await f.session("other", "member_b");
+		await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 250 }, "admin");
+		await expect(f.run("other", "other")).rejects.toMatchObject({
+			code: "conflict",
+			details: { usage_unavailable: true, scope: "template" },
+		});
+		const before = await f.store.session("s");
+		expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+		expect(await f.store.session("s")).toEqual(before);
+		if (sampled) f.finish(echo, running);
+		else f.events.get("s")!.splice(-1, 0, echo);
+		const current = await f.make().member("member_a");
+		expect(current.day_state.tokens.used).toBe(500);
+		if (sampled) await checkSplit(f);
+		else {
+			expect(current.tokens.status).toBe("unavailable");
+			for (const month of ["2026-10", "2026-11"]) {
+				expect(await f.store.totals("member_a", month)).toMatchObject({ tokens: 0, tokens_unknown: 1 });
+				expect(await f.store.agentTotals(entryId(f.db)!, month)).toMatchObject({ tokens: 0, tokens_unknown: 1 });
+			}
+		}
+	},
+);
 
 it("共享模版缺少旧轮分界采样时不能按零用量准入，独立日限额仍能判断", async () => {
 	const f = await acrossMonth(false);

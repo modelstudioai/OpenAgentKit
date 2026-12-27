@@ -36,6 +36,7 @@ import { SessionRuntimeService } from "../session/session-runtime.ts";
 import { QueueObservation } from "./queue-accounting.ts";
 import { SessionUsageSnapshotService } from "./session-usage-snapshot.ts";
 import {
+	observation,
 	UsageAccountingService,
 	type UsageLimitRequest,
 	type UsageLimitSession,
@@ -477,8 +478,14 @@ export class UsageLimitService {
 		const { events, latestStatus } = await this.history(row.session_id);
 		const end =
 			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
-		const progress = this.runtime.queueProgress(events, info.status === "running");
-		return new QueueObservation(requests, { progress, events, end });
+		const accepted = new Set(requests.flatMap((request) => JSON.parse(request.event_ids ?? "[]") as string[]));
+		const progress = this.runtime.queueProgress(events, info.status === "running", accepted);
+		return new QueueObservation(requests, {
+			progress,
+			events,
+			end,
+			delta: observation(row, this.observationValues(info)),
+		});
 	}
 
 	/** 删除后只能取得累计值。仍可读取历史时，按成员锁内的最新基线结算跨月排队增量。 */

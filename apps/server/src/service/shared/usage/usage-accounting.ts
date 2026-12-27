@@ -50,7 +50,7 @@ function counterChange(previous: number | null, current: number | undefined) {
 	return { known: true, value: current, delta: previous === null ? 0 : current - previous };
 }
 
-function observation(row: UsageLimitSession, values: UsageObservation) {
+export function observation(row: UsageLimitSession, values: UsageObservation) {
 	const input = counterChange(row.input_tokens, values.input_tokens);
 	const output = counterChange(row.output_tokens, values.output_tokens);
 	const seconds = counterChange(row.active_seconds, values.active_seconds);
@@ -622,11 +622,8 @@ export class UsageAccountingService {
 		}
 		await this.prepareAdmission(row, month, { tokens, active_seconds: seconds });
 		row.admission_month = month;
-		if (!next.tokensKnown) {
-			next.input = null;
-			next.output = null;
-		}
-		if (!next.secondsKnown) next.seconds = null;
+		// 分月证据不足时月账保留未知标记。读数暂缺时仍保存最近的有效累计，
+		// 否则恢复后的第一笔增量会被当作初始基线，从采集日账中丢失。
 		return { ...next, tokenDelta: tokens ? next.tokenDelta : 0, secondsDelta: seconds ? next.secondsDelta : 0 };
 	}
 

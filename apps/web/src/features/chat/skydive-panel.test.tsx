@@ -69,7 +69,7 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 }
 
 it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端任务，同轮新指令可正常使用", async () => {
-	let push!: () => void;
+	let capture!: () => () => void;
 	vi.stubGlobal("navigator", {
 		mediaDevices: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) },
 	});
@@ -87,23 +87,29 @@ it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端�
 	vi.stubGlobal(
 		"AudioWorkletNode",
 		class {
-			port = { onmessage: vi.fn(), close: vi.fn() };
+			port = { onmessage: vi.fn(), close: vi.fn(), postMessage: (id: number) => (this.context = id) };
+			context?: number;
 			constructor() {
-				push = () => this.port.onmessage({ data: new Int16Array(1600) });
+				capture = () => {
+					const data = { pcm: new Int16Array(1600), context: this.context };
+					return () => this.port.onmessage({ data });
+				};
 			}
 			connect() {}
 			disconnect() {}
 		},
 	);
 	let reply!: () => void;
+	let calls = 0;
 	const p = await desktopPanel(
 		async (context_id) =>
 			new Promise((resolve) => {
+				const call = ++calls;
 				reply = () =>
 					resolve({
 						events: [
-							{ type: "tool", id: "r" + context_id, context_id, value: "继续", name: "resume" },
-							{ type: "tool", id: "s" + context_id, context_id, value: "仅要摘要", name: "steer" },
+							{ type: "tool", id: "r" + call, context_id, value: "继续", name: "resume" },
+							{ type: "tool", id: "s" + call, context_id, value: "仅要摘要", name: "steer" },
 						],
 					});
 			}),
@@ -111,7 +117,8 @@ it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端�
 	try {
 		await p.state("paused");
 		await act(async () => p.button(zh.sky.voice)!.click());
-		await act(async () => push());
+		await act(async () => capture()());
+		const queued = capture();
 		await p.state("cancelled");
 		p.cloud.providerTurn.startEventId = "B";
 		await p.state("running", "", "b");
@@ -119,7 +126,12 @@ it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端�
 		await act(async () => reply());
 		expect(p.request.mock.calls.some(([, cmd]) => cmd.op === "resume")).toBe(false);
 		expect(p.submit).not.toHaveBeenCalled();
-		await act(async () => push());
+		// 新任务开始时，另一段旧语音还在等待主线程处理。
+		await act(async () => queued());
+		await act(async () => reply());
+		expect(p.request.mock.calls.some(([, cmd]) => cmd.op === "resume")).toBe(false);
+		expect(p.submit).not.toHaveBeenCalled();
+		await act(async () => capture()());
 		await act(async () => reply());
 		expect(p.request).toHaveBeenCalledWith("s", expect.objectContaining({ op: "resume", id: "b" }));
 		expect(p.submit).toHaveBeenCalledExactlyOnceWith({ delivery: "steer", text: "仅要摘要" });

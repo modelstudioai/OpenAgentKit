@@ -6,8 +6,21 @@ type History = {
 	progress: ReturnType<SessionRuntimeService["queueProgress"]>;
 	events: SessionEvent[];
 	end?: string;
+	delta: { tokenDelta: number; secondsDelta: number };
 };
 export type SampledBoundary = { end: string; tokens: boolean; active_seconds: boolean };
+
+/** 详情先返回下一轮累计，而历史仍停在已采样的旧 idle，不能覆盖原分界。 */
+function advancedPastBoundary({ end, delta }: History, boundary?: SampledBoundary) {
+	if (!boundary || boundary.end !== end) return false;
+	return (boundary.tokens && delta.tokenDelta > 0) || (boundary.active_seconds && delta.secondsDelta > 0);
+}
+
+function unresolved(input: SessionEvent | undefined, beforeMissingTurn: boolean) {
+	if (!input || input.metadata?.ma_delivery === "pending") return true;
+	// 排队回显若仍落在旧轮，后续恰有一个缺少用户输入的独立运行，无法证明这是同轮引导。
+	return beforeMissingTurn && input.metadata?.kit_delivery === "next_turn" && input.metadata.ma_delivery !== "canceled";
+}
 
 /** 共享模版只读预览和成员入账使用相同分界。只保留终态标识和可用维度，不保留 Provider 事件。 */
 export class QueueObservation {
@@ -30,18 +43,23 @@ export class QueueObservation {
 		this.end = end;
 		const months = new Set<string>();
 		const inputs = new Map(events.filter((event) => event.role === "user").map((event) => [event.event_id, event]));
+		// 只看本次受理之后缺少输入的轮次，不能因更早的残缺历史阻塞后续排队。
+		const positions = new Map(events.map((event, index) => [event.event_id, index]));
+		const missingAfter = positions.get(progress.missingInputAfter ?? "") ?? -1;
 		let sampled: SampledBoundary | undefined;
 		for (const request of requests) {
 			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
 			const started = ids.find((id) => progress.starts.has(id));
-			const boundary = JSON.parse(request.previous_status ?? "[]")[4] as SampledBoundary | undefined;
+			const marker = JSON.parse(request.previous_status ?? "[]") as [string?, ...unknown[]];
+			const boundary = marker[4] as SampledBoundary | undefined;
 			if (!started) {
 				this.unstarted.push(request);
-				const missing = !!boundary?.end && boundary.end === progress.missingInputAfter;
+				const missing = missingAfter >= (positions.get(marker[0] ?? "") ?? 0);
+				const incomplete = progress.awaitingInput || missing || advancedPastBoundary(history, boundary);
 				this.incomplete ||= ids.some((id) => {
 					const input = inputs.get(id);
-					const waiting = !input || input.metadata?.ma_delivery === "pending";
-					return id === progress.awaitingRun || (waiting && (progress.awaitingInput || missing));
+					const waiting = unresolved(input, missing && (positions.get(id) ?? Infinity) < missingAfter);
+					return id === progress.awaitingRun || (waiting && incomplete);
 				});
 				continue;
 			}
@@ -55,8 +73,9 @@ export class QueueObservation {
 
 	monthlyAvailability(next: { tokensKnown: boolean; secondsKnown: boolean; tokenDelta: number; secondsDelta: number }) {
 		return {
-			tokens: next.tokensKnown && (next.tokenDelta === 0 || this.sampled?.tokens === true),
-			active_seconds: next.secondsKnown && (next.secondsDelta === 0 || this.sampled?.active_seconds === true),
+			// 本轮读数暂缺不会抹去前轮已采样的分界。本次能否准入仍由实际读数独立决定。
+			tokens: this.sampled?.tokens === true || (next.tokensKnown && next.tokenDelta === 0),
+			active_seconds: this.sampled?.active_seconds === true || (next.secondsKnown && next.secondsDelta === 0),
 		};
 	}
 }

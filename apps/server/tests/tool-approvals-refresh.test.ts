@@ -28,6 +28,23 @@ const request = (batch: string): SessionEvent => ({
 		},
 	],
 });
+const read = (id: string): SessionEvent => ({
+	event_id: id,
+	type: "tool_approval_request",
+	role: "assistant",
+	content: [
+		{
+			type: "data",
+			data: {
+				batch_id: "b",
+				call_id: "call",
+				name: "read",
+				tool_type: "builtin",
+				arguments: { file_path: "/mnt/session/file" },
+			},
+		},
+	],
+});
 const status = (batch: string | null, id = "status"): SessionEvent => ({
 	event_id: id,
 	type: "session_status",
@@ -109,23 +126,6 @@ describe("审批刷新与实时快照交叉", () => {
 		async (kit_delivery) => {
 			const gateway = createMockGateway();
 			const buffers = createEventBufferRegistry();
-			const read = (id: string): SessionEvent => ({
-				event_id: id,
-				type: "tool_approval_request",
-				role: "assistant",
-				content: [
-					{
-						type: "data",
-						data: {
-							batch_id: "b",
-							call_id: "call",
-							name: "read",
-							tool_type: "builtin",
-							arguments: { file_path: "/mnt/session/file" },
-						},
-					},
-				],
-			});
 			const round = (id: string): SessionEvent[] => [
 				{
 					...message("读取文件"),
@@ -177,6 +177,43 @@ describe("审批刷新与实时快照交叉", () => {
 			expect(gateway.getLocalTools).not.toHaveBeenCalled();
 			expect(gateway.respondToolApproval).toHaveBeenCalledTimes(2);
 			expect(admitted).toEqual(["request-a", "request-b"]);
+		},
+	);
+
+	it.each(["promoted", "promoted-after", "late"])(
+		"排队转引导或迟到回显后只允许核实过的只读审批（%s）",
+		async (mode) => {
+			const gateway = createMockGateway();
+			const buffers = createEventBufferRegistry();
+			const original: SessionEvent = { ...message("原轮"), role: "user" };
+			const queued: SessionEvent = {
+				...message("读取"),
+				role: "user",
+				event_id: "queued",
+				metadata: { kit_delivery: "next_turn", ma_delivery: "delivered", event_status: "completed" },
+			};
+			const events = [original];
+			if (mode === "late") events.push({ event_id: "end", type: "session_status", metadata: { status: "idle" } });
+			events.push(status(null, "run"));
+			const approval = read("read");
+			events.push(...(mode === "promoted" ? [queued, approval] : [approval, queued]), status("b", "wait"));
+			gateway.listEvents = async () => ({ events, next_page_token: null });
+			gateway.respondToolApproval = vi.fn(async () => ({ event_ids: ["result"] }));
+			const service = new ToolApprovalService(gateway, new SessionHistoryService(gateway), buffers);
+			const allow = { batch_id: "b", call_id: "call", result: "allow", request_event_id: "read" } as const;
+			buffers.replace(
+				"s",
+				events.map((event) => (event === queued ? { ...event, event_id: "different" } : event)),
+			);
+			await expect(service.respond("s", allow)).rejects.toMatchObject({ code: "forbidden" });
+			buffers.replace("s", events);
+			await expect(service.respond("s", allow)).resolves.toEqual({ event_ids: ["result"] });
+			events[events.indexOf(approval)] = request("b");
+			buffers.replace("s", events);
+			await expect(service.respond("s", { ...allow, request_event_id: "request-b" })).rejects.toMatchObject({
+				code: "forbidden",
+			});
+			expect(gateway.respondToolApproval).toHaveBeenCalledOnce();
 		},
 	);
 
