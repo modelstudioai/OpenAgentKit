@@ -42,6 +42,18 @@ export interface UsageObservation {
 	active_seconds?: number;
 }
 
+interface QueueObservation {
+	requests: Pick<UsageLimitRequest, "request_key" | "event_ids" | "previous_status" | "created_at">[];
+	starts: ReadonlyMap<string, string | undefined>;
+	end?: string;
+}
+
+interface SampledBoundary {
+	end: string;
+	tokens: boolean;
+	active_seconds: boolean;
+}
+
 function counterChange(previous: number | null, current: number | undefined) {
 	if (current === undefined || (previous !== null && current < previous))
 		return { known: false, value: previous, delta: 0 };
@@ -441,13 +453,18 @@ export class UsageAccountingService {
 	}
 
 	/** 一次采集观测的全部记账：月账、条目月账、成员与条目逐日账（同事务），再由调用方推进会话基线。 */
-	private async applyObservation(row: UsageLimitSession, next: ReturnType<typeof observation>, now: string) {
+	private async applyObservation(
+		row: UsageLimitSession,
+		next: ReturnType<typeof observation>,
+		now: string,
+		monthly = next,
+	) {
 		const entryId = await this.catalogEntryOf(row.session_id);
-		await this.addMonthly(row, next.tokenDelta, next.secondsDelta);
+		await this.addMonthly(row, monthly.tokenDelta, monthly.secondsDelta);
 		// 模版月账与成员账同月同增量；会话条目缺失（不可归属）时不写模版账。
 		if (entryId && row.admission_month)
-			await this.addAgentMonthly(entryId, row.admission_month, next.tokenDelta, next.secondsDelta);
-		// 逐日账与成员月账同规则（无受理月不计），归因到采集确认日；条目日账同步双写。
+			await this.addAgentMonthly(entryId, row.admission_month, monthly.tokenDelta, monthly.secondsDelta);
+		// 无受理月不计。逐日账归因到采集确认日，不受跨月差额能否拆分影响。
 		if (row.admission_month)
 			await this.addMemberDaily(row.member_id, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
 		if (entryId && row.admission_month)
@@ -547,22 +564,86 @@ export class UsageAccountingService {
 		);
 	}
 
-	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false, queuedMonth?: string) {
+	/** previous_status 前四项仍是发送前证据。第五项仅记录两轮间采样的终态 ID 和有效维度。 */
+	private async recordQueueBoundary(
+		sessionId: string,
+		request: QueueObservation["requests"][number],
+		marker: unknown[],
+		sample: SampledBoundary,
+	) {
+		const saved = marker[4] as SampledBoundary | undefined;
+		if (saved?.end === sample.end) {
+			sample.tokens ||= saved.tokens;
+			sample.active_seconds ||= saved.active_seconds;
+		}
+		marker[4] = sample;
+		const previous_status = JSON.stringify(marker);
+		if (previous_status === request.previous_status) return;
+		await this.db.write((manager) =>
+			manager.update(
+				KitUsageLimitRequestsEntity,
+				{ session_id: sessionId, request_key: request.request_key, status: "accepted" },
+				{ previous_status },
+			),
+		);
+	}
+
+	private async queueBoundaries(sessionId: string, next: ReturnType<typeof observation>, queue: QueueObservation) {
+		const months = new Set<string>();
+		let sampled: SampledBoundary | undefined;
+		for (const request of queue.requests) {
+			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
+			const started = ids.find((id) => queue.starts.has(id));
+			const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
+			if (started) {
+				months.add(request.created_at.slice(0, 7));
+				const boundary = marker[4] as SampledBoundary | undefined;
+				if (boundary?.end && boundary.end === queue.starts.get(started)) sampled = boundary;
+			} else if (queue.end && request.previous_status) {
+				await this.recordQueueBoundary(sessionId, request, marker, {
+					end: queue.end,
+					...observationAvailability(next, false),
+				});
+			}
+		}
+		const [month, ...intermediate] = months; // laterInbox 按受理时间倒序返回
+		return { month, intermediate, sampled: intermediate.length ? undefined : sampled };
+	}
+
+	private async queueDelta(row: UsageLimitSession, next: ReturnType<typeof observation>, queue: QueueObservation) {
+		const { month, intermediate, sampled } = await this.queueBoundaries(row.session_id, next, queue);
+		if (!month || !row.admission_month || month <= row.admission_month) return next;
+		// 一次累计跨越多个月份，或缺少相邻终态的采样时，非零差额无法按月拆分。逐日账仍按采集日记完整增量。
+		const tokens = next.tokensKnown && (next.tokenDelta === 0 || sampled?.tokens === true);
+		const seconds = next.secondsKnown && (next.secondsDelta === 0 || sampled?.active_seconds === true);
+		for (const missed of intermediate) {
+			await this.markUnknown(row.member_id, missed, !tokens, !seconds);
+			const entryId = await this.catalogEntryOf(row.session_id);
+			if (entryId) await this.markAgentUnknown(entryId, missed, !tokens, !seconds);
+		}
+		await this.prepareAdmission(row, month, { tokens, active_seconds: seconds });
+		row.admission_month = month;
+		if (!next.tokensKnown) {
+			next.input = null;
+			next.output = null;
+		}
+		if (!next.secondsKnown) next.seconds = null;
+		return { ...next, tokenDelta: tokens ? next.tokenDelta : 0, secondsDelta: seconds ? next.secondsDelta : 0 };
+	}
+
+	async observe(
+		sessionId: string,
+		values: UsageObservation,
+		now: string,
+		useLastKnown = false,
+		queue?: QueueObservation,
+	) {
 		return await this.db.transaction(async () => {
 			const row = await this.session(sessionId);
 			if (!row) throw new KitError("not_found", "会话用量基线不存在");
 			const next = observation(row, values);
-			// 排队轮的首次采集与切月共用事务，成员和模版增量同时切换。迟到或重复的观察不能倒退月份。
-			if (queuedMonth && row.admission_month && queuedMonth > row.admission_month) {
-				await this.prepareAdmission(row, queuedMonth, observationAvailability(next, false));
-				row.admission_month = queuedMonth;
-				if (!next.tokensKnown) {
-					next.input = null;
-					next.output = null;
-				}
-				if (!next.secondsKnown) next.seconds = null;
-			}
-			await this.applyObservation(row, next, now);
+			const monthly = queue ? await this.queueDelta(row, next, queue) : next;
+			await this.applyObservation(row, next, now, monthly);
 			await this.db.write((manager) =>
 				manager.update(
 					KitUsageLimitSessionsEntity,
@@ -579,15 +660,15 @@ export class UsageAccountingService {
 		});
 	}
 
-	/** 仅在跨月时核对尚未结清的 Inbox 受理记录，正文和排队状态从 Provider 读取。 */
+	/** 结清与用量采集可能读取到不同批次的历史；尚未切月时仍须核对已结清的排队项。 */
 	async laterInbox(sessionId: string, since: string) {
 		return this.db.read((manager) =>
 			manager.find(KitUsageLimitRequestsEntity, {
-				select: { event_ids: true, created_at: true },
+				select: { request_key: true, previous_status: true, event_ids: true, created_at: true },
 				where: {
 					session_id: sessionId,
 					request_key: Like("inbox:%"),
-					status: "accepted",
+					status: In(["accepted", "settled"]),
 					created_at: MoreThanOrEqual(since),
 				},
 				order: { created_at: "DESC" },

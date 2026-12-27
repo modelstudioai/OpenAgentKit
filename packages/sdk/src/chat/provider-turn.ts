@@ -1,4 +1,4 @@
-import { type SessionEvent, sessionStatusOf, stopReasonOf } from "../protocol/index.ts";
+import { isProviderRunning, type SessionEvent, sessionStatusOf, stopReasonOf } from "../protocol/events.ts";
 
 /** 根据主会话状态事件得到的本轮执行信息。无法核对时间时保留正常完成证据，时长为 null。 */
 export type ProviderTurn =
@@ -10,10 +10,6 @@ interface Execution {
 	runningSince?: number;
 	pausedAt?: number;
 	activeMs: number | null;
-}
-
-export function isProviderRunning(status: string | undefined): boolean {
-	return status === "running" || status === "busy" || status === "in_progress";
 }
 
 function startRunning(current: Execution | undefined, event: SessionEvent): Execution {

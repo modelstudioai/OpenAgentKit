@@ -203,6 +203,75 @@ it.each(["next_turn", "steer"] as const)("%s 超额后保留草稿，仍可撤�
 	}
 });
 
+function pauseRequest() {
+	let resolve!: () => void;
+	const promise = new Promise<void>((ready) => {
+		resolve = ready;
+	});
+	return { promise, resolve };
+}
+
+it.each([false, true])("保存引导时 SSE 断开，恢复后核对偏好且不重发 PATCH（丢失回执 %s）", async (lost) => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const patch = pauseRequest();
+	const read = pauseRequest();
+	const send = vi.fn();
+	const failure = vi.fn();
+	const saved = { session_id: "s", agent_slug: "demo", created_at: "", text_steer_enabled: true };
+	const setSessionSteer = vi.fn(async (_id: string, _enabled: boolean, signal: AbortSignal) => {
+		await patch.promise;
+		signal.throwIfAborted();
+		if (lost) throw Error("ack");
+		return saved;
+	});
+	const client = { supports: () => true, setSessionSteer } as unknown as KitClient;
+	const reload = vi.fn(async () => {
+		await read.promise;
+		return saved;
+	});
+	let control!: NonNullable<ReturnType<typeof useSteer>["steer"]>;
+	function View({ connected }: { connected: boolean }) {
+		const [detail, setDetail] = useState({ ...saved, text_steer_enabled: false });
+		const { steer } = useSteer(
+			client,
+			"s",
+			detail,
+			async () => {
+				const next = await reload();
+				setDetail(next);
+				return next;
+			},
+			failure,
+			connected,
+		);
+		control = steer!;
+		return <RunningInput steer={steer} delivery={{ busy: false, send }} />;
+	}
+	const primary = () => node.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	try {
+		await act(async () => root.render(<View connected />));
+		await act(async () => {
+			void control.onChange(true);
+		});
+		await act(async () => root.render(<View connected={false} />));
+		await act(async () => patch.resolve());
+		expect(setSessionSteer.mock.calls[0]?.[2].aborted).toBe(false);
+		await act(async () => root.render(<View connected />));
+		expect(primary().disabled).toBe(true);
+		await act(async () => read.resolve());
+		expect(primary().textContent).toBe(zh.inbox.steer);
+		await act(async () => primary().click());
+		expect(send.mock.calls[0]?.[1]).toBe("steer");
+		expect(setSessionSteer).toHaveBeenCalledOnce();
+		expect(reload).toHaveBeenCalledOnce();
+		expect(failure).toHaveBeenCalledTimes(lost ? 1 : 0);
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
+
 it("登记或续期失败时保留草稿和显式排队，重试成功恢复引导，不改手动设置", async () => {
 	vi.useFakeTimers();
 	const node = document.body.appendChild(document.createElement("div"));

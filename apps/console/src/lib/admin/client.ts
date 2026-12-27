@@ -544,7 +544,7 @@ export function createAdminClient(options: AdminClientOptions) {
 						signal: query.signal,
 					})
 					.then((page) => ({ ...page, data: page.data.toReversed() })),
-			sendMessage: (id: string, body: SendMessageRequest) =>
+			sendMessage: (id: string, body: Omit<SendMessageRequest, "delivery">) =>
 				write<SendMessageResponse>(`${sessionPath(id)}/messages`, "POST", body),
 			interrupt: (id: string) => write<{ interrupted: boolean }>(`${sessionPath(id)}/interrupt`, "POST"),
 			toolApprovals: (id: string) => get<ToolApprovalsResponse>(`${sessionPath(id)}/tool-approvals`),

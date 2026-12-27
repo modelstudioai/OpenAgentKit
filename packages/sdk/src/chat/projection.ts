@@ -1,17 +1,22 @@
 import type { ChatMessage, MessagePart, MessageTransformer } from "../messages/types.ts";
-import { isMainTurnMessage } from "../protocol/events.ts";
+import {
+	createMainTurnTracker,
+	isInboxOnly,
+	isMainTurnEnd,
+	isMainTurnMessage,
+	isProviderRunning,
+} from "../protocol/events.ts";
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
 	interruptThreadOf,
-	isTerminalSessionStatus,
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
 	threadIdOf,
 } from "../protocol/index.ts";
 import { interruptedLocalRequests } from "./function-interrupts.ts";
-import { isProviderRunning, projectProviderTurn } from "./provider-turn.ts";
+import { projectProviderTurn } from "./provider-turn.ts";
 
 export type TurnPhase = "idle" | "running" | "requires_action" | "stopping" | "failed" | "interrupted";
 
@@ -105,17 +110,11 @@ function splitOverlays(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	}
 	return { pending, matchedFiles };
 }
-// 百炼可能在 end_turn 后返回已撤回的消息，并将它的 event_status 标为 completed。
-// 保留原事件用于回放去重，等待项由输入区展示，不把它们当作新的会话轮次。
-function inboxOnly(event: SessionEvent) {
-	const delivery = event.metadata?.ma_delivery;
-	return event.type === "message" && event.role === "user" && (delivery === "canceled" || delivery === "pending");
-}
 // 引导只补充当前轮，排队消息的执行由 session_status 驱动。
 function inboxDelivery(event: SessionEvent) {
 	const delivery = event.metadata?.kit_delivery;
 	return (
-		inboxOnly(event) ||
+		isInboxOnly(event) ||
 		(event.type === "message" && event.role === "user" && (delivery === "steer" || delivery === "next_turn"))
 	);
 }
@@ -148,16 +147,16 @@ function finalizeMessages(messages: ChatMessage[], phase: TurnPhase) {
 			message.status = phase === "idle" ? "done" : (phase as "failed" | "interrupted");
 }
 function orderedObservations(entries: EventEntry[], overlays: OptimisticOverlay[]) {
-	const observations = entries
-		.filter((entry) => !threadIdOf(entry.event) && !inboxDelivery(entry.event))
-		.map((entry) => ({
-			sequence: entry.event.type === "session_status" ? entry.updated : entry.sequence,
-			transport: entry.event.type === "session_status" ? entry.transport : entry.firstTransport,
-			event: entry.event,
-			overlay: undefined as OptimisticOverlay | undefined,
-		}));
+	const main = entries.filter((entry) => !threadIdOf(entry.event) && !inboxDelivery(entry.event));
+	const observations = main.map((entry) => ({
+		sequence: entry.event.type === "session_status" ? entry.updated : entry.sequence,
+		transport: entry.event.type === "session_status" ? entry.transport : entry.firstTransport,
+		event: entry.event,
+		overlay: undefined as OptimisticOverlay | undefined,
+	}));
+	// Inbox 回显只能替换乐观气泡；它不参与执行状态投影，不能同时抹掉新轮受理证据。
 	for (const overlay of overlays)
-		if (!entries.some((entry) => matchesEcho(overlay, entry)))
+		if (!main.some((entry) => matchesEcho(overlay, entry)))
 			observations.push({ sequence: overlay.sequence, transport: undefined, event: { type: "message" }, overlay });
 	return observations.sort(compareOrder);
 }
@@ -174,8 +173,7 @@ function nextInterrupt(interrupt: Interrupt, event: SessionEvent, phase: TurnPha
 	const status = sessionStatusOf(event);
 	if (isMainTurnMessage(event) || (interrupt === "confirmed" && isProviderRunning(status))) return;
 	if (mainInterrupt(event, phase)) return "requested";
-	if (interrupt && isTerminalSessionStatus(status) && stopReasonOf(event)?.type !== "requires_action")
-		return "confirmed";
+	if (interrupt && isMainTurnEnd(event)) return "confirmed";
 	return interrupt;
 }
 
@@ -225,6 +223,9 @@ export function projectEvents(
 	const observations = orderedObservations(entries, overlays);
 	const execution = phaseFromObservations(observations);
 	const providerTurn = execution.phase === "interrupted" ? null : projectProviderTurn(observations);
+	const turns = createMainTurnTracker();
+	let turnId: string | null = null;
+	let turnStart = { entry: 0, message: 0 };
 	let lastEventId: string | null = null;
 	function addPending(position: number) {
 		for (const message of pending.get(position) ?? []) {
@@ -234,10 +235,14 @@ export function projectEvents(
 	for (const [position, { identity, event }] of entries.entries()) {
 		addPending(position);
 		if (event.event_id) lastEventId = event.event_id;
-		if (inboxOnly(event)) continue;
+		if (isInboxOnly(event)) continue;
+		if (turns.observe(event)) {
+			turnId = identity;
+			turnStart = { entry: position, message: messages.length };
+		}
 		// thread_created 由主消息流渲染成子 Agent 卡；其余子线程归属事件进各自分组，不污染主流。
 		const { target, thread } = renderThread(threads, messages, event);
-		const result = transformMessage({ messages: target, event: structuredClone(event), identity });
+		const result = transformMessage({ messages: target, event: structuredClone(event), identity, turnId });
 		if (!thread) messages = result.messages;
 		else threads[thread] = result.messages;
 		// 附件展示不在 provider 事件里：回显替换时继承乐观分片，历史重建按本地关联索引补齐。
@@ -253,6 +258,7 @@ export function projectEvents(
 		artifacts: [...artifacts.values()],
 		...execution,
 		providerTurn,
+		turnStart,
 		interruptedLocalRequests: interruptedLocalRequests(entries),
 		lastEventId,
 	};

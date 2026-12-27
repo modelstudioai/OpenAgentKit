@@ -281,7 +281,9 @@ export function createChatController(
 			const key = JSON.stringify([decision.batch_id, decision.call_id]);
 			if (submissions.has(key)) throw new KitError("conflict", "该审批正在提交");
 			submissions.add(key);
-			let posted = false;
+			let postedRequest: string | null | undefined;
+			const stillCurrent = () =>
+				postedRequest !== undefined && approvalFor(decision)?.request_event_id === postedRequest;
 			const reviewed = approvalFingerprint(approvalFor(decision));
 			try {
 				await connect();
@@ -291,13 +293,13 @@ export function createChatController(
 				if (!refreshed || revision !== streamRevision)
 					throw new KitError("conflict", "审批状态已经变化，请刷新后重新查看并确认");
 				validateDecision(decision, reviewed);
+				postedRequest = approvalFor(decision)?.request_event_id;
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitting");
-				posted = true;
 				await client.submitToolApproval(sessionId, decision);
 				assertCurrent();
-				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitted");
+				if (stillCurrent()) store.setApprovalStatus(decision.batch_id, decision.call_id, "submitted");
 			} catch (error) {
-				if (posted) await reconcileDecision(decision, error);
+				if (stillCurrent()) await reconcileDecision(decision, error);
 				throw error;
 			} finally {
 				submissions.delete(key);

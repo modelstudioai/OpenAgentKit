@@ -804,8 +804,13 @@ function ChatView({
 		quotaBlocked: !!quotaError,
 		onQuotaExceeded: setQuotaError,
 	});
-	const { steer, onCollaboration } = useSteer(client, liveSession, sessionDetail, reloadDetails, () =>
-		push({ title: t("inbox.steerSaveFailed") }),
+	const { steer, onCollaboration } = useSteer(
+		client,
+		writableSession,
+		sessionDetail,
+		reloadDetails,
+		() => push({ title: t("inbox.steerSaveFailed") }),
+		!!liveSession,
 	);
 	const gate = resolveChatGate({
 		waiting: waitingForAgent,

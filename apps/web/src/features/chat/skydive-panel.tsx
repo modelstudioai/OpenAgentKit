@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { type SkyCommand, type SkyState, skydiveHost } from "../../lib/host";
+import { type SkyCommand, type SkyEvent, type SkyState, skydiveHost } from "../../lib/host";
 import { isSkydiveWorkspace, type LocalWorkspace } from "../../lib/local-tools";
 import { createSkydiveMedia } from "../../lib/skydive-voice";
 import { createDelegation, createVisionRequests } from "./skydive-runtime";
@@ -43,11 +43,24 @@ type Props = {
 };
 const initial: SkyState = { source: "", automatic: false, summary: "", phase: "idle" };
 
-function phaseLabel(phase: string, error: boolean, busy: boolean, paused: boolean) {
-	if (error) return "sky.error";
+function working(phase: string) {
+	return ["running", "observing", "checking", "starting"].includes(phase);
+}
+
+function taskAction(phase: string) {
+	if (phase === "needs_input") return { op: "steer", label: "sky.answerResume" } as const;
+	if (phase === "paused") return { op: "steer", label: "sky.adjustResume" } as const;
+	if (working(phase)) return { op: "steer", label: "sky.adjust" } as const;
+	return { op: "task", label: "sky.run" } as const;
+}
+
+function phaseLabel(phase: string) {
+	if (phase === "failed") return "sky.error";
 	if (phase === "idle") return;
-	if (paused) return "sky.paused";
-	if (busy) return "sky.running";
+	if (phase === "paused") return "sky.paused";
+	if (phase === "needs_input") return "sky.needsInput";
+	if (phase === "blocked") return "sky.blocked";
+	if (working(phase)) return "sky.running";
 	return phase === "completed" ? "sky.done" : "sky.stopped";
 }
 type Request = (cmd: SkyCommand) => Promise<unknown>;
@@ -201,27 +214,30 @@ function SkyToolbar({
 }
 
 function SkyFeedback({
-	label,
+	state,
+	error,
+	visionIssue,
 	notice,
-	summary,
 }: {
-	label: ReturnType<typeof phaseLabel>;
+	state: SkyState;
+	error: boolean;
+	visionIssue: boolean;
 	notice: string;
-	summary: string;
 }) {
 	const { t } = useTranslation("chat");
+	const label = phaseLabel(state.phase);
 	return (
 		<>
 			{notice && <p className="text-[var(--kit-fg-muted)]">{notice}</p>}
+			{error && label !== "sky.error" && <p role="alert">{t("sky.commandFailed")}</p>}
+			{visionIssue && working(state.phase) && <p role="alert">{t("sky.visionIssue")}</p>}
 			<div role="status" className="flex flex-wrap items-center gap-2 text-[var(--kit-fg-muted)] empty:hidden">
 				{label === "sky.error" ? (
 					<span className="text-[var(--kit-danger)]">{t(label)}</span>
 				) : (
-					<>
-						{label && <Badge variant="secondary">{t(label)}</Badge>}
-						{summary}
-					</>
+					label && <Badge variant="secondary">{t(label)}</Badge>
 				)}
+				{state.summary}
 			</div>
 		</>
 	);
@@ -266,12 +282,13 @@ function usePanel(props: Props) {
 	const [screenError, setScreenError] = useState(false);
 	const resetting = useRef(false);
 	const [error, fail] = useState(false);
+	const [visionIssue, setVisionIssue] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [invitation, invite] = useState<string>();
 	const [goal, setGoal] = useState("");
 
 	const current = useRef({ props, state });
-	current.current = { props, state };
+	current.current.props = props;
 	const localState = useSyncExternalStore(local.controller.subscribe, local.controller.getSnapshot);
 	const request = useCallback((cmd: SkyCommand) => host!.request(session, cmd), [host, session]);
 	const delegation = useMemo(() => createDelegation(local), [local]);
@@ -307,9 +324,12 @@ function usePanel(props: Props) {
 		setVoiceReady(false);
 		setActive(false);
 		setScreenError(false);
+		fail(false);
+		setVisionIssue(false);
 		invite(undefined);
 		setNotice("");
 		setGoal("");
+		current.current.state = initial;
 		update(initial);
 		show(false);
 	}, [vision, media, delegation, show]);
@@ -326,15 +346,29 @@ function usePanel(props: Props) {
 	useEffect(() => {
 		if (!host) return;
 		let closed = false;
-		function sync(next: SkyState) {
-			if (current.current.state.source !== next.source) media.share(false);
+		function sync(next?: SkyState) {
+			if (!next) return;
+			const previous = current.current.state;
+			if (previous.source !== next.source) media.share(false);
+			if (next.id !== previous.id || taskAction(next.phase).op !== taskAction(previous.phase).op) setGoal("");
+			if (next.id && next.id !== previous.id) show(true);
+			setVisionIssue(false);
+			current.current.state = next;
 			update(next);
-			if (next.phase !== "idle") show(true);
+		}
+		async function infer(event: SkyEvent) {
+			const task = current.current.state;
+			try {
+				await vision.infer(event);
+			} catch {
+				// 后台核验失败时主循环仍可继续。状态一旦推进，旧请求不再影响面板。
+				if (!closed && current.current.state === task) setVisionIssue(true);
+			}
 		}
 		const unsubscribe = host.subscribe((event) => {
 			// mic(false) 的旧画面状态可能晚于本地结束操作。此时不能重新登记共享。
 			if (closed || event.session !== session || resetting.current) return;
-			if (event.state) sync(event.state);
+			sync(event.state);
 			switch (event.kind) {
 				case "open":
 					show(true);
@@ -343,16 +377,14 @@ function usePanel(props: Props) {
 					end();
 					break;
 				case "resume":
-					void request({ op: "resume", id: current.current.state.id }).catch(() => fail(true));
+					void request({ op: "resume", id: event.id ?? current.current.state.id }).catch(() => fail(true));
 					break;
 				case "invite":
 					invite(event.text ?? "");
 					show(true);
 					break;
 				case "infer":
-					void vision.infer(event).catch(() => {
-						if (!closed) fail(true);
-					});
+					void infer(event);
 					break;
 				case "infer_cancel":
 					if (event.id) vision.cancel(event.id);
@@ -403,9 +435,10 @@ function usePanel(props: Props) {
 				return;
 			}
 			const value = (await request({ op, id: state.id, text: goal, value: !state.automatic })) as SkyState;
-			if (op === "task" && value.phase !== "declined") setGoal("");
+			if ((op === "task" || op === "steer") && current.current.state.id === state.id && value.phase !== "declined")
+				setGoal((draft) => (draft === goal ? "" : draft));
 		} catch {
-			fail(true);
+			if (current.current.state.id === state.id) fail(true);
 		}
 	}
 	return {
@@ -420,6 +453,7 @@ function usePanel(props: Props) {
 		stopVoice,
 		command,
 		error,
+		visionIssue,
 		notice,
 		goal,
 		setGoal,
@@ -461,6 +495,7 @@ export function SkydivePanel(props: Props) {
 		stopVoice,
 		command,
 		error,
+		visionIssue,
 		notice,
 		goal,
 		setGoal,
@@ -473,9 +508,11 @@ export function SkydivePanel(props: Props) {
 	const { t } = useTranslation("chat");
 	if (!host) return null;
 	const paused = state.phase === "paused";
-	const busy = ["running", "observing", "checking", "starting"].includes(state.phase);
+	const busy = working(state.phase);
+	const answering = state.phase === "needs_input";
 	const linked = isSkydiveWorkspace(localState);
-	const label = phaseLabel(state.phase, error, busy, paused);
+	const prompt = t(answering ? "sky.answer" : "sky.goal");
+	const action = taskAction(state.phase);
 	return (
 		<section className="mb-1 w-full min-w-0 space-y-1 text-[length:var(--kit-text-label)]" aria-label="Skydive">
 			<div className="flex flex-wrap items-center gap-1.5">
@@ -520,21 +557,21 @@ export function SkydivePanel(props: Props) {
 					<div className="flex flex-wrap items-center gap-2">
 						<Input
 							className="flex-1 basis-40"
-							aria-label={t("sky.goal")}
-							placeholder={t("sky.goal")}
+							aria-label={prompt}
+							placeholder={prompt}
 							value={goal}
 							onChange={(e) => setGoal(e.target.value)}
 						/>
-						<Button disabled={!goal.trim() || paused} onClick={() => void command(busy ? "steer" : "task")}>
-							{t(busy ? "sky.adjust" : "sky.run")}
+						<Button disabled={!goal.trim()} onClick={() => void command(action.op)}>
+							{t(action.label)}
 						</Button>
-						{(busy || paused) && (
+						{action.op === "steer" && (
 							<Button variant="outline" onClick={() => void command("cancel")}>
 								{t("sky.cancel")}
 							</Button>
 						)}
 					</div>
-					<SkyFeedback label={label} notice={notice} summary={state.summary} />
+					<SkyFeedback state={state} notice={notice} error={error} visionIssue={visionIssue} />
 				</Card>
 			)}
 		</section>

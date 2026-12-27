@@ -84,7 +84,7 @@ const postSessionsBySessionIdMessagesRoute = defineRoute({
 	request: {
 		headers: ProtocolVersionHeadersSchema,
 		params,
-		body: { content: { "application/json": { schema: SendMessageRequestSchema } } },
+		body: { content: { "application/json": { schema: SendMessageRequestSchema.omit({ delivery: true }).strict() } } },
 	},
 	responses: {
 		202: {

@@ -1079,7 +1079,7 @@ export function createMockGateway(
 				created_at: new Date().toISOString(),
 				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
 			});
-			if (!options?.checkNotFound) dispatchQueued(session);
+			dispatchQueued(session);
 		},
 		async listEvents(sessionId, options = {}) {
 			options.signal?.throwIfAborted();

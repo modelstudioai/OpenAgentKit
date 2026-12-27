@@ -1,6 +1,7 @@
 import { transformSessionEvent } from "../messages/merge.ts";
 import type { ChatMessage, MessageStatus, MessageTransformer } from "../messages/types.ts";
-import { snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { advancesDelivery, snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { isMainTurnEnd } from "../protocol/events.ts";
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
@@ -101,8 +102,14 @@ export interface SessionStore {
 }
 
 const running = (phase: TurnPhase) => phase === "running" || phase === "requires_action" || phase === "stopping";
-const approvalKey = (approval: Pick<ToolApproval, "batch_id" | "call_id">) =>
-	JSON.stringify([approval.batch_id, approval.call_id]);
+const approvalKey = (approval: Pick<ToolApproval, "batch_id" | "call_id" | "request_event_id">) =>
+	JSON.stringify([approval.batch_id, approval.call_id, approval.request_event_id]);
+
+function nextSnapshot(event: SessionEvent, previous?: SessionEvent, known?: Entry) {
+	// 重连首帧可能仍为旧的 pending，已知的投递或撤回不倒退。
+	if (!previous && known && advancesDelivery(event, known.event)) return known.event;
+	return mergeEventSnapshots(previous, structuredClone(event));
+}
 
 /** 私有有序 ledger 持有 SDK 快照；UI 是可重建投影，乐观消息保存在独立 overlay。 */
 export function createSessionStore(
@@ -113,6 +120,7 @@ export function createSessionStore(
 	let state = empty(initialSessionId);
 	let generation = 0;
 	let sequence = 0;
+	let stopping: { sequence: number; startEventId?: string } | undefined;
 	let entries: Entry[] = [];
 	let index = new Map<string, number>();
 	let replay: Entry[] | null = null;
@@ -136,7 +144,7 @@ export function createSessionStore(
 	};
 
 	function project() {
-		const projected = projectEvents(entries, overlays, transformMessage, messageFiles);
+		const { turnStart, ...projected } = projectEvents(entries, overlays, transformMessage, messageFiles);
 		const latestStatus = entries
 			.filter((entry) => entry.event.type === "session_status" && !threadIdOf(entry.event))
 			.sort((a, b) => compareEventUpdates(b, a))[0]?.event;
@@ -153,9 +161,22 @@ export function createSessionStore(
 					? ("submitted" as const)
 					: (approvalStatuses.get(approvalKey(approval)) ?? approval.status ?? "pending"),
 		}));
-		const messages = projectApprovalDisplay(projected.messages, entries, approvals);
+		const messages = projectApprovalDisplay(projected.messages, entries, approvals, turnStart);
 		let phase = approvalState.requires_action ? ("requires_action" as const) : projected.phase;
-		if (state.phase === "stopping" && running(phase)) phase = "stopping";
+		if (stopping) {
+			// reset 只在整批历史结束后投影，可能已经跨过被停止轮的终态和下一轮起点。
+			const { startEventId, sequence: requested } = stopping;
+			const stillActive =
+				startEventId &&
+				projected.providerTurn?.status === "active" &&
+				projected.providerTurn.startEventId === startEventId;
+			if (
+				!running(phase) ||
+				(!stillActive && entries.some((entry) => entry.updated > requested && isMainTurnEnd(entry.event)))
+			)
+				stopping = undefined;
+			else phase = "stopping";
+		}
 		const ids = projected.interruptedLocalRequests;
 		const previous = state.interruptedLocalRequests;
 		const interruptedLocalRequests =
@@ -184,12 +205,12 @@ export function createSessionStore(
 		const position = targetIndex.get(identity);
 		const previousEntry = position === undefined ? undefined : target[position];
 		const previous = previousEntry?.event;
-		const next = mergeEventSnapshots(previous, structuredClone(event));
+		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
+		const next = nextSnapshot(event, previous, known);
 		if (previous === next) return false;
 		const transport = transportPosition(cursor) ?? previousEntry?.transport;
 		// reset 只重建 Provider 集合，不把已观察的历史提升为乐观发送之后的新状态。
 		// 正文仍使用本次回放的权威快照；这里只继承相同身份的首次位置与未变化快照的观察次序。
-		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
 		const entry = observeEntry(identity, next, known, transport);
 		if (position === undefined) {
 			targetIndex.set(identity, target.length);
@@ -206,6 +227,7 @@ export function createSessionStore(
 		getSnapshot: () => state,
 		reset(sessionId) {
 			generation++;
+			stopping = undefined;
 			entries = [];
 			index.clear();
 			replay = null;
@@ -292,14 +314,20 @@ export function createSessionStore(
 			project();
 		},
 		setApprovalStatus(batchId, callId, status) {
-			approvalStatuses.set(approvalKey({ batch_id: batchId, call_id: callId }), status);
+			const current = state.approvals.find((approval) => approval.batch_id === batchId && approval.call_id === callId);
+			if (!current) return;
+			approvalStatuses.set(approvalKey(current), status);
 			project();
 		},
 		markStopping() {
+			stopping = {
+				sequence,
+				startEventId: state.providerTurn?.status === "active" ? state.providerTurn.startEventId : undefined,
+			};
 			patch({ phase: "stopping" });
 		},
 		clearStopping() {
-			state = { ...state, phase: "running" };
+			stopping = undefined;
 			project();
 		},
 		onStreamDone() {

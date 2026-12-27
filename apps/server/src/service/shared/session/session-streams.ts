@@ -63,6 +63,62 @@ function* replayFrames(
 	};
 }
 
+/** 生命周期与上游连接一致。与缓冲区共用事件身份，不保存正文。 */
+class QueueHandoff {
+	private readonly waiting = new Set<string>();
+	private readonly resolved = new Set<string>();
+	private afterEnd = false;
+	queuedEvent?: string;
+
+	get awaitingStart() {
+		return this.waiting.size > 0 || !!this.queuedEvent;
+	}
+
+	begin(status: string | undefined) {
+		// 连接可能恰好建立在两轮之间，首帧是等待项，旧轮的终态不会再次推送。
+		this.afterEnd = status === "idle" || status === "failed";
+	}
+
+	expect(id: string) {
+		// HTTP 回执可能晚于实际投递或撤回。
+		if (!this.resolved.has(id)) this.waiting.add(id);
+	}
+
+	resolveInput(id: string) {
+		this.waiting.delete(id);
+		this.resolved.add(id);
+	}
+
+	observe(event: SessionEvent, ended: boolean) {
+		if (threadIdOf(event)) return;
+		if (ended) this.afterEnd = true;
+		const id = event.event_id;
+		if (event.type !== "message" || event.role !== "user" || !id || this.resolved.has(id)) return;
+		if (event.metadata?.ma_delivery === "pending") return this.expect(id);
+		const queued = this.waiting.has(id) || event.metadata?.kit_delivery === "next_turn";
+		this.resolveInput(id);
+		if (event.metadata?.ma_delivery === "canceled") return;
+		// running 与第一条用户消息顺序不限。锁定首条已投递输入，同轮补充不能替换本轮身份。
+		if (this.afterEnd && queued && event.metadata?.kit_delivery !== "steer") this.queuedEvent ??= id;
+		this.afterEnd = false;
+	}
+
+	restore(events: SessionEvent[], runtime: SessionRuntimeService, status: string | undefined) {
+		// 重新按历史顺序计算当前轮。保留只有 HTTP 回执的等待项和已撤回记录。
+		const history = new QueueHandoff();
+		if (!events.some((event) => event.type === "session_status")) history.begin(status);
+		for (const event of events) {
+			const ended = !threadIdOf(event) && runtime.eventEnded(event);
+			if (ended) history.queuedEvent = undefined;
+			history.observe(event, ended);
+		}
+		for (const id of history.resolved) this.resolveInput(id);
+		for (const id of history.waiting) this.expect(id);
+		this.afterEnd = history.afterEnd;
+		this.queuedEvent ??= history.queuedEvent;
+	}
+}
+
 /** 同一会话的订阅者和执行中的写操作共用上游连接、实时游标和历史水合状态。 */
 class SessionPump {
 	readonly controller = new AbortController();
@@ -74,20 +130,7 @@ class SessionPump {
 	hydration?: Promise<void>;
 	error?: KitError;
 	lastStatus?: string;
-	readonly waiting = new Set<string>();
-	queuedEvent?: string;
-
-	get awaitingStart() {
-		return this.waiting.size > 0 || !!this.queuedEvent;
-	}
-
-	observeQueue(event: SessionEvent) {
-		if (event.type !== "message" || event.role !== "user" || !event.event_id || threadIdOf(event)) return;
-		if (event.metadata?.ma_delivery === "pending") return;
-		const queued = this.waiting.delete(event.event_id) || event.metadata?.kit_delivery === "next_turn";
-		if (queued && event.metadata?.ma_delivery !== "canceled") this.queuedEvent = event.event_id;
-	}
-
+	readonly queue = new QueueHandoff();
 	detachTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(readonly sessionId: string) {
@@ -233,11 +276,11 @@ export class SessionStreams {
 	expectQueued(sessionId: string, eventIds: string[]) {
 		const pump = this.pumps.get(sessionId);
 		if (!pump) return;
-		for (const id of eventIds) pump.waiting.add(id);
+		for (const id of eventIds) pump.queue.expect(id);
 	}
 
 	removeQueued(sessionId: string, eventId: string) {
-		this.pumps.get(sessionId)?.waiting.delete(eventId);
+		this.pumps.get(sessionId)?.queue.resolveInput(eventId);
 	}
 
 	/** 当前 Session 是否有活跃订阅者；无订阅时索引 running 可能已落后于 Provider 终态。 */
@@ -309,6 +352,7 @@ export class SessionStreams {
 			if (!info) throw new KitError("not_found", "会话不存在");
 			pump.terminal = isSessionRemovedStatus(info.status);
 			pump.lastStatus = statusOfInfo(info);
+			pump.queue.begin(pump.lastStatus);
 			if (pump.terminal) pump.connected.resolve();
 			else void this.consumeSource(pump);
 		} catch (error) {
@@ -336,7 +380,7 @@ export class SessionStreams {
 					(pump.references === 0 &&
 						pump.lastStatus !== undefined &&
 						!keepsLiveSource(pump.lastStatus) &&
-						!pump.awaitingStart)
+						!pump.queue.awaitingStart)
 				) {
 					pump.journal.notify();
 					this.endSource(pump);
@@ -355,9 +399,9 @@ export class SessionStreams {
 		const removed = isMainStatus && isSessionRemovedStatus(sessionStatusOf(event));
 		const becameRemoved = removed && !pump.terminal;
 		if (removed) pump.terminal = true;
-		this.buffers.append(pump.sessionId, event);
+		const change = this.buffers.append(pump.sessionId, event);
 		pump.journal.append(event);
-		pump.observeQueue(event);
+		if (change) pump.queue.observe(change.event, this.runtime.eventEnded(change.event));
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
 		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump, false, true);
 	}
@@ -398,6 +442,7 @@ export class SessionStreams {
 				sessionId,
 				snapshots.map(({ event }) => event),
 			);
+			pump.queue.restore(this.buffers.ensure(sessionId).events, this.runtime, pump.lastStatus);
 			pump.hydrated = true;
 			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined, false);
 		} finally {
@@ -420,8 +465,8 @@ export class SessionStreams {
 			(status === "idle" || status === "failed") &&
 			(previous === "running" || previous === "requires_action");
 		if (terminalCopy) {
-			this.options.onLiveSettled?.(sessionId, status, pump.queuedEvent);
-			pump.queuedEvent = undefined;
+			this.options.onLiveSettled?.(sessionId, status, pump.queue.queuedEvent);
+			pump.queue.queuedEvent = undefined;
 		}
 		// 排队切轮和等待审批的计时都不能提前结束下一轮的跟踪。
 		if (live && changed && pump.references === 0 && (status === "running" || terminalCopy)) {
@@ -448,7 +493,7 @@ export class SessionStreams {
 	private armDetach(pump: SessionPump) {
 		if (pump.detachTimer || pump.references > 0 || pump.terminal || pump.controller.signal.aborted) return;
 		const running = keepsLiveSource(pump.lastStatus);
-		if (!running && !pump.awaitingStart) return;
+		if (!running && !pump.queue.awaitingStart) return;
 		pump.detachTimer = setTimeout(
 			() => {
 				this.turns.delete(pump.sessionId);
@@ -461,7 +506,11 @@ export class SessionStreams {
 
 	private releaseWhenIdle(pump: SessionPump) {
 		if (pump.references > 0) return;
-		if (!pump.controller.signal.aborted && !pump.terminal && (keepsLiveSource(pump.lastStatus) || pump.awaitingStart)) {
+		if (
+			!pump.controller.signal.aborted &&
+			!pump.terminal &&
+			(keepsLiveSource(pump.lastStatus) || pump.queue.awaitingStart)
+		) {
 			this.armDetach(pump);
 			return;
 		}

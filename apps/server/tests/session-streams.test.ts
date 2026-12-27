@@ -41,6 +41,118 @@ async function untilReady(iterator: AsyncGenerator<SseFrame>) {
 	}
 }
 
+const phase = (event_id: string, status: string): SessionEvent => ({
+	event_id,
+	type: "session_status",
+	metadata: { status },
+});
+const input = (event_id: string, ma_delivery?: string, kit_delivery = "next_turn"): SessionEvent => ({
+	event_id,
+	type: "message",
+	role: "user",
+	content: [{ type: "text", text: event_id }],
+	metadata: { kit_delivery, ...(ma_delivery && { ma_delivery }) },
+});
+
+describe("自动切轮的订阅与同步身份", () => {
+	it("两轮间重连只见到等待项，收到用户回显时仍跟踪后续 running 和终态", async () => {
+		const gateway = createMockGateway();
+		const { session_id: id } = await gateway.createSession({ agentId: "a" });
+		const release = latch();
+		gateway.listEvents = async () => ({ events: [input("b", "pending")], next_page_token: null });
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			await release.promise;
+			yield input("b");
+			yield phase("run-b", "running");
+			yield phase("end-b", "idle");
+		};
+		const onLiveSettled = vi.fn();
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000, { onLiveSettled });
+		await streams.use(id, async () => undefined);
+		release.release();
+		await vi.waitFor(() => expect(onLiveSettled).toHaveBeenCalledExactlyOnceWith(id, "idle", "b"));
+		expect(streams.isTracking(id)).toBe(false);
+		streams.close();
+	});
+
+	it.each(["live", "history"])("从 %s 的 pending 恢复等待，断开后跟踪两轮，重复与撤回不覆盖身份", async (source) => {
+		const gateway = createMockGateway();
+		const { session_id: id } = await gateway.createSession({ agentId: "a" });
+		const initial = [phase("a", "running"), input("b", "pending"), input("c", "pending"), input("d", "pending")];
+		const finish = latch();
+		const prepared = latch();
+		const stopped = vi.fn();
+		gateway.listEvents = async () => ({ events: initial, next_page_token: null });
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			if (source === "live") yield* initial;
+			prepared.release();
+			await finish.promise;
+			yield phase("end-a", "idle");
+			yield input("b");
+			yield phase("run-b", "running");
+			yield input("d", "canceled");
+			yield phase("end-b", "idle");
+			yield phase("run-c", "running");
+			yield input("c", "delivered");
+			yield input("b");
+			yield input("b", "pending");
+			yield input("extra");
+			yield phase("end-c", "idle");
+			stopped();
+		};
+		const onLiveSettled = vi.fn();
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000, { onLiveSettled });
+		const iterator = streams.frames(id, {});
+		await untilReady(iterator);
+		await prepared.promise;
+		if (source === "history") await streams.use(id, async () => undefined);
+		await iterator.return(undefined);
+		finish.release();
+		await vi.waitFor(() => expect(onLiveSettled.mock.calls.map((call) => call[2])).toEqual([undefined, "b", "c"]));
+		expect(streams.isTracking(id)).toBe(false);
+		expect(stopped).not.toHaveBeenCalled();
+		streams.close();
+	});
+
+	it.each(["steer", "next_turn"])("新轮 %s 的首条回显不会让已离页的会话提前结束", async (delivery) => {
+		const gateway = createMockGateway();
+		const { session_id: id } = await gateway.createSession({ agentId: "a" });
+		gateway.listEvents = async () => ({ events: [phase("end-a", "idle")], next_page_token: null });
+		const echo = latch();
+		const running = latch();
+		const buffers = createEventBufferRegistry();
+		const onLiveSettled = vi.fn();
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			await echo.promise;
+			yield input("b", undefined, delivery);
+			await running.promise;
+			yield phase("run-b", "running");
+			yield phase("end-b", "idle");
+		};
+		const streams = createStreams(gateway, buffers, 1000, { onLiveSettled });
+		await streams.use(id, async () => {
+			const buffer = buffers.ensure(id);
+			streams.acceptTurn(id, {
+				eventIds: ["b"],
+				knownUserIds: new Set(),
+				after: buffer.events.length,
+				sequence: buffer.sequence + 1,
+				previousStatus: runtime.statusMarker(buffer.latestStatus, buffer),
+			});
+		});
+		echo.release();
+		await vi.waitFor(() => expect(buffers.get(id)?.positions.has("b")).toBe(true));
+		expect(onLiveSettled).not.toHaveBeenCalled();
+		running.release();
+		await vi.waitFor(() => expect(onLiveSettled).toHaveBeenCalledOnce());
+		expect(streams.isTracking(id)).toBe(false);
+		streams.close();
+	});
+});
+
 describe("持久 Session 订阅", () => {
 	it("连接就绪边界收到的实时事件在 ready 后交付", async () => {
 		const gateway = createMockGateway();

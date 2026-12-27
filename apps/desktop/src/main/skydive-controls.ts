@@ -5,8 +5,9 @@ export class SkyControls {
 	private bar?: BrowserWindow;
 	private mode = "";
 	constructor(private readonly act: (action: string) => void) {}
-	show(paused: boolean, mic: boolean, shared: boolean) {
-		const mode = [paused, mic, shared].join();
+	show(phase: string | undefined, mic: boolean, shared: boolean) {
+		const control = phase === "needs_input" ? "open" : phase === "paused" ? "resume" : "pause";
+		const mode = [control, mic, shared].join();
 		if (this.bar && !this.bar.isDestroyed() && mode === this.mode) return;
 		this.mode = mode;
 		if (!this.bar || this.bar.isDestroyed()) {
@@ -47,9 +48,9 @@ export class SkyControls {
  <title>Skydive</title>
  <style>:root{color-scheme:light dark}body{font:menu;margin:0;height:44px;display:flex;align-items:center;justify-content:space-evenly;-webkit-app-region:drag}a{-webkit-app-region:no-drag;text-decoration:none;color:LinkText;padding:6px}</style>
  <a href="kit-control://open">Skydive</a><span>${mic ? "语音 " : ""}${shared ? "共享中" : ""}</span>
- <a href="kit-control://${paused ? "resume" : "pause"}">${paused ? "继续" : "暂停"}</a><a href="kit-control://end">结束</a>`;
+ <a href="kit-control://${control}">${control === "open" ? "回答" : control === "resume" ? "继续" : "暂停"}</a><a href="kit-control://end">结束</a>`;
 		void bar
-			.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html))
+			.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 			.then(() => {
 				if (bar === this.bar && !bar.isDestroyed()) bar.showInactive();
 			})

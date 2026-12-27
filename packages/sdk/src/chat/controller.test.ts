@@ -451,6 +451,36 @@ describe("chat controller", () => {
 });
 
 describe("approval review identity", () => {
+	it("审批提交期间换轮并复用批次与调用 ID，旧响应不能覆盖新审批", async () => {
+		const f = fixture();
+		f.setApprovals(pending);
+		f.submitToolApproval.mockImplementationOnce(async () => {
+			f.event({ event_id: "end", type: "session_status", metadata: { status: "idle", stop_reason: "end_turn" } });
+			f.event({ event_id: "next", type: "session_status", metadata: { status: "running" } });
+			f.event({
+				event_id: "request-next",
+				type: "tool_approval_request",
+				content: [{ type: "data", data: pending.requests[0] }],
+			});
+			f.event({
+				event_id: "wait",
+				type: "session_status",
+				metadata: {
+					status: "idle",
+					stop_reason: { type: "requires_action", pending_batch_id: "b1", pending_call_ids: ["c1"] },
+				},
+			});
+			return { session_id: "s1", accepted: true, event_ids: ["old-response"] };
+		});
+		const submission = f.controller.submitApproval({ batch_id: "b1", call_id: "c1", result: "deny" });
+		f.ready();
+		await submission;
+		expect(f.controller.getSnapshot().approvals).toMatchObject([
+			{ request_event_id: "request-next", status: "pending" },
+		]);
+		f.controller.dispose();
+	});
+
 	it("没有传输 cursor 时，迟到的查询不能覆盖流中新到的待审批集合", async () => {
 		const f = fixture();
 		const connected = f.controller.connect();

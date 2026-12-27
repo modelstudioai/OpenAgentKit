@@ -43,6 +43,161 @@ async function sharing() {
 	return { sky, send };
 }
 
+/** 真实执行循环，只有系统画面、用户授权和模型请求由测试响应。 */
+async function desktopTask() {
+	vi.useFakeTimers();
+	const { sky, send } = await sharing();
+	const settle = () => vi.advanceTimersByTimeAsync(0);
+	const last = (kind: string, slow = false) =>
+		send.mock.calls.findLast(
+			([, e]) => e.kind === kind && (kind !== "infer" || e.payload.enable_thinking === slow),
+		)![1];
+	const state = () => last("state").state as { id: string; phase: string; summary: string };
+	const answer = async (slow: boolean, decision: object) => {
+		await sky.request("s", {
+			op: "answer",
+			id: last("infer", slow).id,
+			value: { message: { content: JSON.stringify(decision) } },
+		});
+		await settle();
+	};
+	const report = async (outcome: string, text: string) => {
+		await settle();
+		await answer(false, { op: "check" });
+		expect(state().phase).toBe("checking");
+		await answer(true, { op: "report", outcome, text });
+		expect(state()).toMatchObject({ phase: outcome, summary: text });
+	};
+	const history = (slow: boolean) => JSON.stringify(last("infer", slow).payload.messages);
+	return { sky, state, history, report, settle };
+}
+
+test("等待澄清时只接受原任务的明确回答，确认后两个模型都保留原目标和问题，受阻后不能继续", async () => {
+	const { sky, state, history, report, settle } = await desktopTask();
+	try {
+		await sky.request("s", { op: "automatic", value: true });
+		const pending = sky.remote("s", "task", "查看区域报表");
+		await report("needs_input", "选 A 还是 B？");
+		const { id } = state();
+		await vi.advanceTimersByTimeAsync(200);
+		await expect(pending).resolves.toEqual({ task_id: id, status: "needs_input", summary: "选 A 还是 B？" });
+		await sky.request("s", { op: "resume", id });
+		await expect(sky.request("s", { op: "task", text: "其他目标" })).rejects.toThrow();
+		await expect(sky.request("s", { op: "steer", id: "其他任务", text: "选 B" })).rejects.toThrow();
+		expect(approve).toHaveBeenCalledOnce();
+		const reply = () => sky.request("s", { op: "steer", id, text: "选 B" });
+		approve.mockResolvedValueOnce({ response: 0 });
+		await expect(reply()).rejects.toThrow();
+		expect(state().phase).toBe("needs_input");
+		expect(screen.arm).toHaveBeenCalledOnce();
+		await reply();
+		expect(approve).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ detail: "共享窗口\n选 A 还是 B？\n选 B" }),
+		);
+		await settle();
+		expect(state().id).toBe(id);
+		for (const slow of [true, false]) expect(history(slow)).toMatch(/查看区域报表.*选 A 还是 B？.*选 B/);
+		await report("blocked", "无法查看报表");
+		await expect(reply()).rejects.toThrow();
+		await expect(sky.remote("s", "status", id)).resolves.toMatchObject({ status: "blocked" });
+		await sky.request("s", { op: "task", text: "其他目标" });
+		await settle();
+		expect(history(false)).not.toContain("查看区域报表");
+	} finally {
+		sky.close();
+	}
+});
+
+test("接管调整在确认后再次检查共享窗口，不能沿用已失效的授权", async () => {
+	const { sky, state, settle } = await desktopTask();
+	try {
+		await sky.request("s", { op: "task", text: "查看报表" });
+		await settle();
+		screen.arm.mock.calls[0]![0]();
+		const { id } = state();
+		approve.mockImplementationOnce(async () => {
+			screen.exists.mockReturnValueOnce(false);
+			return { response: 1 };
+		});
+		await expect(sky.request("s", { op: "steer", id, text: "选 B" })).rejects.toThrow("共享范围");
+		expect(approve).toHaveBeenCalledTimes(2);
+		expect(screen.arm).toHaveBeenCalledOnce();
+		expect(sky.active).toBe(false);
+	} finally {
+		sky.close();
+	}
+});
+
+test("委派 A 被接管并调整后完成，手动任务 B 不覆盖 A，也不接受 A 的取消和调整", async () => {
+	const { sky, state, report, settle } = await desktopTask();
+	try {
+		const pending = sky.remote("s", "task", "查看报表");
+		await settle();
+		const { id } = state();
+		screen.arm.mock.calls[0]![0]();
+		await vi.advanceTimersByTimeAsync(200);
+		await expect(pending).resolves.toMatchObject({ task_id: id, status: "paused" });
+		await sky.request("s", { op: "steer", id, text: "选 B" });
+		expect(approve).toHaveBeenCalledTimes(2);
+		await report("completed", "B 已选中");
+		await sky.request("s", { op: "task", text: "打开另一份报表" });
+		await settle();
+		const before = state();
+		expect(before.id).not.toBe(id);
+		await expect(sky.remote("s", "status", id)).resolves.toEqual({
+			task_id: id,
+			status: "completed",
+			summary: "B 已选中",
+		});
+		await expect(sky.remote("s", "status", before.id)).rejects.toThrow();
+		await expect(sky.remote("s", "cancel", id)).rejects.toThrow();
+		await expect(sky.request("s", { op: "steer", id, text: "选 A" })).rejects.toThrow();
+		sky.stopRemote();
+		await expect(sky.remote("s", "status", id)).rejects.toThrow();
+		expect(state()).toEqual(before);
+	} finally {
+		sky.close();
+	}
+});
+
+test("委派按原 ID 等待回执，终态摘要限量限时，换目标与结束协作后失效", async () => {
+	const { sky, state, report } = await desktopTask();
+	try {
+		const complete = async () => {
+			const pending = sky.remote("s", "task", "查看报表");
+			await report("completed", "报表已打开");
+			const { id } = state();
+			return { pending, id };
+		};
+		const first = await complete();
+		const second = await complete();
+		await vi.advanceTimersByTimeAsync(200);
+		await expect(first.pending).resolves.toMatchObject({ task_id: first.id, status: "completed" });
+		await expect(second.pending).resolves.toMatchObject({ task_id: second.id, status: "completed" });
+		for (let i = 0; i < 15; i++) {
+			const { pending } = await complete();
+			await vi.advanceTimersByTimeAsync(200);
+			await pending;
+		}
+		const lookup = (id: string) => sky.remote("s", "status", id);
+		await expect(lookup(first.id)).rejects.toThrow();
+		await expect(lookup(second.id)).resolves.toMatchObject({ status: "completed" });
+		await vi.advanceTimersByTimeAsync(600_000);
+		await expect(lookup(second.id)).rejects.toThrow();
+		for (const op of ["share", "reset"]) {
+			const { pending, id } = await complete();
+			await vi.advanceTimersByTimeAsync(200);
+			await pending;
+			await sky.request("s", { op });
+			await expect(lookup(id)).rejects.toThrow();
+		}
+		expect(vi.getTimerCount()).toBe(0);
+	} finally {
+		sky.close();
+	}
+});
+
 test("远程桌面任务与手工任务使用同一授权，换目标后重新确认，取消的绑定不执行迟到的确认", async () => {
 	const { sky } = await sharing();
 	try {

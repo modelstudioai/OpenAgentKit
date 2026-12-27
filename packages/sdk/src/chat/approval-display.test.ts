@@ -47,6 +47,47 @@ function replay(...events: SessionEvent[]) {
 }
 
 describe("云端工具审批展示", () => {
+	it("新轮复用审批批次和调用 ID 不继承旧提交标记和拒绝结果", () => {
+		const { store, states } = replay(user, call("thrd_a"), approval("thrd_a"), waiting);
+		store.setApprovalStatus("b", "same", "submitting");
+		store.applyEvent(deny);
+		expect(states()).toEqual(["denied"]);
+		for (const event of [
+			{ type: "session_status", event_id: "end", metadata: { status: "idle", stop_reason: "end_turn" } },
+			{ ...user, event_id: "next", metadata: { kit_delivery: "next_turn" } },
+			{ type: "session_status", event_id: "start", metadata: { status: "running" } },
+			{ ...call("thrd_a"), event_id: "next-call" },
+			{ ...approval("thrd_a"), event_id: "next-approval" },
+			{ ...waiting, event_id: "next-wait" },
+		])
+			store.applyEvent(event);
+		expect(states()).toEqual([undefined, "pending"]);
+		expect(store.getSnapshot().approvals).toMatchObject([{ request_event_id: "next-approval", status: "pending" }]);
+	});
+
+	it.each([
+		{ kit_delivery: "steer" },
+		{ kit_delivery: "next_turn" },
+		{ kit_delivery: "next_turn", ma_delivery: "pending" },
+		{ kit_delivery: "next_turn", ma_delivery: "canceled" },
+	])("同轮追加 %j 后原审批结果跨气泡保留，新轮复用调用 ID 不继承", (metadata) => {
+		const hint = { ...user, event_id: "hint", metadata };
+		const resume = { type: "session_status", event_id: "resume", metadata: { status: "running" } };
+		const history = [user, call("thrd_a"), approval("thrd_a"), waiting, deny, resume];
+		const { store, states } = replay(...history);
+		store.applyEvent(hint);
+		expect(states()).toEqual(["denied"]);
+		expect(replay(...history, hint).states()).toEqual(["denied"]);
+		store.applyEvent({
+			type: "session_status",
+			event_id: "end",
+			metadata: { status: "idle", stop_reason: "end_turn" },
+		});
+		store.applyEvent({ ...resume, event_id: "next" });
+		store.applyEvent({ ...call("thrd_a"), event_id: "new-request" });
+		expect(states()).toEqual([undefined, undefined]);
+	});
+
 	it("主线程同名调用、MCP 及子线程不会串用身份，刷新后保留原始动态主线程", () => {
 		const { store, states } = replay(
 			user,

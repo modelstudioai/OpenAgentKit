@@ -245,7 +245,7 @@ const app = await createApp(config, [
 | `sessions.update` | `PATCH /api/kit/sessions/:sessionId` | 传 `{title}` 改标题，或由可用会话的本人传 `{text_steer_enabled:boolean}` 更新本会话的引导偏好，二者互斥。偏好只更新 Kit 索引，响应含更新后的布尔值 | ✅ |
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
-| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。启用回写时，首次远端删除前须完成正文补同步，失败或超时返回可重试的 409。结果不明的删除在重新确认后先查详情，明确不存在时只补本地清理。已删除会话及其已知用量继续计入成员统计 | ✅ |
+| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先核对等待队列，确认执行结束并保存用量快照。补同步后再次核对队列、运行状态和用量，等待项未清空或快照失效时返回可重试的 409，须重新确认删除。启用回写时，首次远端删除前须完成正文补同步，失败或超时返回可重试的 409。结果不明的删除在重新确认后先查详情，明确不存在时只补本地清理。已删除会话及其已知用量继续计入成员统计 | ✅ |
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments?, write_target?, delivery? }` → 发送并触发流式。`delivery=steer` 需当前会话已启用文本引导或正在使用实时协作，否则返回 403。归档后拒绝两种投递。启用用量限制且当前轮执行中不能排队时返回 409，`details.reason=inbox_turn_running`。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.skydive` | `POST /api/kit/sessions/:sessionId/skydive` | 服务端开通时允许本人可用会话请求视觉推理 infer、建立语音连接 open、交换音频、已共享画面与受限模型事件 exchange、关闭 close。桌面选中画面后用 `share_open` 登记共享并取得临时 `channel`，`share_renew` 续期，`share_close` 注销（后两者传 `channel`，成功返回 `{}`，续期失效返回 409）。仅返回本人的临时通道标识与白名单字段 | ✅ |
 | `sessions.inbox` | `GET /api/kit/sessions/:sessionId/inbox` | 本人可用会话的等待消息，按 seq 返回事件 ID、版本、可编辑性和文本摘要 | ✅ |
@@ -257,7 +257,7 @@ const app = await createApp(config, [
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
 | `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。须配置签名密钥并开启消息 Webhook 或后台设备服务，否则 404。验签后终态按已启用的用途分别入队，返回 200。设备通知只唤醒原轮核对 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用、请求详情及可选写入限制；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending,turn_event_id?,catalogs?,write_protection?,write_target?,write_blocked?}}`。核验通过时为 `preset`，否则为 `unsupported` 且本机待办为空 | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending,turn_event_id?,turn_unconfirmed?,catalogs?,write_protection?,write_target?,write_blocked?}}`。核验通过时为 `preset`，否则为 `unsupported` 且本机待办为空 | ✅ |
 | `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409，成功回填与直调声明或受核验的写入限制冲突时返回 403 | ✅ |
 | `sessions.clarifications.list` | `GET /api/kit/sessions/:sessionId/clarifications` | 当前等待本人回答的 `kit_ask_user` 调用，返回 `{data:{pending:[{request_event_id,call_id,session_thread_id?,questions}]}}`。声明缺失或没有待办时返回空列表，问题格式无效时 `questions=null` | ✅ |
 | `sessions.clarifications.respond` | `POST /api/kit/sessions/:sessionId/clarifications/responses` | `{request_event_id,call_id,status,answers,note?}`；`status` 为 `submitted` 或 `skipped`，答案包含 `questionId` 和适用的 `text`、`optionIds` 或 `other`。整组跳过发送空答案且省略补充。服务端核对当前待办并按原调用、原线程回填，返回 202 和 `{data:{event_ids}}`。无效答案 400，调用过期、重复或结果未知 409 | ✅ |
@@ -273,7 +273,7 @@ const app = await createApp(config, [
 
 ### 本机工具待办与回填
 
-本机工具待办的 `turn_event_id` 是当前轮主会话用户消息的事件 ID。`catalogs` 是清单来源数组，
+本机工具待办的 `turn_event_id` 是当前轮主会话用户消息的事件 ID。实际投递的 Inbox 消息归属不明时返回 `turn_unconfirmed: true` 和空待办，暂停执行，提示用户核对后停止本轮再发起。`catalogs` 是清单来源数组，
 每项 `{request_event_id,catalog_request_event_id,catalog_call_id,session_thread_id?}` 将 `kit_local_call` 的请求事件
 关联到该请求出现前同线程已成功回填的清单请求。无待办时省略两个字段，无可关联清单时省略 `catalogs`。
 SDK 按[本机 Function 调用协议](protocol.md#本机-function-调用)核对轮次、绑定和清单，证据不足时不执行。
@@ -463,7 +463,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | --- | --- | --- | --- |
 | `debug.sessions.createTemplate` | `POST /api/admin/debug/sessions` | `CreateTemplateDebugSessionRequest`：`{remote_agent_id,agent_version?,remote_environment_id?,title?,files?,memory_stores?,vault_ids?}`；`agent_version` 为显式绑定的正整数，省略使用最新版本；环境省略时使用智能体默认环境，不查询环境目录、不传 Provider 环境覆盖；服务端重新校验远端目标及显式资源元数据后按所选版本建会话，来源为 template，不需要项目声明或 Catalog；文件最多 10、记忆库最多 8、密钥库最多 10，只挂载 ID 与配置，不读取凭据 | ✅ |
 | `debug.sessions.get` | `GET /api/admin/debug/sessions/:sessionId` | 归属校验后返回详情及附件；source 区分 project/template，项目来源包含声明键及源码 revision/source_dirty，模版来源包含远端环境、记忆与密钥库挂载配置；均含远端 Agent ID | ✅ |
-| `debug.sessions.messages.send` | `POST /api/admin/debug/sessions/:sessionId/messages` | 同 SendMessageRequest；复用就绪、幂等发送及审批检查，不扣员工 Credits；中途附件 400 | ✅ |
+| `debug.sessions.messages.send` | `POST /api/admin/debug/sessions/:sessionId/messages` | 仅支持普通 SendMessageRequest，传 delivery 或中途附件返回 400。复用就绪、幂等发送及审批检查，不扣员工 Credits | ✅ |
 | `debug.sessions.stream` | `GET /api/admin/debug/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，复用共享上游订阅与 after 续传，历史由 `debug.sessions.events` 分页 | ✅ |
 | `debug.sessions.events` | `GET /api/admin/debug/sessions/:sessionId/events` | Provider 历史分页，支持 after_id/page_token/limit；正文不落库 | ✅ |
 | `debug.sessions.threads` | `GET /api/admin/debug/sessions/:sessionId/threads` | 当前管理员所属调试会话的子 Agent 线程分页，支持 page_token/limit；与体验端共享 Provider 线程合同 | ✅ |

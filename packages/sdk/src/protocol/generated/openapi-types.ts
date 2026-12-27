@@ -21079,8 +21079,6 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        /** @enum {string} */
-                        delivery?: "next_turn" | "steer";
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -25941,6 +25939,8 @@ export interface paths {
                                 /** @enum {string} */
                                 mode: "preset" | "unsupported";
                                 turn_event_id?: string;
+                                /** @enum {boolean} */
+                                turn_unconfirmed?: true;
                                 catalogs?: {
                                     request_event_id: string;
                                     catalog_request_event_id: string;

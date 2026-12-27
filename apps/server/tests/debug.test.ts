@@ -76,6 +76,18 @@ async function readUntilReady(response: Response) {
 }
 
 describe("管理员调试合同", () => {
+	it.each(["steer", "next_turn"])("调试接口明确拒绝 %s，不能降级为普通发送", async (delivery) => {
+		const { app, services, create } = await setup();
+		const session = await create();
+		const send = vi.spyOn(services.gateway, "sendMessage");
+		const response = await app.request(`/api/admin/debug/sessions/${session.session_id}/messages`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ text: "补充", delivery }),
+		});
+		expect(response.status).toBe(400);
+		expect(send).not.toHaveBeenCalled();
+	});
 	it("调试消息也复核自动写入目标，不能静默丢弃限制后发送", async () => {
 		const { app, services, create } = await setup();
 		const session = await create();

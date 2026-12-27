@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
 	functionEventCompleted as completed,
+	createMainTurnTracker,
 	eventDataOf,
 	functionThreadOf as evidenceThread,
 	interruptThreadOf,
+	isInboxOnly,
 	isLocalReadTool,
 	isTerminalSessionStatus,
 	type SessionEvent,
@@ -24,7 +26,7 @@ type Receipt = { hash: string; ids?: string[] };
 
 const protectedFunctions = new Set<unknown>(["kit_local_catalog", "kit_ask_user"]);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-const userMessage = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
+const userMessage = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e) && !isInboxOnly(e);
 const mainUser = (e: SessionEvent) => userMessage(e) && e.metadata?.kit_delivery !== "steer";
 const textOf = (e: SessionEvent) => e.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
 
@@ -161,8 +163,11 @@ export class WriteApprovalProof {
 	ambiguousInbox(events: SessionEvent[]) {
 		const last = events.findLastIndex(userMessage);
 		const delivery = events[last]?.metadata?.kit_delivery;
-		if (!delivery) return false;
 		const start = events.findLastIndex(mainUser);
+		// 新一轮 running 可能先于用户回显，不能把新的待办挂到旧用户的授权上。
+		const turns = createMainTurnTracker();
+		if (start >= 0 && events.slice(start + 1).some((event) => turns.observe(event))) return true;
+		if (!delivery) return false;
 		if (delivery !== "steer" || start < 0 || events[start]?.metadata?.kit_delivery) return true;
 		return events
 			.slice(start + 1, last)

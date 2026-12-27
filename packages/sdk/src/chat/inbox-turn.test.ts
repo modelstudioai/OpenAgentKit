@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { SessionEvent } from "../protocol/events.ts";
+import { createSessionStore } from "./session-store.ts";
+
+const user = (event_id: string, delivery?: string): SessionEvent => ({
+	type: "message",
+	role: "user",
+	event_id,
+	metadata: { kit_delivery: delivery, event_status: "completed" },
+	content: [{ type: "text", text: event_id }],
+});
+const status = (event_id: string, status: string, reason?: string): SessionEvent => ({
+	type: "session_status",
+	event_id,
+	metadata: { status, stop_reason: { type: reason } },
+});
+const first = [user("a"), status("run-a", "running")];
+const end = status("end-a", "idle", "end_turn");
+const running = status("run-b", "running");
+const wait = status("wait-b", "idle", "requires_action");
+
+describe("Inbox 主轮投影", () => {
+	it("重连首帧为旧 pending，已投递的同 ID 用户消息仍只展示一次", () => {
+		const store = createSessionStore("s");
+		const active = user("b", "next_turn");
+		const pending = { ...active, metadata: { ...active.metadata, ma_delivery: "pending" } };
+		store.applyEvent(pending);
+		expect(store.getSnapshot().messages).toHaveLength(0);
+		store.applyEvent(active);
+		store.beginReplay();
+		store.applyEvent(pending);
+		store.finishReplay();
+		expect(store.getSnapshot().messages.map((m) => m.id)).toEqual(["b"]);
+	});
+
+	it.each(["steer", "next_turn"])(
+		"%s 按新轮受理，用户回显和 running 以任意顺序到达都只显示一个气泡，保持执行直到新终态",
+		(delivery) => {
+			const echo = user("b", delivery);
+			for (const order of [
+				[echo, running],
+				[running, echo],
+			]) {
+				const store = createSessionStore("s");
+				store.setConnection("connected");
+				for (const event of [...first, end]) store.applyEvent(event);
+				const pending = store.beginTurn({ text: "b" });
+				store.acknowledgePending(pending.messageId, ["b"], pending.generation);
+				for (const event of order) {
+					store.applyEvent(event);
+					expect(store.getSnapshot()).toMatchObject({ phase: "running", canSend: false, turnRunning: true });
+					expect(store.getSnapshot().messages).toHaveLength(2);
+				}
+				expect(store.getSnapshot().messages.map((message) => message.id)).toEqual(["a", "b"]);
+				store.applyEvent(status("end-b", "idle", "end_turn"));
+				expect(store.getSnapshot()).toMatchObject({ phase: "idle", canSend: true, turnRunning: false });
+			}
+		},
+	);
+
+	it.each(["running", "requires_action"])("停止后 reset 跨过原轮终态，在新轮 %s 时释放 stopping", (phase) => {
+		const store = createSessionStore("s");
+		for (const event of first) store.applyEvent(event);
+		store.markStopping();
+		store.beginReplay();
+		const events = [...first, { type: "interrupt", event_id: "interrupted" }, end, user("b", "next_turn"), running];
+		if (phase === "requires_action") events.push(wait);
+		for (const event of events) store.applyEvent(event);
+		expect(store.getSnapshot().phase).toBe("stopping");
+		store.finishReplay();
+		expect(store.getSnapshot()).toMatchObject({ phase, providerTurn: { status: "active", startEventId: "run-b" } });
+		store.applyEvent(wait);
+		expect(store.getSnapshot().phase).toBe("requires_action");
+	});
+
+	it("停止中同轮引导、等待审批与恢复不解除 stopping", () => {
+		const store = createSessionStore("s");
+		for (const event of first) store.applyEvent(event);
+		store.markStopping();
+		store.beginReplay();
+		for (const event of [...first, user("hint", "next_turn"), wait, status("resume", "running")])
+			store.applyEvent(event);
+		store.finishReplay();
+		expect(store.getSnapshot()).toMatchObject({ phase: "stopping", providerTurn: { startEventId: "run-a" } });
+		store.clearStopping();
+		expect(store.getSnapshot().phase).toBe("running");
+	});
+});
+
+const request: SessionEvent = {
+	type: "tool_call",
+	event_id: "request",
+	role: "assistant",
+	metadata: { call_id: "same", tool_name: "read", tool_input: { path: "a" }, thread_id: "thrd_a" },
+};
+const output: SessionEvent = {
+	type: "tool_call_output",
+	event_id: "output",
+	role: "tool",
+	metadata: { call_id: "same", tool_output: "读取失败", is_error: true, thread_id: "thrd_a" },
+};
+function tools(store: ReturnType<typeof createSessionStore>) {
+	return store.getSnapshot().messages.flatMap((message) => message.parts.filter((part) => part.type === "tool"));
+}
+
+describe("工具回执归属", () => {
+	it.each(["steer", "next_turn"])("%s 插入时保留可见气泡，实时和回放都将失败合并到原步骤", (delivery) => {
+		for (const replay of [true, false]) {
+			const store = createSessionStore("s");
+			if (replay) store.beginReplay();
+			for (const event of [...first, request, user("补充", delivery), output, end]) store.applyEvent(event);
+			if (replay) store.finishReplay();
+			expect(store.getSnapshot().messages.map((message) => message.id)).toEqual(["a", "assistant:request", "补充"]);
+			expect(tools(store)).toMatchObject([{ input: { path: "a" }, output: "读取失败", status: "error" }]);
+		}
+	});
+
+	it("主轮终态后，即使缺少用户回显或其晚于工具请求，复用同一调用 ID 的输出也只匹配新步骤", () => {
+		const b = user("b", "next_turn");
+		const next = { ...request, event_id: "request-b" };
+		for (const order of [
+			[b, running, next],
+			[running, next, b],
+			[running, next],
+		]) {
+			const store = createSessionStore("s");
+			for (const event of [...first, request, end, ...order, output]) store.applyEvent(event);
+			expect(tools(store)).toMatchObject([{ status: "done" }, { status: "error", output: "读取失败" }]);
+			expect(tools(store)[0]?.output).toBeUndefined();
+		}
+	});
+});

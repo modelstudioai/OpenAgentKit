@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { eventDataOf, type SessionEvent, sessionStatusOf, stopReasonOf, threadIdOf } from "./events.ts";
+import {
+	createMainTurnTracker,
+	eventDataOf,
+	type SessionEvent,
+	sessionStatusOf,
+	stopReasonOf,
+	threadIdOf,
+} from "./events.ts";
 import { isCloudRead, matchFileWrite, WriteTargetSchema, writeScope } from "./write-target.ts";
 
 export const ToolApprovalDecisionSchema = z.object({
@@ -90,7 +97,12 @@ export function deriveApprovalState(
 			: [];
 	const requests = new Map<string, ToolApproval>();
 	const responses = new Map<string, "allow" | "deny">();
+	const turns = createMainTurnTracker();
 	for (const event of events) {
+		if (turns.observe(event)) {
+			requests.clear();
+			responses.clear();
+		}
 		const request = readToolApprovalRequest(event);
 		if (request && request.batch_id === batchId && pending.includes(request.call_id))
 			requests.set(toolApprovalKey(request.batch_id, request.call_id), request);

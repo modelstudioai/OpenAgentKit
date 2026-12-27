@@ -14,23 +14,30 @@ type Task = {
 	objective: string;
 	phase: string;
 	summary: string;
-	memory: ComputerConversation;
+	attempt: number;
+	memory?: ComputerConversation;
 	agent?: SkydiveAgent;
 };
 type Command = { op: string; id?: string; text?: string; value?: unknown };
 const idle = { phase: "idle", summary: "" };
-const terminal = new Set(["completed", "failed", "cancelled", "blocked", "needs_input"]);
+const terminal = new Set(["completed", "failed", "cancelled", "blocked"]);
+const waiting = (phase: string) => phase === "paused" || phase === "needs_input";
+const resultLimit = 16;
+const resultLifetime = 10 * 60_000;
 const clean = (text: unknown) => (typeof text === "string" ? text.trim().slice(0, 3000) : "");
 
 function phaseOf(s: State) {
 	if (s.phase === "reported") return s.reason === "completed" ? "completed" : "blocked";
 	if (s.phase === "idle") return "blocked";
-	if (s.phase === "paused") return "needs_input";
+	if (s.phase === "paused") return s.reason === "needs_input" ? "needs_input" : "blocked";
 	return s.phase;
 }
 export class Skydive {
 	private screen?: MacScreen;
 	private current?: Task;
+	private remoteTask?: string;
+	private remoteEpoch = 0;
+	private results = new Map<string, { phase: string; summary: string; timer: NodeJS.Timeout }>();
 	private session = "";
 	private automatic = false;
 	private generation = 0;
@@ -42,7 +49,7 @@ export class Skydive {
 	private microphone = false;
 	private readonly bar = new SkyControls((action) => {
 		if (action === "pause") this.pause();
-		if (action === "resume") this.emit({ kind: "resume" });
+		if (action === "resume") this.emit({ kind: "resume", id: this.current?.id });
 		if (action === "open") this.focus();
 		if (action === "end") {
 			this.emit({ kind: "end" });
@@ -73,7 +80,7 @@ export class Skydive {
 		};
 	}
 	private notify() {
-		if (this.screen || this.microphone) this.bar.show(this.current?.phase === "paused", this.microphone, !!this.screen);
+		if (this.screen || this.microphone) this.bar.show(this.current?.phase, this.microphone, !!this.screen);
 		else this.bar.close();
 		this.emit({ kind: "state", state: this.state() });
 	}
@@ -99,9 +106,30 @@ export class Skydive {
 	stopRemote() {
 		this.remoteEpoch++;
 		if (this.remoteTask && this.current?.id === this.remoteTask) this.cancel();
+		this.clearRemote();
 	}
-	private remoteTask?: string;
-	private remoteEpoch = 0;
+	private clearRemote() {
+		this.remoteTask = undefined;
+		for (const { timer } of this.results.values()) clearTimeout(timer);
+		this.results.clear();
+	}
+	// 只留本次绑定与共享目标下的委派摘要，不保存任务对象、画面或推理历史。
+	private finishRemote({ id, phase, summary }: Task) {
+		this.remoteTask = undefined;
+		if (this.results.size >= resultLimit) {
+			const oldest = this.results.keys().next().value!;
+			clearTimeout(this.results.get(oldest)!.timer);
+			this.results.delete(oldest);
+		}
+		const timer = setTimeout(() => this.results.delete(id), resultLifetime);
+		timer.unref();
+		this.results.set(id, { phase, summary, timer });
+	}
+	private remoteResult(id: string) {
+		const task = id && this.remoteTask === id && this.current?.id === id ? this.current : this.results.get(id);
+		if (!task) throw Error("找不到该任务");
+		return { task_id: id, status: task.phase, summary: task.summary };
+	}
 	private cancel() {
 		const task = this.current;
 		if (!task || terminal.has(task.phase)) return;
@@ -115,10 +143,15 @@ export class Skydive {
 		task.agent = undefined;
 		this.screen?.stop();
 		void agent?.close();
+		if (terminal.has(task.phase)) {
+			task.memory = undefined;
+			task.objective = "";
+			if (this.remoteTask === task.id) this.finishRemote(task);
+		}
 	}
 	private pause() {
 		const task = this.current;
-		if (!task?.agent) return;
+		if (!task?.agent || terminal.has(task.phase) || waiting(task.phase)) return;
 		task.phase = "paused";
 		this.stopAgent(task);
 		this.notify();
@@ -131,7 +164,7 @@ export class Skydive {
 		this.screen?.dispose();
 		this.screen = undefined;
 		this.current = undefined;
-		this.remoteTask = undefined;
+		this.clearRemote();
 		this.lastCapture = 0;
 	}
 	private checkTarget(target: MacScreen) {
@@ -198,13 +231,16 @@ export class Skydive {
 	}
 	private run(task: Task) {
 		const target = this.screen;
-		if (!target || this.current !== task || task.agent) throw Error("请核对共享范围");
+		if (!target || this.current !== task || task.agent || !this.checkTarget(target)) throw Error("请核对共享范围");
+		task.attempt++;
+		task.memory ??= new ComputerConversation({ fastFrames: 2, slowFrames: 2 });
 		const alive = () => this.current === task && task.agent === agent && this.screen === target;
 		const publish = (s: State) => {
 			if (!alive()) return;
 			task.phase = phaseOf(s);
 			task.summary = clean(s.text || s.summary) || task.summary;
-			this.notify();
+			// 等执行器记下退出原因、释放监听后，才让用户回答或开启下一项任务。
+			if (!terminal.has(task.phase) && !waiting(task.phase)) this.notify();
 		};
 		const agent: SkydiveAgent = new SkydiveAgent({
 			active: alive,
@@ -224,6 +260,7 @@ export class Skydive {
 		});
 		task.agent = agent;
 		task.phase = "running";
+		task.summary = "";
 		this.notify();
 		try {
 			target.arm(() => this.pause());
@@ -240,7 +277,7 @@ export class Skydive {
 		void Promise.resolve(agent.submit(task.objective, { turnId: randomUUID() })).finally(() => {
 			clearTimeout(timer);
 			if (!alive()) return;
-			if (!terminal.has(task.phase)) task.phase = "failed";
+			if (!terminal.has(task.phase) && !waiting(task.phase)) task.phase = "failed";
 			this.stopAgent(task);
 			this.notify();
 		});
@@ -267,9 +304,10 @@ export class Skydive {
 			objective,
 			phase: "starting",
 			summary: "",
-			memory: new ComputerConversation({ fastFrames: 2, slowFrames: 2 }),
+			attempt: 0,
 		};
 		this.current = task;
+		this.remoteTask = remote ? task.id : undefined;
 		this.run(task);
 		return this.state();
 	}
@@ -279,11 +317,12 @@ export class Skydive {
 			generation === this.generation &&
 			this.current?.id === id &&
 			!terminal.has(this.current.phase) &&
-			this.current.phase !== "paused" &&
+			!waiting(this.current.phase) &&
 			Date.now() < deadline
 		)
 			await new Promise((r) => setTimeout(r, 200));
-		if (this.current?.id !== id) throw Error("原桌面任务已切换");
+		if (generation !== this.generation) throw Error("会话已切换");
+		return this.remoteResult(id);
 	}
 	private invite(text: string) {
 		if (this.microphone) return { phase: "active" };
@@ -294,28 +333,19 @@ export class Skydive {
 	private async submitRemote(text: string, generation: number) {
 		const state = await this.start(clean(text), true);
 		if (state.phase === "declined") return state;
-		this.remoteTask = this.current?.id;
 		// 等待短任务，长任务回填状态，保留按原 ID 查询的入口。
-		if (!this.remoteTask) throw Error("任务未启动");
-		await this.waitForTask(generation, this.remoteTask);
-
-		if (generation !== this.generation) throw Error("会话已切换");
-		const task = this.current;
-		return { task_id: task?.id, status: task?.phase, summary: task?.summary };
+		if (!("id" in state) || typeof state.id !== "string") throw Error("任务未启动");
+		return this.waitForTask(generation, state.id);
 	}
 	async remote(session: string, kind: string, text: string) {
 		if (!session || this.session !== session) throw Error("当前会话不匹配");
-		const generation = this.generation;
 		if (kind === "invite") return this.invite(text);
-		if (kind === "status" || kind === "cancel") {
-			if (!text || this.current?.id !== text || text !== this.remoteTask) throw Error("找不到该任务");
-			if (kind === "cancel") this.cancel();
-		} else if (kind === "task") {
-			return this.submitRemote(text, generation);
-		} else throw Error("无效请求");
-		if (generation !== this.generation) throw Error("会话已切换");
-		const task = this.current;
-		return { task_id: task?.id, status: task?.phase, summary: task?.summary };
+		if (kind === "task") return this.submitRemote(text, this.generation);
+		if (kind === "cancel") {
+			if (!text || this.current?.id !== text || text !== this.remoteTask) throw Error("找不到可取消的任务");
+			this.cancel();
+		} else if (kind !== "status") throw Error("无效请求");
+		return this.remoteResult(text);
 	}
 	async request(id: string, cmd: Command) {
 		if (!supported || !id || typeof id !== "string" || id.length > 256) throw Error("当前会话不可用");
@@ -336,15 +366,23 @@ export class Skydive {
 		if (id !== this.session) throw Error("请重新连接会话");
 		return this.control(id, cmd);
 	}
-	private async adjust(text: string) {
+	private async adjust(id: string | undefined, text: string) {
 		const task = this.current;
-		if (!text || !task || terminal.has(task.phase)) throw Error("当前没有可调整的桌面任务");
-		if (this.automatic && task.agent?.steer(text, { turnId: randomUUID() })) {
+		const target = this.screen;
+		if (!text || !task || task.id !== id || terminal.has(task.phase)) throw Error("当前没有可调整的桌面任务");
+		if (!target || !this.checkTarget(target)) throw Error("请核对共享范围");
+		if (!waiting(task.phase) && this.automatic && task.agent?.steer(text, { turnId: randomUUID() })) {
 			task.objective = text;
 			return;
 		}
 		this.pause();
-		if (!(await this.approve("调整并继续桌面任务？", text)) || task !== this.current || task.phase !== "paused")
+		const { phase, attempt } = task;
+		const answering = phase === "needs_input";
+		const approved = await this.approve(
+			answering ? "回答并继续桌面任务？" : "调整并继续桌面任务？",
+			[target.name, answering && task.summary, text].filter(Boolean).join("\n"),
+		);
+		if (!approved || task !== this.current || task.attempt !== attempt || task.phase !== phase || !waiting(phase))
 			throw Error("调整未生效");
 		task.objective = text;
 		this.run(task);
@@ -400,15 +438,17 @@ export class Skydive {
 			case "task":
 				return this.start(clean(cmd.text));
 			case "steer":
-				await this.adjust(clean(cmd.text));
+				await this.adjust(cmd.id, clean(cmd.text));
 				break;
 			case "resume":
 				if (this.current?.phase === "paused" && cmd.id === this.current.id) this.run(this.current);
 				break;
 			case "pause":
+				if (cmd.id && cmd.id !== this.current?.id) throw Error("任务已切换");
 				this.pause();
 				break;
 			case "cancel":
+				if (cmd.id !== this.current?.id) throw Error("任务已切换");
 				this.cancel();
 				break;
 			default:

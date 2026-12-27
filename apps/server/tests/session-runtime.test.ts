@@ -52,8 +52,39 @@ describe("会话回合投影", () => {
 			queued("next"),
 			{ type: "thread_status", metadata: { ...child, status: "running" } },
 		];
-		expect(runtime.startedQueueItems(events)).toEqual(new Set());
-		expect(runtime.startedQueueItems([...events, status("running", "new")])).toEqual(new Set(["next"]));
+		expect(runtime.queueStarts(events)).toEqual(new Map());
+		expect(runtime.queueStarts([...events, status("running", "new")])).toEqual(new Map([["next", "end"]]));
+	});
+
+	it("同 ID 由 running 经终态再变回 running，准入游标仍能识别换轮", () => {
+		const registry = createEventBufferRegistry();
+		const buffer = registry.seed("s", [status("running")]);
+		const cursor = { epoch: buffer.epoch, sequence: buffer.sequence };
+		const before = runtime.deliveryBoundary(buffer.events);
+		registry.append("s", status("idle"));
+		registry.append("s", status("running"));
+		expect(runtime.deliveryBoundary(buffer.events)).toBe(before);
+		expect(runtime.crossedTurn(cursor, buffer)).toBe(true);
+	});
+
+	it("排队项须有实际投递证据，首条新轮消息在 running 前出现时不能由旧 idle 结清", () => {
+		const running = status("running", "A");
+		const idle = status("idle", "A-end");
+		const queued = { ...echo("B"), metadata: { kit_delivery: "next_turn", event_status: "completed" } };
+		const request = { event_ids: '["B"]', previous_status: runtime.statusMarker(running) };
+		const finished = (events: SessionEvent[]) =>
+			runtime.requestFinished(
+				events,
+				events.findLast((event) => event.type === "session_status"),
+				request,
+			);
+		expect(finished([running, queued, idle])).toBe(true);
+		expect(finished([running, idle, queued])).toBe(false);
+		expect(finished([running, idle, queued, status("idle", "duplicate")])).toBe(false);
+		expect(finished([running, idle, queued, status("running", "B-start"), status("idle", "B-end")])).toBe(true);
+		expect(finished([running, idle, { ...queued, metadata: { ...queued.metadata, ma_delivery: "canceled" } }])).toBe(
+			true,
+		);
 	});
 
 	it("重放相同旧 idle 不能结束 pending turn，真实终态才清除它", () => {

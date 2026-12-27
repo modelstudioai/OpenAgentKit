@@ -443,15 +443,16 @@ export class UsageLimitService {
 		};
 	}
 
-	private async queuedMonth(row: UsageLimitSession) {
+	private async queueObservation(row: UsageLimitSession, info: GatewaySessionInfo) {
 		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return;
-		const later = await this.accounting.laterInbox(row.session_id, resetAtFor(row.admission_month));
-		if (!later.length) return;
-		const started = this.runtime.startedQueueItems((await this.history(row.session_id)).events);
-		for (const request of later) {
-			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
-			if (ids.some((id) => started.has(id))) return request.created_at.slice(0, 7);
-		}
+		const requests = await this.accounting.laterInbox(row.session_id, resetAtFor(row.admission_month));
+		if (!requests.length) return;
+		const { events, latestStatus } = await this.history(row.session_id);
+		return {
+			requests,
+			starts: this.runtime.queueStarts(events),
+			end: this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined,
+		};
 	}
 
 	private async collectSession(row: UsageLimitSession, result: Collection) {
@@ -465,7 +466,7 @@ export class UsageLimitService {
 				this.observationValues(info),
 				this.now().toISOString(),
 				useLastKnown,
-				info.status === "deleted" ? undefined : await this.queuedMonth(row),
+				info.status === "deleted" ? undefined : await this.queueObservation(row, info),
 			);
 			result.observations.set(sessionId, observed);
 			result.details.set(sessionId, info);
@@ -836,8 +837,55 @@ export class UsageLimitService {
 		throw new KitError("conflict", "无法确认当前回合是否可接收消息，请刷新会话后重试", { retryable: true });
 	}
 
+	private deliveryCursor(sessionId: string) {
+		const buffer = this.buffers.get(sessionId);
+		return buffer && { epoch: buffer.epoch, sequence: buffer.sequence };
+	}
+
+	private async deliveryTarget(sessionId: string, cursor?: { epoch: string; sequence: number }) {
+		const conflict = () =>
+			new KitError("conflict", "当前回合已变化或无法确认，消息未发送，请核对后重试", { retryable: true });
+		const snapshot = async () => {
+			const { events, latestStatus } = await this.history(sessionId).catch(() => {
+				throw conflict();
+			});
+			return {
+				boundary: this.runtime.deliveryBoundary(events),
+				ended: latestStatus && this.runtime.eventEnded(latestStatus),
+				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId)),
+			};
+		};
+		const before = await snapshot();
+		return {
+			marker: before.marker,
+			check: async (active: boolean) => {
+				const info = await this.bounded(this.gateway.getSession(sessionId));
+				if (this.activeDelivery(info) !== active || before.ended === active) throw conflict();
+				const after = await snapshot();
+				if (
+					after.ended === active ||
+					before.boundary !== after.boundary ||
+					this.runtime.crossedTurn(cursor, this.buffers.get(sessionId))
+				)
+					throw conflict();
+			},
+		};
+	}
+
+	/** 等待项已受理，转引导只复核原轮和权限，不重复预留 Turn 或计量。 */
+	async verifyQueuedSteer(sessionId: string, authorize: () => Promise<void>) {
+		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId));
+		const active = this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId)));
+		await authorize();
+		await target.check(active);
+	}
+
 	/** 运行中引导续用原轮，排队预留新轮但不替换活动轮。无活动轮时两者都按新轮处理。 */
-	private admission(sessionId: string, input: Admission, info?: GatewaySessionInfo | null) {
+	private admission(
+		input: Admission,
+		target?: Awaited<ReturnType<UsageLimitService["deliveryTarget"]>>,
+		info?: GatewaySessionInfo | null,
+	) {
 		const active = input.delivery ? this.activeDelivery(info) : false;
 		const continuation = input.continuation ?? (active && input.delivery === "steer");
 		return {
@@ -846,21 +894,23 @@ export class UsageLimitService {
 			recordTurn: continuation ? undefined : input.recordTurn,
 			send: () => input.send(!active),
 			beforePost: async () => {
-				// 采集、记账期间轮次已切换时，只回滚本次准入，不让 Provider 按另一种方式消费。
-				if (input.delivery && this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId))) !== active)
-					throw new KitError("conflict", "当前回合已变化，消息未发送，请核对后重试", { retryable: true });
 				await input.authorize?.();
+				// 授权复核也可能等待；最后核对准入目标。Provider 未提供带原轮前提的原子发送。
+				await target?.check(active);
 			},
 		};
 	}
 
 	private async execute(sessionId: string, key: string, hash: string, input: Admission): Promise<Accepted> {
 		const { authorize, delivery, legacyKey } = input;
+		// 排队等待成员锁期间也可能换轮。只取本地位置，幂等回读不依赖任何 Provider 查询。
+		const cursor = delivery && this.deliveryCursor(sessionId);
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
 			await authorize?.();
+			const target = delivery ? await this.deliveryTarget(sessionId, cursor) : undefined;
 			const info = delivery ? await this.bounded(this.gateway.getSession(sessionId)) : undefined;
-			const { recordTurn, beforePost, send } = this.admission(sessionId, input, info);
+			const { recordTurn, beforePost, send } = this.admission(input, target, info);
 			const rollbackTurn = await recordTurn?.();
 			return this.submitAuthorized(send, beforePost, rollbackTurn);
 		}
@@ -869,10 +919,11 @@ export class UsageLimitService {
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
 			// 先在成员锁内核实目标会话，再按同一判定选择准入月份、Turn 预留和实时登记。
+			const turn = delivery ? await this.deliveryTarget(sessionId, cursor) : undefined;
 			const target = delivery ? await this.collect(local.subject_id, (id) => id === sessionId) : undefined;
 			const { continuation, queued, recordTurn, beforePost, send } = this.admission(
-				sessionId,
 				input,
+				turn,
 				target?.details.get(sessionId),
 			);
 			const collected = await this.collectAdmission(
@@ -923,7 +974,7 @@ export class UsageLimitService {
 			if (this.hasUsageLimits(current.limits)) {
 				await checkExecution();
 			} else {
-				previousStatus = await this.optionalStatusMarker(sessionId);
+				previousStatus = turn?.marker ?? (await this.optionalStatusMarker(sessionId));
 			}
 			// 读取失败不会挡未启用的维度；已有结果不明的请求始终不能自动重发。
 			await this.assertNoUncertain(local.subject_id);

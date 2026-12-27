@@ -245,7 +245,8 @@ export class KitSessionService {
 		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
 		if (!action) return this.gateway.inbox(id);
 		await this.sessions.writeInbox(id, async () => {
-			await authorize();
+			if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize);
+			else await authorize();
 			await update(id, action, authorize);
 			if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
 		});

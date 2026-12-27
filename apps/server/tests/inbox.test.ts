@@ -129,6 +129,41 @@ it("本人可管理排队消息，编辑冲突和撤回不影响另一条消息"
 	}
 });
 
+it("等待项转引导期间 A 结束并调度 B，保留待引导项且不向 B 发送", async () => {
+	const { services } = await fixture();
+	const { catalog, kitSessions, gateway } = services;
+	try {
+		await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+		await catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+		await kitSessions.setTextSteer("owner", id, true);
+		await kitSessions.send("owner", id, { text: "多智能体 A" });
+		await kitSessions.send("owner", id, { text: "多智能体 B", delivery: "next_turn" });
+		const hint = await kitSessions.send("owner", id, { text: "只给 A 的补充", delivery: "next_turn" });
+		const get = gateway.getSession.bind(gateway);
+		const read = vi
+			.spyOn(gateway, "getSession")
+			.mockImplementationOnce(get)
+			.mockImplementationOnce(async (sessionId) => {
+				await gateway.interrupt(sessionId);
+				return get(sessionId);
+			});
+		const update = vi.spyOn(gateway, "updateInbox");
+		const post = vi.spyOn(gateway, "sendMessage");
+		const action = { action: "steer" as const, event_id: hint.event_ids[0]! };
+		await expect(kitSessions.inbox("owner", id, action)).rejects.toMatchObject({ code: "conflict" });
+		expect(read).toHaveBeenCalledTimes(2);
+		expect((await get(id))?.status).toBe("running");
+		expect((await kitSessions.inbox("owner", id)).items).toMatchObject([{ event_id: action.event_id }]);
+		expect(update).not.toHaveBeenCalled();
+		expect(post).not.toHaveBeenCalled();
+		await kitSessions.inbox("owner", id, { action: "withdraw", event_id: action.event_id });
+		await kitSessions.interrupt("owner", id);
+	} finally {
+		await services.close();
+	}
+});
+
 it("会话删除等待在途编辑，阻止新引导和撤回，删除结果未知的保护在重启后仍然有效", async () => {
 	const f = await fixture();
 	const { gateway, kitSessions, catalog, sessions } = f.services;

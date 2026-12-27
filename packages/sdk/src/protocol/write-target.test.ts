@@ -54,8 +54,18 @@ it("直接引导不能覆盖原写入目标，排队消息即使显示 completed
 	const cloud = turn({ location: "cloud", path: output });
 	const hint = { ...turn({ location: "none" }), event_id: "hint", metadata: { kit_delivery: "steer" } };
 	expect(blocked([cloud, hint])).toBe(false);
+	const end = { type: "session_status", metadata: { status: "idle", stop_reason: "end_turn" } };
+	expect(writeScope([cloud, hint, end])?.target).toEqual({ location: "cloud", path: output });
+	expect(blocked([cloud, end, hint])).toBe(true);
+	expect(blocked([cloud, { ...end, metadata: { status: "idle", stop_reason: "requires_action" } }, hint])).toBe(false);
 	const queued = { ...cloud, event_id: "queued", metadata: { kit_delivery: "next_turn", event_status: "completed" } };
 	expect(blocked([cloud, queued])).toBe(true);
+	for (const ma_delivery of ["pending", "canceled"]) {
+		const waiting = { ...queued, metadata: { ...queued.metadata, ma_delivery } };
+		expect(blocked([cloud, waiting])).toBe(false);
+		expect(blocked([turn({ location: "none" }), waiting])).toBe(true);
+		expect(blocked([cloud, queued, { ...waiting, event_id: "other" }])).toBe(true);
+	}
 });
 
 it("只认本轮主用户的范围，云端路径与审批参数必须唯一一致", () => {

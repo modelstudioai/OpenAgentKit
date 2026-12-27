@@ -1,5 +1,5 @@
 import type { ChatMessage, MessagePart } from "../messages/types.ts";
-import { functionThreadOf, threadIdOf } from "../protocol/events.ts";
+import { functionThreadOf } from "../protocol/events.ts";
 import {
 	readApprovalResponse,
 	readToolApprovalRequest,
@@ -14,13 +14,10 @@ type Approval = Omit<ToolApproval, "status"> & { status: Exclude<Status, "denied
 type Outcome = { result: "allow" | "deny"; thread?: string | null };
 
 // 审批卡只保留当前待办。即使卡片已撤下，工具回执到达前仍需保留本轮的审批结果。
-function currentEvidence(entries: readonly EventEntry[]) {
+function currentEvidence(entries: readonly EventEntry[], start: number) {
 	const requests = new Map<string, { request: ToolApproval; thread: string | null }>();
 	const results = new Map<string, Outcome>();
-	const turn = entries.findLastIndex(
-		({ event }) => event.role === "user" && event.type === "message" && !threadIdOf(event),
-	);
-	for (let i = turn + 1; i < entries.length; i++) {
+	for (let i = start; i < entries.length; i++) {
 		const { event } = entries[i]!;
 		const response = readApprovalResponse(event);
 		if (response) {
@@ -99,18 +96,26 @@ export function projectApprovalDisplay(
 	messages: ChatMessage[],
 	entries: readonly EventEntry[],
 	approvals: readonly Approval[],
+	turnStart: { entry: number; message: number },
 ) {
-	const message = messages.at(-1);
-	if (message?.role !== "assistant") return messages;
 	const runningCloud = (part: MessagePart): part is Tool =>
 		part.type === "tool" && part.toolSource === "cloud" && part.status === "running";
-	if (!message.parts.some(runningCloud)) return messages;
-	const evidence = currentEvidence(entries);
-	if (!evidence.requests.size && !approvals.length) return messages;
-	const parts = message.parts.map((part) => {
-		if (!runningCloud(part)) return part;
-		const approvalStatus = stepStatus(part, evidence, approvals);
-		return approvalStatus ? { ...part, approvalStatus } : part;
-	});
-	return [...messages.slice(0, -1), { ...message, parts }];
+	let evidence: ReturnType<typeof currentEvidence> | undefined;
+	let result = messages;
+	// 引导气泡前后可能各有一条助手消息，未出结果的调用仍属于同一轮。
+	for (let i = turnStart.message; i < messages.length; i++) {
+		const message = messages[i]!;
+		if (message.role !== "assistant" || !message.parts.some(runningCloud)) continue;
+		evidence ??= currentEvidence(entries, turnStart.entry);
+		if (!evidence.requests.size && !approvals.length) break;
+		const current = evidence;
+		const parts = message.parts.map((part) => {
+			if (!runningCloud(part)) return part;
+			const approvalStatus = stepStatus(part, current, approvals);
+			return approvalStatus ? { ...part, approvalStatus } : part;
+		});
+		if (result === messages) result = [...messages];
+		result[i] = { ...message, parts };
+	}
+	return result;
 }

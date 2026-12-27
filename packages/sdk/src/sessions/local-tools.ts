@@ -411,6 +411,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		revoke();
 		const current = await client.localTools(id, signal);
 		signal.throwIfAborted();
+		if (current.turn_unconfirmed) throw new LocalToolError("targetChanged");
 		if (current.mode !== "preset") throw new LocalToolError("unsupported");
 		// 宿主绑定永远保持逐次确认。SDK 每次核实原轮和当前授权后，只批准这一笔实际请求。
 		const result = await host.request({ op: "bind", sessionId: id, ids, automatic: false });
@@ -559,6 +560,10 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 
 	function verifyBinding(remote: LocalToolState) {
+		if (remote.turn_unconfirmed) {
+			set({ ...waiting(), pending: undefined, ...failure(new LocalToolError("targetChanged")) });
+			return;
+		}
 		if (remote.mode !== "preset") {
 			waitingForAction = false;
 			waitingChecks = 0;
@@ -717,7 +722,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			busy: false,
 			running: undefined,
 			executingRequestId: undefined,
-			...(retryResult ? failure(new LocalToolError("receipt")) : {}),
+			...(retryResult && state().errorCode !== "targetChanged" ? failure(new LocalToolError("receipt")) : {}),
 		});
 		if (state().pending || state().error) return;
 		scheduleCheck(submitted);

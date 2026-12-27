@@ -308,6 +308,20 @@ it("已回答的澄清须有同线程完整回执，实时与历史的回复不�
 	expect(f.post).toHaveBeenCalledOnce();
 });
 
+it("新轮先上报 running 而尚未回显用户消息时，审批不继承旧轮授权", async () => {
+	const f = setup();
+	await f.acknowledge();
+	f.history.splice(
+		1,
+		0,
+		{ event_id: "finished", type: "session_status", metadata: { status: "idle" } },
+		{ event_id: "started", type: "session_status", metadata: { status: "running" } },
+	);
+	f.buffers.replace("s", f.history);
+	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
 it("原轮直接引导保留审批范围，历史中的等待项不能替代原授权", async () => {
 	const f = setup();
 	await f.acknowledge();

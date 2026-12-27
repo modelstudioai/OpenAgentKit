@@ -336,6 +336,8 @@ export class SkydiveAgent {
             reason = ['completed', 'blocked', 'needs_input'].includes(decision.outcome) ? decision.outcome : 'reported'
             const text = decision.text.slice(0, 1200)
             if (reason === 'completed') return this.publish({ phase: 'reported', task, text, reason, lastFastDecision })
+            // Kit: the controller also needs the verifier's question when the user answers.
+            if (reason === 'needs_input') input.fast.record({ question: text })
             const paused = ['blocked', 'needs_input'].includes(reason)
             return this.publish({ phase: paused ? 'paused' : 'reported', task, text, reason })
           }

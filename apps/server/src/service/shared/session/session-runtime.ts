@@ -50,20 +50,21 @@ export class SessionRuntimeService {
 	}
 
 	/** 排队转引导后也可能保留 next_turn。只认主轮结束后的首条输入与新的 running，二者顺序不限。 */
-	startedQueueItems(events: SessionEvent[]) {
-		const started = new Set<string>();
-		let next: { running: boolean; user?: SessionEvent } | undefined;
+	queueStarts(events: SessionEvent[]) {
+		const started = new Map<string, string | undefined>();
+		let next: { previousEnd?: string; running: boolean; user?: SessionEvent } | undefined;
 		for (const event of events) {
 			if (threadIdOf(event)) continue;
 			if (this.eventEnded(event)) {
-				next = { running: false };
+				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
 			if (!next) continue;
 			next.running ||= sessionStatusOf(event) === "running";
 			if (this.deliveredInput(event)) next.user ??= event;
 			if (!next.running || !next.user) continue;
-			if (next.user.event_id && next.user.metadata?.kit_delivery === "next_turn") started.add(next.user.event_id);
+			if (next.user.event_id && next.user.metadata?.kit_delivery === "next_turn")
+				started.set(next.user.event_id, next.previousEnd);
 			next = undefined;
 		}
 		return started;
@@ -75,6 +76,31 @@ export class SessionRuntimeService {
 
 	private statusValue(event: SessionEvent) {
 		return JSON.stringify(this.statusValues(event));
+	}
+
+	/** 轮次按主会话的终态分隔，等待审批与恢复 running 均不换轮。 */
+	deliveryBoundary(events: SessionEvent[]) {
+		let ended = 0;
+		let previous: string | undefined;
+		let start: string | undefined;
+		for (const event of events) {
+			if (event.type !== "session_status") continue;
+			if (this.eventEnded(event)) {
+				ended++;
+				previous = this.statusValue(event);
+				start = undefined;
+			} else start ??= event.event_id;
+		}
+		return JSON.stringify([ended, previous, start]);
+	}
+
+	/** 同 ID 状态原位变回 running 时，仍须检查准入期间的实时终态。缓存重置或丢失变更时无法证明同轮。 */
+	crossedTurn(cursor: { epoch: string; sequence: number } | undefined, buffer?: EventBuffer) {
+		if (!cursor) return false;
+		if (!buffer || cursor.epoch !== buffer.epoch) return true;
+		const count = buffer.sequence - cursor.sequence;
+		if (count > buffer.changes.length) return true;
+		return count > 0 && buffer.changes.slice(-count).some(({ event }) => this.eventEnded(event));
 	}
 
 	private statusCursor(event: SessionEvent, buffer?: EventBuffer) {
@@ -94,6 +120,24 @@ export class SessionRuntimeService {
 		return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : null;
 	}
 
+	private receiptDelivered(events: SessionEvent[], id: string, previous: unknown[] | null) {
+		const index = events.findLastIndex((event) => event.event_id === id);
+		const event = events[index];
+		if (!event) return false;
+		if (event.type !== "message" || event.role !== "user") return true;
+		if (event.metadata?.ma_delivery === "pending") return false;
+		if (event.metadata?.ma_delivery === "canceled") return true;
+		if (event.metadata?.kit_delivery !== "next_turn" || previous?.[1] !== "running") return true;
+		if (threadIdOf(event)) return false;
+		// 同轮注入可保留 next_turn，必须在原轮内完成投递。旧轮已结束后的首条回显要等新轮运行并结束。
+		const end = events.findIndex((item, i) => i > index && this.eventEnded(item));
+		if (end < 0) return false;
+		const start = events.findIndex((item) => item.event_id === previous[0]);
+		if (start >= 0 && start < index && !events.slice(start, index).some((item) => this.eventEnded(item)))
+			return event.metadata?.event_status === "completed";
+		return this.queueStarts(events.slice(0, end)).has(id);
+	}
+
 	requestFinished(
 		events: SessionEvent[],
 		status: SessionEvent | undefined,
@@ -102,8 +146,8 @@ export class SessionRuntimeService {
 	) {
 		if (!status || !this.eventEnded(status)) return false;
 		const ids = JSON.parse(request.event_ids ?? "[]") as string[];
-		if (!ids.every((id) => events.some((event) => event.event_id === id))) return false;
 		const previous = request.previous_status === null ? null : (JSON.parse(request.previous_status) as unknown[]);
+		if (!ids.every((id) => this.receiptDelivered(events, id, previous))) return false;
 		// 本轮状态快照可能创建在用户消息之前，再原位更新为结束；数组位置不是更新时间。
 		if (previous && JSON.stringify(previous.slice(0, 3)) !== this.statusValue(status)) return true;
 		// 旧请求缺少发送前摘要时，仅保留新事件创建顺序能证实的路径，不把旧状态的原位更新当新事件。

@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { clarificationFunctionName, hasCompleteClarification } from "./clarifications.ts";
 import { isDirectLocalTool, isLocalReadTool } from "./direct-local-tools.ts";
-import { eventDataOf, functionEventCompleted, functionThreadOf, type SessionEvent, threadIdOf } from "./events.ts";
+import {
+	eventDataOf,
+	functionEventCompleted,
+	functionThreadOf,
+	isInboxOnly,
+	isMainTurnEnd,
+	type SessionEvent,
+	threadIdOf,
+} from "./events.ts";
 
 /** 单轮单文件限制。未提供路径时仍须在实际写入时确认，不传本机绝对路径。 */
 export const WriteTargetSchema = z
@@ -150,14 +158,25 @@ function isLocalChange(event: SessionEvent) {
 	return data?.name === "kit_local_call";
 }
 
+function writeTurnStart(events: readonly SessionEvent[]) {
+	let steer = -1;
+	for (let i = events.length - 1; i >= 0; i--) {
+		const event = events[i]!;
+		// 终态本身不影响本轮保存证明。只有它之后的新引导不能再继承此前的写入目标。
+		if (steer >= 0 && isMainTurnEnd(event)) return steer;
+		if (event.type !== "message" || event.role !== "user" || threadIdOf(event) || isInboxOnly(event)) continue;
+		if (event.metadata?.kit_delivery !== "steer") return i;
+		steer = i;
+	}
+	return -1;
+}
+
 /** 只采用主轮用户消息首行。模型输出、工具参数、澄清选项都不能改变限制。 */
 export function writeScope(events: readonly SessionEvent[]) {
-	const start = events.findLastIndex(
-		(e) => e.type === "message" && e.role === "user" && e.metadata?.kit_delivery !== "steer" && !threadIdOf(e),
-	);
+	const start = writeTurnStart(events);
 	if (start < 0) return;
 	const text = events[start]?.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
-	// 排队、撤回和转为引导的事件都可能保留 next_turn 和 completed，不能用其正文授权写入。
+	// 实际新轮和转为引导的事件都可能保留 next_turn 和 completed，不能用其正文或原轮目标授权写入。
 	const target: WriteTarget | undefined = events[start]?.metadata?.kit_delivery
 		? { location: "none" }
 		: parseDirective(text.split("\n", 1)[0] ?? "");

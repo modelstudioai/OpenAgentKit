@@ -15,6 +15,117 @@ import { useSteer } from "./use-steer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+async function desktopPanel() {
+	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh } } });
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const previous = window.kitDesktop;
+	let receive!: (event: SkyEvent) => void;
+	const request = vi.fn(async (_: string, cmd: SkyCommand) => ({ id: cmd.id, phase: "running" }));
+	window.kitDesktop = {
+		role: "main",
+		skydive: request,
+		onSkydive: (fn: typeof receive) => {
+			receive = fn;
+			return () => {};
+		},
+	} as unknown as Window["kitDesktop"];
+	const snapshot = { tools: [] };
+	const props = {
+		session: "s",
+		client: {
+			skydive: async (_: string, input: { op: string }) => {
+				if (input.op === "infer") throw Error("核验失败");
+				return { channel: "share" };
+			},
+		},
+		agent: "协作助手",
+		local: { controller: { getSnapshot: () => snapshot, subscribe: () => () => {} } },
+		onCollaboration: vi.fn(),
+	} as unknown as ComponentProps<typeof SkydivePanel>;
+	await act(async () => root.render(<SkydivePanel {...props} />));
+	const send = (event: Omit<SkyEvent, "session">) => act(async () => receive({ ...event, session: "s" }));
+	const state = (phase: string, summary = "", id = "a") =>
+		send({ kind: "state", state: { id, phase, summary, source: "共享窗口", automatic: false } });
+	const button = (label: string) => Array.from(node.querySelectorAll("button")).find((b) => b.textContent === label);
+	const input = () => node.querySelector("input")!;
+	const type = (text: string) =>
+		act(async () => {
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), text);
+			input().dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const close = async () => {
+		await act(async () => root.unmount());
+		window.kitDesktop = previous;
+		node.remove();
+	};
+	return { node, state, send, button, input, type, request, close };
+}
+
+it("运行中接管可以调整并继续，显式回答沿用原任务，未提交的输入不带到下一项任务", async () => {
+	const { state, node, input, type, request, button, close } = await desktopPanel();
+	try {
+		await state("running");
+		await type("选 B");
+		await state("paused");
+		expect(input().value).toBe("选 B");
+		expect(button(zh.sky.adjustResume)?.disabled).toBe(false);
+		await act(async () => button(zh.sky.adjustResume)!.click());
+		expect(request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "steer", id: "a", text: "选 B" }));
+		expect(input().value).toBe("");
+		await state("needs_input", "哪个区域？");
+		expect(node.textContent).toContain("哪个区域？");
+		expect(button(zh.sky.resume)).toBeUndefined();
+		expect(button(zh.sky.cancel)).toBeTruthy();
+		await type("华东区");
+		await act(async () => button(zh.sky.answerResume)!.click());
+		expect(request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "steer", id: "a", text: "华东区" }));
+		await state("running");
+		await type("仅查看");
+		await state("blocked", "没有权限");
+		expect(node.textContent).toContain(zh.sky.blocked);
+		expect(button(zh.sky.run)?.disabled).toBe(true);
+		await type("新目标草稿");
+		await state("running", "", "b");
+		expect(input().value).toBe("");
+	} finally {
+		await close();
+	}
+});
+
+it("同任务进度尊重手动折叠，辅助核验失败不覆盖后续成功结果，新任务自动展开", async () => {
+	const { state, node, send, request, close } = await desktopPanel();
+	const toggle = () => node.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+	try {
+		await state("running");
+		await act(async () => toggle().click());
+		await state("running", "查看第二行");
+		expect(toggle().getAttribute("aria-expanded")).toBe("false");
+		await send({ kind: "open" });
+		await send({
+			kind: "infer",
+			id: "vision",
+			payload: { messages: [{ role: "user", content: "检查画面" }], enable_thinking: true },
+		});
+		expect(request).toHaveBeenLastCalledWith("s", { op: "answer", id: "vision" });
+		expect(node.textContent).toContain(zh.sky.visionIssue);
+		expect(node.querySelector('[role="status"]')?.textContent).toContain(zh.sky.running);
+		await state("completed", "已选中 B");
+		expect(node.textContent).not.toContain(zh.sky.visionIssue);
+		expect(node.textContent).not.toContain(zh.sky.error);
+		expect(node.querySelector('[role="status"]')?.textContent).toContain(zh.sky.done);
+		expect(node.textContent).toContain("已选中 B");
+		await act(async () => toggle().click());
+		await state("running", "检查报表", "b");
+		expect(toggle().getAttribute("aria-expanded")).toBe("true");
+		await state("failed", "未获得系统权限", "b");
+		expect(node.textContent).toContain(zh.sky.error);
+		expect(node.textContent).toContain("未获得系统权限");
+	} finally {
+		await close();
+	}
+});
+
 it("结束协作后迟到的麦克风事件不能重新开启共享引导，保留手动选择", async () => {
 	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh } } });
 	const node = document.body.appendChild(document.createElement("div"));

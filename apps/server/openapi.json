@@ -46623,13 +46623,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "delivery": {
-                    "type": "string",
-                    "enum": [
-                      "next_turn",
-                      "steer"
-                    ]
-                  },
                   "write_target": {
                     "type": "object",
                     "properties": {
@@ -46705,7 +46698,8 @@
                 },
                 "required": [
                   "text"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -57906,6 +57900,12 @@
                         "turn_event_id": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "turn_unconfirmed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
                         },
                         "catalogs": {
                           "type": "array",

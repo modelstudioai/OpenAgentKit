@@ -104,6 +104,8 @@ export const LocalToolStateSchema = z.strictObject({
 	mode: z.enum(["preset", "unsupported"]),
 	/** 当前待办所属轮次的主会话用户消息 ID。 */
 	turn_event_id: z.string().min(1).optional(),
+	/** 远端有待办，但无法核实其所属主轮。暂停执行，待用户核对并停止本轮。 */
+	turn_unconfirmed: z.literal(true).optional(),
 	/** 每个具体请求产生前，已在同线程成功回填的清单身份。 */
 	catalogs: z
 		.array(
