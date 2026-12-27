@@ -15,7 +15,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
-| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking">` | 否 | — | 简洁模式下以当前助手消息的工具分片 `id` 标记待确认、待授权、需重发、已暂停或等待响应。审批卡独立展示。 |
+| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking" \| "unknown" \| "receipt" \| "verify">` | 否 | — | 简洁模式下按分片 `id` 提供本机等待或核对状态。云端审批由分片的 `approvalStatus` 展示，审批卡独立可见。 |
 | `messages` | `ChatMessage[]` | 是 | — | 必填，按展示顺序排列的消息；每条消息使用业务 `id` 作为 key |
 | `variant` | `"default" \| "workspace"` | 否 | `"default"` | 消息布局；工作区样式将阅读内容居中，并传给内部 Message |
 | `onArtifactDownload` | `((fileId: string) => void)` | 否 | — | 传给每个 `Message` 的文件下载回调 |

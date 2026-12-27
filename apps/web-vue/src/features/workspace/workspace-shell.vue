@@ -1124,7 +1124,7 @@ function stopChat() {
 				v-else-if="currentAgent || sessionDetail"
 				:messages="chat.messages.value"
 				:process-display="processDisplay"
-				:tool-waits="toolWaits(processDisplay, readOnly, chat.messages.value.at(-1), chat.approvals.value, tools)"
+				:tool-waits="toolWaits(processDisplay, readOnly, chat.messages.value.at(-1), tools)"
 				variant="workspace"
 				anchor-rail
 				:turn-running="chat.turnRunning.value"

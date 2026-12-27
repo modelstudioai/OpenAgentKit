@@ -23,6 +23,25 @@ it("按调用区分审批，混合失败与并发时保留异常，不展示原�
 	expect(compactSummary([{ ...read, name: "kit_ask_user" }], zh, true).label).toBe("等待回答");
 });
 
+it("审批或核对未结束时不宣称写入，执行结果未知优先于同组其他等待", () => {
+	const write = { ...read, name: "write_file", toolSource: "cloud" } as const;
+	for (const [approvalStatus, label] of [
+		["pending", "等待确认"],
+		["submitting", "正在提交审批…"],
+		["submitted", "已提交，等待结果"],
+		["denied", "已拒绝，等待结果"],
+		["uncertain", "审批结果未知，请核对"],
+		["stale", "审批状态待核对"],
+	] as const) {
+		expect(compactSummary([{ ...write, approvalStatus }], zh, true).label).toBe(label);
+	}
+	const waits = new Map([["step-1", "unknown" as const]]);
+	expect(
+		compactSummary([read, { ...write, id: "other", approvalStatus: "pending" as const }], zh, true, waits).label,
+	).toBe("执行结果未知，请核对");
+	expect(compactSummary([{ ...write, approvalStatus: "denied", status: "done" }], zh, false).label).toBe("查看过程");
+});
+
 it("思考没有独立结束帧时，进度跟随新步骤，正文出现后转为历史", () => {
 	const thought = { type: "reasoning", text: "…", status: "streaming" } as const;
 	expect(compactSummary(compactSteps([thought], false), zh, true).label).toBe("正在思考…");

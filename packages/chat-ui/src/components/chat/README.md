@@ -14,7 +14,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
-| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking">` | 否 | — | 简洁模式下以当前助手消息的工具分片 `id` 标记待确认、待授权、需重发、已暂停或等待响应。审批卡独立展示。 |
+| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking" \| "unknown" \| "receipt" \| "verify">` | 否 | — | 简洁模式下按分片 `id` 提供本机等待或核对状态。云端审批由分片的 `approvalStatus` 展示，审批卡独立可见。 |
 | `messages` | `ChatMessage[]` | 是 | — | 主 Agent 消息，传给 MessageList |
 | `variant` | `"default" \| "workspace"` | 否 | `"default"` | workspace 用 `--kit-chat-width` 居中阅读宽度对齐消息、审批与输入区 |
 | `turnRunning` | `boolean` | 否 | `false` | 默认 Sender 是否显示停止按钮 |

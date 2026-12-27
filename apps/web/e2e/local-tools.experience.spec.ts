@@ -628,6 +628,41 @@ test("本地工具审批：另一页停止后取消正在运行的命令且不�
 	}
 });
 
+test("本地工具审批：执行中停止失败时提示结果未知，不自动重试或回填", async ({ page, request }, info) => {
+	const slug = `stop-unknown-${Date.now().toString(36)}-${info.project.name}`;
+	await seedPresetAgent(request, slug);
+	await page.goto(`/chat/${slug}`);
+	await selectProcessDisplay(page, "compact");
+	const cli = await startCli(page, info);
+	const counts = observeLocalTools(page);
+	try {
+		await writeFile(
+			join(cli.workspace, "wait.cjs"),
+			'require("node:fs").writeFileSync("started.txt","ready");setTimeout(()=>{},30000);',
+		);
+		await cli.connect();
+		await page.getByTestId("local-tools-enable").click();
+		await sendMessage(page, 'kit_local_shell {"command":"node wait.cjs"}');
+		await page.getByTestId("local-tools-allow").click();
+		await expect.poll(() => existsSync(join(cli.workspace, "started.txt"))).toBe(true);
+		const run = page.getByRole("group", { name: "执行过程", exact: true }).last();
+		const summary = run.locator("> summary");
+		await expect(summary).toContainText("正在执行命令");
+		await page.route("**/api/kit/sessions/*/interrupt", (route) =>
+			route.fulfill({ status: 503, json: { error: { code: "internal", message: "mock interrupt failure" } } }),
+		);
+		await page.getByRole("button", { name: "停止", exact: true }).click();
+		await expect(summary).toContainText("执行结果未知，请核对");
+		await summary.click();
+		await expect(run.locator("details > summary").last()).toContainText("执行结果未知，请核对");
+		await expect(run).not.toContainText("已暂停");
+		expect(counts.executions).toBe(1);
+		expect(counts.outputs).toBe(0);
+	} finally {
+		await cli.close();
+	}
+});
+
 test("本地工具审批：停止请求失败后仍可拒绝，核验失败时同步撤销会话自动权限", async ({ page, request }, info) => {
 	const slug = `recover-${Date.now().toString(36)}-${info.project.name}`;
 	await seedPresetAgent(request, slug);

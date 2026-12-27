@@ -8,6 +8,8 @@ export type MessagePart = (
 			toolId: string;
 			/** 原始调用的展示身份。审批事件与工具回执均不能替换它。 */
 			toolRequest?: { kind: "function_call" | "tool_call" | "mcp_call"; threadId: string; eventId?: string };
+			/** 云端步骤的审批展示状态。不可用于提交决定，工具终态优先。 */
+			approvalStatus?: "pending" | "submitting" | "submitted" | "denied" | "uncertain" | "stale";
 			/** 调用目标由原始事件种类决定。缺失证据的自定义调用不猜测执行端。 */
 			toolSource?: "local" | "cloud";
 			/** 对应本次调用的扩展名称，只用于展示。 */

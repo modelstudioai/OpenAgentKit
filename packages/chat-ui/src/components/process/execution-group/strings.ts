@@ -18,6 +18,14 @@ export interface ExecutionGroupStrings {
 	resend?: string;
 	paused?: string;
 	checking?: string;
+	unknown?: string;
+	receipt?: string;
+	verify?: string;
+	submitting?: string;
+	submitted?: string;
+	denied?: string;
+	uncertain?: string;
+	stale?: string;
 	failureCount?: string;
 	stopped?: string;
 	viewProcess?: string;
@@ -43,6 +51,14 @@ const executionGroupStrings: KitStringTable<Required<ExecutionGroupStrings>> = {
 		resend: "需重新发送",
 		paused: "已暂停",
 		checking: "等待本机响应",
+		unknown: "执行结果未知，请核对",
+		receipt: "回填结果待核对",
+		verify: "本机状态待核对",
+		submitting: "正在提交审批…",
+		submitted: "已提交，等待结果",
+		denied: "已拒绝，等待结果",
+		uncertain: "审批结果未知，请核对",
+		stale: "审批状态待核对",
 		failureCount: "{{count}} 项失败",
 		stopped: "已中断",
 		viewProcess: "查看过程",
@@ -66,6 +82,14 @@ const executionGroupStrings: KitStringTable<Required<ExecutionGroupStrings>> = {
 		resend: "Resend required",
 		paused: "Paused",
 		checking: "Waiting for device",
+		unknown: "Execution outcome unknown. Check the result.",
+		receipt: "Check result delivery",
+		verify: "Check device status",
+		submitting: "Submitting decision…",
+		submitted: "Submitted, awaiting result",
+		denied: "Denied, awaiting result",
+		uncertain: "Approval outcome unknown. Check status.",
+		stale: "Check approval status",
 		failureCount: "Failed: {{count}}",
 		stopped: "Interrupted",
 		viewProcess: "View activity",

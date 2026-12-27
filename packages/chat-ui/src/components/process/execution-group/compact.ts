@@ -2,7 +2,10 @@ import type { MessagePart } from "@openagentkit/sdk/messages";
 import type { ToolSummaryStrings } from "../tool-summary/strings.ts";
 import type { ExecutionGroupStrings } from "./strings.ts";
 
-export type ToolWaits = ReadonlyMap<string, "confirm" | "connect" | "resend" | "paused" | "checking">;
+export type ToolWaits = ReadonlyMap<
+	string,
+	"confirm" | "connect" | "resend" | "paused" | "checking" | "unknown" | "receipt" | "verify"
+>;
 
 type Step = Extract<MessagePart, { type: "reasoning" | "tool" }>;
 
@@ -58,9 +61,29 @@ function activity(step: Step, strings: Required<ExecutionGroupStrings>) {
 	}
 }
 
+// 单步和整组共享同一优先级。工具结果已到达时不再显示等待提示。
+const waitPriority = [
+	"unknown",
+	"receipt",
+	"uncertain",
+	"verify",
+	"answer",
+	"confirm",
+	"denied",
+	"stale",
+	"paused",
+	"resend",
+	"connect",
+	"submitting",
+	"submitted",
+	"checking",
+] as const;
+
 function waitReason(step: Step, waits?: ToolWaits) {
 	if (step.type !== "tool" || step.status !== "running") return;
 	if (step.name === "kit_ask_user" && !step.toolSource) return "answer";
+	if (step.toolSource === "cloud" && step.approvalStatus)
+		return step.approvalStatus === "pending" ? "confirm" : step.approvalStatus;
 	return step.id ? waits?.get(step.id) : undefined;
 }
 
@@ -71,7 +94,7 @@ export function waitLabel(step: Step, strings: Required<ExecutionGroupStrings>, 
 
 function activeLabel(active: Step[], strings: Required<ExecutionGroupStrings>, waits?: ToolWaits) {
 	const reasons = active.map((step) => waitReason(step, waits));
-	for (const key of ["answer", "confirm", "paused", "resend", "connect", "checking"] as const) {
+	for (const key of waitPriority) {
 		if (reasons.includes(key)) return strings[key];
 	}
 	return active.length === 1 ? activity(active[0]!, strings) : strings.processing;
@@ -84,7 +107,7 @@ function mixedWaitLabel(
 	waits?: ToolWaits,
 	sources?: ToolSummaryStrings["source"],
 ) {
-	if (!sources || !waits?.size || parts.some((part) => waitReason(part, waits) === "answer")) return;
+	if (!sources || parts.some((part) => waitReason(part, waits) === "answer")) return;
 	const groups = new Map<"local" | "cloud", Step[]>();
 	for (const part of parts) {
 		if (part.type !== "tool" || !part.toolSource) continue;

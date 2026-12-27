@@ -895,7 +895,7 @@ function ChatView({
 					<Chat
 						variant="workspace"
 						processDisplay={mode}
-						toolWaits={toolWaits(mode, readOnly, chat.messages.at(-1), chat.approvals, tools.state)}
+						toolWaits={toolWaits(mode, readOnly, chat.messages.at(-1), tools.state)}
 						messages={chat.messages}
 						multiAgent={chat.multiAgent}
 						turnRunning={chat.turnRunning}
