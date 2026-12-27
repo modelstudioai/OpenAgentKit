@@ -7,6 +7,7 @@ export type RealtimeEvent = NonNullable<SkydiveResult["events"]>[number];
 interface StreamOptions {
 	client: KitClient;
 	session: string;
+	context?: () => number;
 	request: (command: SkyCommand) => Promise<unknown>;
 	onEvent: (event: RealtimeEvent) => void;
 	onFailure: () => void;
@@ -23,7 +24,7 @@ export function createSkydiveStream(options: StreamOptions) {
 	const { client, session } = options;
 	const controller = new AbortController();
 	const { signal } = controller;
-	const audio: Uint8Array[] = [];
+	const audio: { bytes: Uint8Array; context?: number }[] = [];
 	const results: { id: string; text: string }[] = [];
 	let opening: Promise<string> | undefined;
 	let channel: string | undefined;
@@ -67,6 +68,13 @@ export function createSkydiveStream(options: StreamOptions) {
 		if (!voice || !audioSent || signal.aborted) return;
 		for (const event of response.events ?? []) options.onEvent(event);
 	}
+	// 网络慢时缓存中可能同时有接管前后的音频，不把两个控制代次合成同一包。
+	function takeAudio() {
+		const context_id = audio[0]?.context;
+		const end = audio.findIndex((packet) => packet.context !== context_id);
+		const packets = audio.splice(0, end < 0 ? audio.length : end);
+		return { audio: packets.length ? encodeAudio(packets.map((p) => p.bytes)) : undefined, context_id };
+	}
 	async function exchange() {
 		if (sending || signal.aborted) return;
 		sending = true;
@@ -76,13 +84,13 @@ export function createSkydiveStream(options: StreamOptions) {
 			if (!frame && !audio.length) return;
 			const image = frame;
 			frame = undefined;
-			const chunk = audio.length ? encodeAudio(audio.splice(0)) : undefined;
+			const chunk = takeAudio();
 			const response = await client.skydive(
 				session,
-				{ op: "exchange", channel: key, audio: chunk, image, results: results.splice(0, 8) },
+				{ op: "exchange", channel: key, ...chunk, image, results: results.splice(0, 8) },
 				signal,
 			);
-			receive(response, !!chunk);
+			receive(response, !!chunk.audio);
 		} catch {
 			fail();
 		} finally {
@@ -130,7 +138,10 @@ export function createSkydiveStream(options: StreamOptions) {
 		push(data: Int16Array) {
 			if (!voice || signal.aborted) return;
 			if (audio.length >= 20) return fail();
-			audio.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+			audio.push({
+				bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+				context: options.context?.(),
+			});
 			void exchange();
 		},
 		reply(id: string, text: string) {

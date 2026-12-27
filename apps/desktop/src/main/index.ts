@@ -56,7 +56,7 @@ const tools = new DesktopTools(
 	{
 		workspace: () => app.getPath("userData"),
 		run: (id, kind, text) => sky.remote(id, kind, text),
-		stop: () => sky.stopRemote(),
+		stop: (reason) => sky.stopRemote(reason),
 	},
 );
 

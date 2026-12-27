@@ -27,6 +27,7 @@ export interface AcceptedTurn {
 }
 
 export type SessionRuntimeStatus = "running" | "requires_action" | "failed" | "idle";
+type QueueTransition = { previousEnd?: string; running: boolean; user?: SessionEvent };
 
 @Injectable()
 export class SessionRuntimeService {
@@ -49,25 +50,44 @@ export class SessionRuntimeService {
 		return event.type === "message" && event.role === "user" && delivery !== "pending" && delivery !== "canceled";
 	}
 
+	private queueInputId(event?: SessionEvent) {
+		return event?.metadata?.kit_delivery === "next_turn" ? event.event_id : undefined;
+	}
+
+	private observeQueueInput(next: QueueTransition, event: SessionEvent, started: Map<string, string | undefined>) {
+		next.running ||= sessionStatusOf(event) === "running";
+		if (this.deliveredInput(event)) next.user ??= event;
+		if (!next.running || !next.user) return next;
+		const id = this.queueInputId(next.user);
+		if (id) started.set(id, next.previousEnd);
+	}
+
 	/** 排队转引导后也可能保留 next_turn。只认主轮结束后的首条输入与新的 running，二者顺序不限。 */
 	queueStarts(events: SessionEvent[]) {
+		return this.queueProgress(events).starts;
+	}
+
+	queueProgress(events: SessionEvent[], activeDetail = false) {
 		const started = new Map<string, string | undefined>();
-		let next: { previousEnd?: string; running: boolean; user?: SessionEvent } | undefined;
+		let missingInputAfter: string | undefined;
+		let next: QueueTransition | undefined;
 		for (const event of events) {
 			if (threadIdOf(event)) continue;
 			if (this.eventEnded(event)) {
+				// 即使新轮已经结束，缺失的用户回显也不能让新终态覆盖原分界。
+				missingInputAfter = next?.running ? next.previousEnd : missingInputAfter;
 				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
-			if (!next) continue;
-			next.running ||= sessionStatusOf(event) === "running";
-			if (this.deliveredInput(event)) next.user ??= event;
-			if (!next.running || !next.user) continue;
-			if (next.user.event_id && next.user.metadata?.kit_delivery === "next_turn")
-				started.set(next.user.event_id, next.previousEnd);
-			next = undefined;
+			if (next) next = this.observeQueueInput(next, event, started);
 		}
-		return started;
+		return {
+			starts: started,
+			// 切轮的两个事件可能分批抵达，不能在此时将新轮累计计入旧月。
+			missingInputAfter,
+			awaitingInput: Boolean(next && (next.running || activeDetail)),
+			awaitingRun: this.queueInputId(next?.user),
+		};
 	}
 
 	private statusValues(event: SessionEvent) {
@@ -76,6 +96,16 @@ export class SessionRuntimeService {
 
 	private statusValue(event: SessionEvent) {
 		return JSON.stringify(this.statusValues(event));
+	}
+
+	/** 与 SDK providerTurn.startEventId 对齐，审批恢复时仍取同轮第一次 running。 */
+	activeTurnId(events: SessionEvent[]) {
+		let start: string | undefined;
+		for (const event of events) {
+			if (this.eventEnded(event)) start = undefined;
+			else if (sessionStatusOf(event) === "running") start ??= event.event_id;
+		}
+		return start;
 	}
 
 	/** 轮次按主会话的终态分隔，等待审批与恢复 running 均不换轮。 */

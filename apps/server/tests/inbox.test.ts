@@ -129,6 +129,100 @@ it("本人可管理排队消息，编辑冲突和撤回不影响另一条消息"
 	}
 });
 
+async function runningQueue() {
+	const { services } = await fixture();
+	const { catalog, kitSessions, gateway } = services;
+	await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+	await catalog.setStatus("assistant", "listed");
+	const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+	await kitSessions.setTextSteer("owner", id, true);
+	await kitSessions.send("owner", id, { text: "多智能体 A" });
+	const b = await kitSessions.send("owner", id, { text: "多智能体 B", delivery: "next_turn" });
+	const hint = await kitSessions.send("owner", id, { text: "给 A 的补充", delivery: "next_turn" });
+	async function changeTurn() {
+		await gateway.interrupt(id);
+		await vi.waitFor(() => expect(services.buffers.get(id)?.positions.has(b.event_ids[0]!)).toBe(true));
+	}
+	return { services, id, changeTurn, hint: hint.event_ids[0]! };
+}
+
+it.each(["direct", "promote"] as const)("%s 引导在初次读取会话时换轮，不能作用于 B", async (mode) => {
+	const { services, id, hint, changeTurn } = await runningQueue();
+	const { gateway, kitSessions, sessionIndex } = services;
+	try {
+		const read = sessionIndex.get.bind(sessionIndex);
+		vi.spyOn(sessionIndex, "get").mockImplementationOnce(async (...args) => {
+			const row = await read(...args);
+			await changeTurn();
+			return row;
+		});
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const result =
+			mode === "direct"
+				? kitSessions.send("owner", id, { text: "只给 A", delivery: "steer" })
+				: kitSessions.inbox("owner", id, { action: "steer", event_id: hint });
+		await expect(result).rejects.toMatchObject({ code: "conflict" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		expect((await kitSessions.inbox("owner", id)).items[0]?.event_id).toBe(hint);
+	} finally {
+		await services.close();
+	}
+});
+
+it.each(["direct", "promote"] as const)("%s 最后一次查询远端详情期间关闭引导，不调用写接口", async (mode) => {
+	const { services, id, hint } = await runningQueue();
+	const { gateway, kitSessions } = services;
+	try {
+		const get = gateway.getSession.bind(gateway);
+		vi.spyOn(gateway, "getSession")
+			.mockImplementationOnce(get)
+			.mockImplementationOnce(async (id) => {
+				await kitSessions.setTextSteer("owner", id, false);
+				return get(id);
+			});
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const result =
+			mode === "direct"
+				? kitSessions.send("owner", id, { text: "只给 A", delivery: "steer" })
+				: kitSessions.inbox("owner", id, { action: "steer", event_id: hint });
+		await expect(result).rejects.toMatchObject({ code: "forbidden" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+	} finally {
+		await services.close();
+	}
+});
+
+it("客户端观察 A 后请求才到达 B，拒绝两种迟到的引导，匹配 B 的新请求正常执行", async () => {
+	const { services, id, hint, changeTurn } = await runningQueue();
+	const { gateway, kitSessions } = services;
+	try {
+		const first = services.buffers.get(id)!.latestStatus!.event_id!;
+		await changeTurn();
+		const second = services.buffers.get(id)!.latestStatus!.event_id!;
+		expect(first).not.toBe(second);
+		const send = vi.spyOn(gateway, "sendMessage");
+		const update = vi.spyOn(gateway, "updateInbox");
+		const direct = (expected_turn_id: string) =>
+			kitSessions.send("owner", id, { text: "只调整当前轮", delivery: "steer", expected_turn_id });
+		const promote = (expected_turn_id: string) =>
+			kitSessions.inbox("owner", id, { action: "steer", event_id: hint, expected_turn_id });
+		await expect(direct(first)).rejects.toMatchObject({ code: "conflict" });
+		await expect(promote(first)).rejects.toMatchObject({ code: "conflict" });
+		expect(send).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		await direct(second);
+		await promote(second);
+		expect(send).toHaveBeenCalledOnce();
+		expect(update).toHaveBeenCalledOnce();
+	} finally {
+		await services.close();
+	}
+});
+
 it("等待项转引导期间 A 结束并调度 B，保留待引导项且不向 B 发送", async () => {
 	const { services } = await fixture();
 	const { catalog, kitSessions, gateway } = services;

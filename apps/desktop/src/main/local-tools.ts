@@ -25,13 +25,13 @@ export class DesktopTools {
 		private readonly host?: {
 			workspace: () => string;
 			run: (id: string, kind: string, text: string) => Promise<unknown>;
-			stop: () => void;
+			stop: (reason: "disconnect" | "cancel") => void;
 		},
 	) {}
 
 	close() {
 		this.generation++;
-		if (this.settings?.skydive) this.host?.stop();
+		if (this.settings?.skydive) this.host?.stop("disconnect");
 		this.settings = undefined;
 		const previous = this.child;
 		this.child = undefined;
@@ -74,7 +74,7 @@ export class DesktopTools {
 		child.on("message", ({ id, data, error, ticket, session, kind, text, abort }) => {
 			if (child !== this.child) return;
 			if (this.settings?.skydive && abort) {
-				this.host?.stop();
+				this.host?.stop("cancel");
 				return;
 			}
 			if (this.settings?.skydive && ticket && this.host) {
@@ -111,7 +111,7 @@ export class DesktopTools {
 			this.settings = { skydive: true, workspace: this.host.workspace(), serverOrigin: new URL(this.api).origin };
 			return true;
 		}
-		if (this.settings?.skydive && (op === "cancel" || op === "disconnect")) this.host?.stop();
+		if (this.settings?.skydive && op === "cancel") this.host?.stop("cancel");
 		if (this.settings?.skydive && (op === "skillsDir" || op === "mcpConfig")) throw Error("请先断开桌面协作");
 		if (op === "configure" || op === "mcpConfig" || op === "skillsDir") return this.select(op);
 		if (op === "disconnect") {

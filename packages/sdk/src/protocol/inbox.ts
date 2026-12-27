@@ -20,7 +20,11 @@ export const InboxActionSchema = z.discriminatedUnion("action", [
 		expected_version: z.number().int().nonnegative(),
 		text: z.string().trim().min(1).max(32000),
 	}),
-	z.object({ action: z.literal("steer"), event_id: eventId }),
+	z.object({
+		action: z.literal("steer"),
+		event_id: eventId,
+		expected_turn_id: z.string().trim().min(1).max(512).optional(),
+	}),
 	z.object({ action: z.literal("withdraw"), event_id: eventId }),
 ]);
 export type InboxAction = z.infer<typeof InboxActionSchema>;

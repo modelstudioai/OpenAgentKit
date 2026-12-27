@@ -1,0 +1,179 @@
+import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { expect, it, vi } from "vitest";
+import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
+import { MemberUsageService } from "../src/service/shared/member-usage.ts";
+import { SessionDeletionService } from "../src/service/shared/session/session-deletion.ts";
+import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
+import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { detail, entryId, listing, setup, unlimited } from "./helpers/usage-limits.ts";
+
+const echo: SessionEvent = { event_id: "B", type: "message", role: "user", metadata: { kit_delivery: "next_turn" } };
+const running: SessionEvent = { event_id: "running-B", type: "session_status", metadata: { status: "running" } };
+
+/** A 在 10 月受理，11 月排 B。A 结束累计 200，B 结束累计 500。 */
+async function acrossMonth(sample = true) {
+	const f = await setup();
+	const template = await listing(f.db);
+	await f.run("A");
+	f.time("2026-11-01T00:01:00.000Z");
+	await f.service.runSend("s", { text: "下一项", delivery: "next_turn" }, undefined, async () => ({
+		event_ids: ["B"],
+	}));
+	f.complete();
+	if (sample) await f.service.member("member_a");
+	const finish = (...events: SessionEvent[]) => {
+		f.events.get("s")!.push(...events);
+		f.complete("s", 300, 200, 5);
+	};
+	return { ...f, template, finish };
+}
+
+type Fixture = Awaited<ReturnType<typeof acrossMonth>>;
+
+async function checkSplit(f: Fixture) {
+	for (const [month, tokens] of [
+		["2026-10", 200],
+		["2026-11", 300],
+	] as const) {
+		const expected = { tokens, active_seconds: tokens / 100, tokens_unknown: 0, active_seconds_unknown: 0 };
+		expect(await f.store.totals("member_a", month)).toEqual(expected);
+		expect(await f.store.agentTotals(entryId(f.db)!, month)).toEqual(expected);
+	}
+}
+
+it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续采集不重复记账", async () => {
+	const f = await acrossMonth();
+	f.finish(echo, running);
+	const db = createSqliteDatabase(f.db);
+	const memberUsage = new MemberUsageService(f.snapshots, new MemberDirectoryService(db), f.gateway, f.index, db);
+	const deletion = new SessionDeletionService({
+		db,
+		gateway: f.gateway,
+		sessionIndex: f.index,
+		buffers: createEventBufferRegistry(),
+		history: new SessionHistoryService(f.gateway),
+		memberUsage,
+		usageLimits: f.service,
+		messages: { deleteSession: async () => {} },
+		flushMessages: vi.fn(async () => {}).mockRejectedValueOnce(Error("offline")),
+	});
+	f.gateway.deleteSession = vi.fn(async (id: string) => {
+		f.details.delete(id);
+		f.events.delete(id);
+	});
+	await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict" });
+	expect(f.gateway.deleteSession).not.toHaveBeenCalled();
+	await deletion.remove("s", Promise.resolve());
+	expect(f.gateway.deleteSession).toHaveBeenCalledOnce();
+	await f.make().member("member_a");
+	await checkSplit(f);
+	await f.service.setPolicy({ ...unlimited, monthly_tokens: 250 }, "admin");
+	await f.session("next");
+	await expect(f.run("after-delete", "next")).rejects.toMatchObject({ code: "quota_exceeded", details: { used: 300 } });
+});
+
+it("旧版已删除会话只有累计快照，不能把跨月增量全记到旧月或误放行", async () => {
+	const f = await acrossMonth();
+	await f.snapshots.syncMember("member_a");
+	await f.snapshots.finalize("s", { input_tokens: 300, output_tokens: 200, active_seconds: 5 }, "idle");
+	await f.snapshots.markDeleted("s");
+	f.events.delete("s");
+	f.details.delete("s");
+	await f.service.setPolicy({ ...unlimited, monthly_tokens: 250 }, "admin");
+	await f.session("next");
+	await expect(f.run("next", "next")).rejects.toMatchObject({ code: "conflict", details: { usage_unavailable: true } });
+	expect(await f.store.totals("member_a", "2026-10")).toMatchObject({ tokens: 200, tokens_unknown: 1 });
+	expect(await f.store.agentTotals(entryId(f.db)!, "2026-11")).toMatchObject({ tokens_unknown: 1 });
+});
+
+it.each(["未查询", "已查询", "补采期间查询"])(
+	"共享模版准入不依赖其他成员是否已查询跨月排队用量（%s）",
+	async (mode) => {
+		const f = await acrossMonth();
+		f.finish(echo, running);
+		await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 250 }, "admin");
+		await f.member("member_b");
+		await f.session("other", "member_b");
+		if (mode === "已查询") await f.service.member("member_a");
+		if (mode === "补采期间查询") {
+			let sampled = false;
+			f.get.mockImplementation(async (id) => {
+				if (id === "s" && !sampled) {
+					sampled = true;
+					await f.service.member("member_a");
+				}
+				return f.details.get(id) ?? null;
+			});
+		}
+		await expect(f.run("other", "other")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { scope: "template", used: 300 },
+		});
+		expect(f.send).toHaveBeenCalledOnce();
+		if (mode === "未查询") expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+		await f.service.member("member_a");
+		await checkSplit(f);
+	},
+);
+
+it.each(["先 running", "先回显"])("切轮证据未齐时查询不改变月账和采集基线（%s）", async (order) => {
+	const f = await acrossMonth();
+	const statusFirst = order === "先 running";
+	f.events.get("s")!.push(statusFirst ? running : echo);
+	f.details.set("s", { ...detail("s", 210, 90, 3), status: "running" });
+	const before = await f.store.session("s");
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	expect(await f.store.session("s")).toEqual(before);
+	f.time("2026-11-02T00:01:00.000Z");
+	f.finish(statusFirst ? echo : running);
+	await f.make().member("member_a");
+	await checkSplit(f);
+	expect(await f.store.memberDayTotals("member_a", "2026-11-01")).toMatchObject({ tokens: 200 });
+	expect(await f.store.memberDayTotals("member_a", "2026-11-02")).toMatchObject({ tokens: 300 });
+});
+
+it("先见运行详情再见两轮终态，等用户回显补齐后仍按原分界入账", async () => {
+	const f = await acrossMonth();
+	f.details.set("s", { ...detail("s", 210, 90, 3), status: "running" });
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	f.finish(running);
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	f.events.get("s")!.splice(-1, 0, echo);
+	await f.make().member("member_a");
+	await checkSplit(f);
+});
+
+it("共享模版缺少旧轮分界采样时不能按零用量准入，独立日限额仍能判断", async () => {
+	const f = await acrossMonth(false);
+	f.finish(echo, running);
+	await f.member("member_b");
+	await f.session("other", "member_b");
+	await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 1000 }, "admin");
+	await expect(f.run("unknown", "other")).rejects.toMatchObject({ code: "conflict" });
+	await f.service.setTemplate(f.template, { ...unlimited, daily_tokens: 500 }, "admin");
+	await expect(f.run("daily", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", used: 500 },
+	});
+	expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+});
+
+it("月界不可拆分时仅日限额仍按已核实的采集日增量检查，次日恢复", async () => {
+	const f = await acrossMonth(false);
+	f.finish(echo, running);
+	await f.service.setPolicy({ ...unlimited, daily_tokens: 500, daily_active_seconds: 5 }, "admin");
+	const view = await f.service.member("member_a");
+	expect(view.tokens.status).toBe("unavailable");
+	expect(view.day_state).toMatchObject({
+		tokens: { used: 500, status: "exceeded" },
+		active_seconds: { used: 5, status: "exceeded" },
+	});
+	await expect(f.run("blocked")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", used: 500 },
+	});
+	f.time("2026-11-02T01:00:00.000Z");
+	expect((await f.service.member("member_a")).day_state.tokens.used).toBe(0);
+	await expect(f.run("tomorrow")).resolves.toHaveProperty("event_ids");
+});

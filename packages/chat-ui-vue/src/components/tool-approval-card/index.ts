@@ -54,8 +54,8 @@ export const ToolApprovalCard = defineComponent({
 		const perform = (action: Action) => {
 			if (action === "refresh") return props.onRefresh();
 			if (action === "draft") return props.onDenyAndDraft?.(props.approval);
-			const { batch_id, call_id } = props.approval;
-			return props.onDecision({ batch_id, call_id, result: action });
+			const { batch_id, call_id, request_event_id } = props.approval;
+			return props.onDecision({ batch_id, call_id, result: action, ...(request_event_id ? { request_event_id } : {}) });
 		};
 		const run = async (action: Action) => {
 			const state = progress.value;

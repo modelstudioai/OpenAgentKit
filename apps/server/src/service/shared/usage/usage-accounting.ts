@@ -14,6 +14,8 @@ import { KitUsageLimitMonthsEntity } from "../../../entity/tables/kit-usage-limi
 import { KitUsageLimitRequestsEntity } from "../../../entity/tables/kit-usage-limit-requests.entity.ts";
 import { KitUsageLimitSessionsEntity } from "../../../entity/tables/kit-usage-limit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
+import { resetAtFor } from "../../../utils/utc-dates.ts";
+import type { QueueObservation, SampledBoundary } from "./queue-accounting.ts";
 
 export interface UsageLimitSession {
 	session_id: string;
@@ -40,18 +42,6 @@ export interface UsageObservation {
 	input_tokens?: number;
 	output_tokens?: number;
 	active_seconds?: number;
-}
-
-interface QueueObservation {
-	requests: Pick<UsageLimitRequest, "request_key" | "event_ids" | "previous_status" | "created_at">[];
-	starts: ReadonlyMap<string, string | undefined>;
-	end?: string;
-}
-
-interface SampledBoundary {
-	end: string;
-	tokens: boolean;
-	active_seconds: boolean;
 }
 
 function counterChange(previous: number | null, current: number | undefined) {
@@ -530,27 +520,49 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 模版准入的跨成员只读清单：该条目当月入账的全部会话（含其他成员，归属反查与 catalogEntryOf 同口径）。 */
+	/** 旧月会话中本月受理的排队轮可能已执行，不能要求原成员先查询才纳入共享模版准入。 */
 	templateSessions(entryId: string, month: string) {
-		return this.db.read((manager) =>
-			manager
+		return this.db.read((manager) => {
+			const receipts = manager
+				.createQueryBuilder(KitUsageLimitRequestsEntity, "r")
+				.select("1")
+				.where("r.session_id = s.session_id")
+				.andWhere("r.request_key LIKE 'inbox:%'")
+				.andWhere("r.status IN ('accepted', 'settled')")
+				.andWhere("r.created_at >= :start AND r.created_at < :end");
+			return manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
 				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
 				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
-				.where({ admission_month: month })
+				.where(`(s.admission_month = :month OR (s.admission_month < :month AND EXISTS (${receipts.getQuery()})))`, {
+					month,
+					start: `${month}-01T00:00:00.000Z`,
+					end: resetAtFor(month),
+				})
 				.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId })
 				.orderBy("s.session_id")
-				.getMany(),
-		) as Promise<UsageLimitSession[]>;
+				.getMany();
+		}) as Promise<UsageLimitSession[]>;
 	}
 
 	/** 模版准入补采的只读预览：按会话基线计算未入账增量与维度可用性，不写任何账本。 */
-	previewDelta(row: UsageLimitSession, values: UsageObservation, useLastKnown = false) {
-		const next = observation(row, values);
+	previewDelta(
+		row: UsageLimitSession,
+		month: string,
+		snapshot: { values: UsageObservation; useLastKnown: boolean; queue?: QueueObservation },
+	) {
+		const next = observation(row, snapshot.values);
+		const available = observationAvailability(next, snapshot.useLastKnown);
+		const queue = row.admission_month === month ? undefined : snapshot.queue;
+		const current = (queue?.month ?? row.admission_month) === month;
+		const monthly = queue?.month && current ? queue.monthlyAvailability(next) : available;
 		return {
-			available: observationAvailability(next, useLastKnown),
-			tokenDelta: next.tokenDelta,
-			secondsDelta: next.secondsDelta,
+			available,
+			monthly,
+			tokenDelta: current ? next.tokenDelta : 0,
+			secondsDelta: current ? next.secondsDelta : 0,
+			dayTokenDelta: next.tokenDelta,
+			daySecondsDelta: next.secondsDelta,
 		};
 	}
 
@@ -567,10 +579,11 @@ export class UsageAccountingService {
 	/** previous_status 前四项仍是发送前证据。第五项仅记录两轮间采样的终态 ID 和有效维度。 */
 	private async recordQueueBoundary(
 		sessionId: string,
-		request: QueueObservation["requests"][number],
-		marker: unknown[],
+		request: QueueObservation["unstarted"][number],
 		sample: SampledBoundary,
 	) {
+		if (!request.previous_status) return;
+		const marker = JSON.parse(request.previous_status) as unknown[];
 		const saved = marker[4] as SampledBoundary | undefined;
 		if (saved?.end === sample.end) {
 			sample.tokens ||= saved.tokens;
@@ -588,34 +601,20 @@ export class UsageAccountingService {
 		);
 	}
 
-	private async queueBoundaries(sessionId: string, next: ReturnType<typeof observation>, queue: QueueObservation) {
-		const months = new Set<string>();
-		let sampled: SampledBoundary | undefined;
-		for (const request of queue.requests) {
-			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
-			const started = ids.find((id) => queue.starts.has(id));
-			const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
-			if (started) {
-				months.add(request.created_at.slice(0, 7));
-				const boundary = marker[4] as SampledBoundary | undefined;
-				if (boundary?.end && boundary.end === queue.starts.get(started)) sampled = boundary;
-			} else if (queue.end && request.previous_status) {
-				await this.recordQueueBoundary(sessionId, request, marker, {
-					end: queue.end,
+	private async queueDelta(row: UsageLimitSession, next: ReturnType<typeof observation>, queue: QueueObservation) {
+		const { month, intermediate, end } = queue;
+		if (queue.historyLost && !next.tokenDelta && !next.secondsDelta) return next;
+		if (end) {
+			for (const request of queue.unstarted) {
+				await this.recordQueueBoundary(row.session_id, request, {
+					end,
 					...observationAvailability(next, false),
 				});
 			}
 		}
-		const [month, ...intermediate] = months; // laterInbox 按受理时间倒序返回
-		return { month, intermediate, sampled: intermediate.length ? undefined : sampled };
-	}
-
-	private async queueDelta(row: UsageLimitSession, next: ReturnType<typeof observation>, queue: QueueObservation) {
-		const { month, intermediate, sampled } = await this.queueBoundaries(row.session_id, next, queue);
 		if (!month || !row.admission_month || month <= row.admission_month) return next;
 		// 一次累计跨越多个月份，或缺少相邻终态的采样时，非零差额无法按月拆分。逐日账仍按采集日记完整增量。
-		const tokens = next.tokensKnown && (next.tokenDelta === 0 || sampled?.tokens === true);
-		const seconds = next.secondsKnown && (next.secondsDelta === 0 || sampled?.active_seconds === true);
+		const { tokens, active_seconds: seconds } = queue.monthlyAvailability(next);
 		for (const missed of intermediate) {
 			await this.markUnknown(row.member_id, missed, !tokens, !seconds);
 			const entryId = await this.catalogEntryOf(row.session_id);

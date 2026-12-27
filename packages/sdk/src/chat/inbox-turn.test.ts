@@ -20,6 +20,30 @@ const running = status("run-b", "running");
 const wait = status("wait-b", "idle", "requires_action");
 
 describe("Inbox 主轮投影", () => {
+	it("排队项先占位再实际投递，旧轮回复不会排在新用户消息后，后续同 ID 快照不再移动气泡", () => {
+		const store = createSessionStore("s");
+		const b = user("b", "next_turn");
+		const pending = { ...b, metadata: { ...b.metadata, ma_delivery: "pending" } };
+		const reply = (id: string): SessionEvent => ({ ...user(id), role: "assistant" });
+		const delivered = [reply("reply-a"), end, b, running, reply("reply-b")];
+		const expected = ["a", "assistant:reply-a", "b", "assistant:reply-b"];
+		for (const event of [
+			...first,
+			pending,
+			...delivered,
+			pending,
+			{ ...b, content: [{ type: "text", text: "第二项" }] },
+		])
+			store.applyEvent(event);
+		expect(store.getSnapshot().messages.map((m) => m.id)).toEqual(expected);
+		for (const history of [delivered, [pending, ...delivered], [pending, ...delivered.filter((e) => e !== b)]]) {
+			store.beginReplay();
+			for (const event of [...first, ...history]) store.applyEvent(event);
+			store.finishReplay();
+			expect(store.getSnapshot().messages.map((m) => m.id)).toEqual(expected);
+		}
+	});
+
 	it("重连首帧为旧 pending，已投递的同 ID 用户消息仍只展示一次", () => {
 		const store = createSessionStore("s");
 		const active = user("b", "next_turn");
@@ -85,6 +109,30 @@ describe("Inbox 主轮投影", () => {
 		store.clearStopping();
 		expect(store.getSnapshot().phase).toBe("running");
 	});
+
+	it.each([true, false])("停止期间新轮复用原状态身份，断线恢复仍显示澄清（历史去重 %s）", (dedup) => {
+		const store = createSessionStore("s");
+		const a = { ...status("same", "running"), created_at: "2026-01-01T00:01:00Z" };
+		const b = { ...a, created_at: "2026-01-01T00:02:00Z" };
+		store.applyEvent(user("a"));
+		store.applyEvent(a);
+		store.markStopping();
+		store.beginReplay();
+		for (const event of [
+			user("a"),
+			...(dedup ? [] : [a]),
+			status("end", "idle", "interrupted"),
+			user("b", "next_turn"),
+			b,
+			wait,
+		])
+			store.applyEvent(event);
+		store.finishReplay();
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "requires_action",
+			providerTurn: { status: "active", startEventId: "same" },
+		});
+	});
 });
 
 const request: SessionEvent = {
@@ -104,6 +152,17 @@ function tools(store: ReturnType<typeof createSessionStore>) {
 }
 
 describe("工具回执归属", () => {
+	it("缺少调用 ID 的旧版回执只合并同轮同线程唯一未完成的同类工具", () => {
+		const old = { ...output, metadata: { ...output.metadata, tool_name: "read", call_id: undefined } };
+		const store = createSessionStore("s");
+		for (const event of [...first, request, user("hint", "steer"), old, end]) store.applyEvent(event);
+		expect(tools(store)).toMatchObject([{ status: "error", input: { path: "a" }, output: "读取失败" }]);
+		expect(store.getSnapshot().messages.map((m) => m.id)).toEqual(["a", "assistant:request", "hint"]);
+		const concurrent = createSessionStore("s");
+		const other = { ...request, event_id: "other", metadata: { ...request.metadata, call_id: "other" } };
+		for (const event of [...first, request, user("hint", "steer"), other, old]) concurrent.applyEvent(event);
+		expect(tools(concurrent).map((part) => part.status)).toEqual(["running", "running", "error"]);
+	});
 	it.each(["steer", "next_turn"])("%s 插入时保留可见气泡，实时和回放都将失败合并到原步骤", (delivery) => {
 		for (const replay of [true, false]) {
 			const store = createSessionStore("s");

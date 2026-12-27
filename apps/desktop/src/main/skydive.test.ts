@@ -52,7 +52,7 @@ async function desktopTask() {
 		send.mock.calls.findLast(
 			([, e]) => e.kind === kind && (kind !== "infer" || e.payload.enable_thinking === slow),
 		)![1];
-	const state = () => last("state").state as { id: string; phase: string; summary: string };
+	const state = () => last("state").state as { id: string; phase: string; summary: string; control: number };
 	const answer = async (slow: boolean, decision: object) => {
 		await sky.request("s", {
 			op: "answer",
@@ -71,6 +71,63 @@ async function desktopTask() {
 	const history = (slow: boolean) => JSON.stringify(last("infer", slow).payload.messages);
 	return { sky, state, history, report, settle };
 }
+
+test("同一任务二次接管后，上一次的继续和调整指令不能恢复操作", async () => {
+	const { sky, state, settle } = await desktopTask();
+	try {
+		await sky.request("s", { op: "task", text: "读取报表" });
+		await settle();
+		screen.arm.mock.calls[0]![0]();
+		const { id, control } = state();
+		await sky.request("s", { op: "resume", id, control });
+		await settle();
+		screen.arm.mock.calls[1]![0]();
+		for (const op of ["resume", "steer"]) {
+			await expect(sky.request("s", { op, id, control, text: "继续" })).rejects.toThrow("接管状态");
+		}
+		expect(state().phase).toBe("paused");
+		expect(screen.arm).toHaveBeenCalledTimes(2);
+		await sky.request("s", { op: "resume", id, control: state().control });
+		expect(screen.arm).toHaveBeenCalledTimes(3);
+	} finally {
+		sky.close();
+	}
+});
+
+test("超长桌面目标与调整整条拒绝，不能先截断再自动执行", async () => {
+	const { sky, state, settle } = await desktopTask();
+	const text = "报".repeat(3000) + "请仅查看，切勿修改";
+	try {
+		await sky.request("s", { op: "automatic", value: true });
+		await expect(sky.request("s", { op: "task", text })).rejects.toThrow("3000");
+		await expect(sky.remote("s", "task", text)).rejects.toThrow("3000");
+		expect(screen.arm).not.toHaveBeenCalled();
+		await sky.request("s", { op: "task", text: "读".repeat(3000) });
+		await settle();
+		await sky.request("s", { op: "pause" });
+		await expect(sky.request("s", { op: "steer", id: state().id, text })).rejects.toThrow("3000");
+		expect(state().phase).toBe("paused");
+		expect(screen.arm).toHaveBeenCalledOnce();
+	} finally {
+		sky.close();
+	}
+});
+
+test.each(["cancel", "disconnect"] as const)("委派选窗期间 %s，迟到窗口直接释放，不开始共享", async (reason) => {
+	const { sky, send } = await sharing();
+	try {
+		await sky.request("s", { op: "unshare" });
+		const pending = sky.remote("s", "task", "查看图表");
+		sky.stopRemote(reason);
+		await expect(pending).resolves.toMatchObject({ phase: "declined" });
+		expect(sky.active).toBe(false);
+		expect(screen.dispose).toHaveBeenCalledTimes(2);
+		expect(screen.arm).not.toHaveBeenCalled();
+		expect(send.mock.calls.at(-1)?.[1].state.source).toBe("");
+	} finally {
+		sky.close();
+	}
+});
 
 test("等待澄清时只接受原任务的明确回答，确认后两个模型都保留原目标和问题，受阻后不能继续", async () => {
 	const { sky, state, history, report, settle } = await desktopTask();
@@ -145,6 +202,7 @@ test("委派 A 被接管并调整后完成，手动任务 B 不覆盖 A，也不
 		await settle();
 		const before = state();
 		expect(before.id).not.toBe(id);
+		sky.stopRemote("cancel");
 		await expect(sky.remote("s", "status", id)).resolves.toEqual({
 			task_id: id,
 			status: "completed",

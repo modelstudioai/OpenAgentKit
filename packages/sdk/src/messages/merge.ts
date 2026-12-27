@@ -81,12 +81,17 @@ function appendContent(message: ChatMessage, event: SessionEvent, kind: "text" |
 }
 
 type ToolPart = Extract<MessagePart, { type: "tool" }>;
-function legacyTool(message: ChatMessage, prefix: string, name: string): ToolPart | undefined {
-	const candidates = message.parts.filter(
-		(part): part is ToolPart =>
-			part.type === "tool" && !!part.id?.startsWith(prefix) && part.name === name && part.status === "running",
-	);
-	return candidates.length === 1 ? candidates[0] : undefined;
+function legacyTool(messages: ChatMessage[], prefix: string, name: string) {
+	let found: { message: ChatMessage; part: ToolPart } | undefined;
+	for (const message of messages) {
+		for (const part of message.parts) {
+			if (part.type !== "tool" || !part.id?.startsWith(prefix) || part.name !== name || part.status !== "running")
+				continue;
+			if (found) return;
+			found = { message, part };
+		}
+	}
+	return found;
 }
 function toolOutput(event: SessionEvent, data: Record<string, unknown>, metadata: Record<string, unknown>): unknown {
 	if (data.output !== undefined) return data.output;
@@ -232,26 +237,24 @@ function mergeTool(messages: ChatMessage[], event: SessionEvent, eventId: string
 	const prefix = `tool:${JSON.stringify([turn, thread, family])}:`;
 	const id = prefix + toolId;
 	// 同轮已经结束时仍回填原步骤，不为迟到输出新建一条助手消息。
-	const existing = findTool(messages, id, turn);
+	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
+	const name = String(metadata.tool_name ?? data.name ?? data.tool_name ?? event.type);
+	const existing =
+		findTool(messages, id, turn) ?? (outputEvent && !callId ? legacyTool(messages, prefix, name) : undefined);
 	if (existing) {
 		applyToolEvent(messages, existing.part, event, metadata, data);
 		return existing.message;
 	}
 	const message = ensureAssistant(messages, threadIdOf(event), event.created_at, eventId);
-	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
-	const name = String(metadata.tool_name ?? data.name ?? data.tool_name ?? event.type);
-	let part = outputEvent && !callId ? legacyTool(message, prefix, name) : undefined;
-	if (!part) {
-		part = {
-			type: "tool",
-			id,
-			toolId,
-			name,
-			status: "running",
-			startedAt: event.created_at,
-		};
-		message.parts.push(part);
-	}
+	const part: ToolPart = {
+		type: "tool",
+		id,
+		toolId,
+		name,
+		status: "running",
+		startedAt: event.created_at,
+	};
+	message.parts.push(part);
 	applyToolEvent(messages, part, event, metadata, data);
 	return message;
 }

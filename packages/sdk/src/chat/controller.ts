@@ -214,6 +214,8 @@ export function createChatController(
 	function validateDecision(decision: ToolApprovalDecision, reviewed: string | undefined) {
 		const approval = approvalFor(decision);
 		if (!approval?.actionable || approval.status !== "pending") throw new KitError("conflict", "审批已过期或已经处理");
+		if (decision.request_event_id && decision.request_event_id !== approval.request_event_id)
+			throw new KitError("conflict", "审批请求已变化，请重新核对");
 		if (decision.result === "allow" && approval.write_blocked)
 			throw new KitError("forbidden", "云端请求与本轮写入限制冲突");
 		if (reviewed !== undefined && approvalFingerprint(approval) !== reviewed)
@@ -295,7 +297,10 @@ export function createChatController(
 				validateDecision(decision, reviewed);
 				postedRequest = approvalFor(decision)?.request_event_id;
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitting");
-				await client.submitToolApproval(sessionId, decision);
+				await client.submitToolApproval(sessionId, {
+					...decision,
+					...(postedRequest ? { request_event_id: postedRequest } : {}),
+				});
 				assertCurrent();
 				if (stillCurrent()) store.setApprovalStatus(decision.batch_id, decision.call_id, "submitted");
 			} catch (error) {

@@ -20,6 +20,8 @@ export default {
 		resume: "继续",
 		end: "结束协作",
 		goal: "输入桌面任务",
+		restoreDraft: "恢复上次未发送的草稿",
+		tooLong: "指令超过 3,000 个字符，请缩短后再发送。",
 		adjust: "调整任务",
 		adjustResume: "调整并继续",
 		answer: "输入你的回答",

@@ -83,7 +83,7 @@ describe("云写拒绝后准备本机草稿", () => {
 		await vi.advanceTimersByTimeAsync(1000);
 		await pending;
 		expect(review.submit).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ batch_id: "batch", call_id: "write", result: "deny" }),
+			expect.objectContaining({ batch_id: "batch", call_id: "write", request_event_id: "request", result: "deny" }),
 		);
 		expect(listEvents).toHaveBeenLastCalledWith("session", { pageToken: "next" });
 		expect(review.fill).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TODO.md"), {

@@ -1,4 +1,5 @@
 import {
+	type Inbox,
 	isSessionRemovedStatus,
 	KitError,
 	reconcileSnapshotHistory,
@@ -69,9 +70,10 @@ class QueueHandoff {
 	private readonly resolved = new Set<string>();
 	private afterEnd = false;
 	queuedEvent?: string;
+	reads = 0;
 
 	get awaitingStart() {
-		return this.waiting.size > 0 || !!this.queuedEvent;
+		return this.reads > 0 || this.waiting.size > 0 || !!this.queuedEvent;
 	}
 
 	begin(status: string | undefined) {
@@ -121,6 +123,8 @@ class QueueHandoff {
 
 /** 同一会话的订阅者和执行中的写操作共用上游连接、实时游标和历史水合状态。 */
 class SessionPump {
+	// 水合会替换历史缓冲区，但不会撤销此连接已经看见的主轮终态。
+	endedTurns = 0;
 	readonly controller = new AbortController();
 	readonly connected = deferred();
 	readonly journal = createLiveEventJournal();
@@ -283,6 +287,33 @@ export class SessionStreams {
 		this.pumps.get(sessionId)?.queue.resolveInput(eventId);
 	}
 
+	/** 不为轮询新建长连接。已有连接等本次读取结束，沿用原有的离页超时。 */
+	async readInbox(sessionId: string, query: () => Promise<Inbox>) {
+		const pump = this.pumps.get(sessionId);
+		if (!pump || pump.controller.signal.aborted) return query();
+		pump.queue.reads++;
+		try {
+			const inbox = await query();
+			// 响应只属于发起读取时的连接。expect 会忽略已在查询期间投递或撤回的 ID。
+			for (const item of inbox.items) pump.queue.expect(item.event_id);
+			return inbox;
+		} finally {
+			pump.queue.reads--;
+			if (this.pumps.get(sessionId) === pump) this.releaseWhenIdle(pump);
+		}
+	}
+
+	/** 请求入口同步记录，覆盖首次鉴权、等待订阅、水合及挂载附件期间的切轮。 */
+	watchTurn(sessionId: string, expectedTurnId?: string) {
+		const pump = this.pumps.get(sessionId);
+		const ended = pump?.endedTurns;
+		return {
+			expectedTurnId,
+			unchanged: () =>
+				!pump || (pump === this.pumps.get(sessionId) && !pump.controller.signal.aborted && pump.endedTurns === ended),
+		};
+	}
+
 	/** 当前 Session 是否有活跃订阅者；无订阅时索引 running 可能已落后于 Provider 终态。 */
 	hasSubscribers(sessionId: string) {
 		return (this.pumps.get(sessionId)?.references ?? 0) > 0;
@@ -401,7 +432,11 @@ export class SessionStreams {
 		if (removed) pump.terminal = true;
 		const change = this.buffers.append(pump.sessionId, event);
 		pump.journal.append(event);
-		if (change) pump.queue.observe(change.event, this.runtime.eventEnded(change.event));
+		if (change) {
+			const ended = this.runtime.eventEnded(change.event);
+			if (ended) pump.endedTurns++;
+			pump.queue.observe(change.event, ended);
+		}
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
 		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump, false, true);
 	}

@@ -323,6 +323,7 @@ export interface paths {
                     "application/json": {
                         batch_id: string;
                         call_id: string;
+                        request_event_id?: string;
                         /** @enum {string} */
                         result: "allow" | "deny";
                         deny_message?: string;
@@ -2295,6 +2296,7 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         delivery?: "next_turn" | "steer";
+                        expected_turn_id?: string;
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -21936,6 +21938,7 @@ export interface paths {
                     "application/json": {
                         batch_id: string;
                         call_id: string;
+                        request_event_id?: string;
                         /** @enum {string} */
                         result: "allow" | "deny";
                         deny_message?: string;
@@ -28909,6 +28912,7 @@ export interface paths {
                         /** @enum {string} */
                         action: "steer";
                         event_id: string;
+                        expected_turn_id?: string;
                     } | {
                         /** @enum {string} */
                         action: "withdraw";
@@ -29048,6 +29052,7 @@ export interface paths {
                         op: "exchange";
                         /** Format: uuid */
                         channel: string;
+                        context_id?: number;
                         audio?: string;
                         image?: string;
                         results?: {
@@ -29080,6 +29085,7 @@ export interface paths {
                                     value: string;
                                     id?: string;
                                     name?: string;
+                                    context_id?: number;
                                 }[];
                             };
                         };

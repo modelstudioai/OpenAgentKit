@@ -179,6 +179,7 @@ export class SessionService {
 			buffers,
 			sessionIndex,
 			memberUsage,
+			usageLimits,
 			db,
 			messages: messageSync.messages,
 			flushMessages: (sessionId, deadline) => messageSync.flush(sessionId, deadline),
@@ -279,6 +280,16 @@ export class SessionService {
 		this.streams.removeQueued(sessionId, eventId);
 	}
 
+	readInbox(sessionId: string) {
+		const query = this.gateway.inbox?.bind(this.gateway);
+		if (!query) throw new KitError("provider_error", "当前服务暂不支持等待队列");
+		return this.streams.readInbox(sessionId, () => query(sessionId));
+	}
+
+	watchTurn(sessionId: string, expectedTurnId?: string) {
+		return this.streams.watchTurn(sessionId, expectedTurnId);
+	}
+
 	/** 等准入通过后再记录发送前游标。排队、同轮补充和幂等回放均不覆盖活动轮。 */
 	private turnBeforeSend(id: string, clientMessageId?: string): Omit<AcceptedTurn, "eventIds"> {
 		const buffer = this.buffers.ensure(id);
@@ -300,6 +311,7 @@ export class SessionService {
 		recordTurn?: RecordSendTurn,
 		authorize?: () => Promise<void>,
 		onProviderSend?: () => void,
+		origin = input.delivery === "steer" ? this.watchTurn(sessionId) : undefined,
 	) {
 		return this.mutations.run(sessionId, () =>
 			this.streams.use(sessionId, async () => {
@@ -339,7 +351,7 @@ export class SessionService {
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
-					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, dispatch, authorize),
+					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, dispatch, authorize, origin),
 					bound,
 					authorize,
 				);

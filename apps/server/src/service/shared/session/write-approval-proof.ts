@@ -6,6 +6,7 @@ import {
 	eventDataOf,
 	functionThreadOf as evidenceThread,
 	interruptThreadOf,
+	isCloudRead,
 	isInboxOnly,
 	isLocalReadTool,
 	isTerminalSessionStatus,
@@ -120,6 +121,43 @@ function completeBatch(state: ToolApprovalsResponse, status?: SessionEvent) {
 		return false;
 	const pending = stopReasonOf(status)?.pending_function_call_ids;
 	return pending == null || (Array.isArray(pending) && !pending.length);
+}
+
+/** 只接受本轮已实际投递、先后次序可核验的主消息和运行证据。 */
+function inboxTurn(events: SessionEvent[]) {
+	const end = events.findLastIndex(
+		(event) => isTerminalSessionStatus(sessionStatusOf(event)) && stopReasonOf(event)?.type !== "requires_action",
+	);
+	const current = events.slice(end + 1);
+	const user = current.find(userMessage);
+	const delivery = user?.metadata?.kit_delivery;
+	if (!user?.event_id || (delivery !== "next_turn" && delivery !== "steer") || !completed(user) || failed(user)) return;
+	const running = current.find((event) => sessionStatusOf(event) === "running");
+	if (!running?.event_id || current.some((event) => event.type === "interrupt")) return;
+	const first = Math.max(current.indexOf(user), current.indexOf(running));
+	return { user: user.event_id, running: running.event_id, events: current.slice(first + 1) };
+}
+
+function inboxRequests(turn: ReturnType<typeof inboxTurn>, state: ToolApprovalsResponse) {
+	if (!turn) return;
+	const requests = turn.events.filter(
+		(event) => event.type === "tool_approval_request" && eventDataOf(event)?.batch_id === state.batch_id,
+	);
+	for (const request of state.requests) {
+		const matches = requests.filter((event) => eventDataOf(event)?.call_id === request.call_id);
+		const event = matches[0];
+		if (matches.length !== 1 || !event?.event_id || event.event_id !== request.request_event_id) return;
+		if (!completed(event) || failed(event) || evidenceThread(event) === null) return;
+	}
+	return {
+		user: turn.user,
+		running: turn.running,
+		requests: requests.map((event) => ({
+			id: event.event_id,
+			thread: evidenceThread(event),
+			data: eventDataOf(event),
+		})),
+	};
 }
 
 function interruptedOtherThread(thread: Action["thread"], state: ToolApprovalsResponse) {
@@ -243,6 +281,15 @@ export class WriteApprovalProof {
 	async verifiedLocal(id: string, events: SessionEvent[], original?: SessionEvent) {
 		const user = events.findLast(mainUser);
 		return !!user && matchesReceipt(await this.latest(id), user, original ?? user, true);
+	}
+
+	/** 新轮不继承写入目标。只允许本批已核实的内置只读工具进入人工确认。 */
+	verifiedInboxRead(state: ToolApprovalsResponse, events: SessionEvent[], live: SessionEvent[], status?: SessionEvent) {
+		if ((state.write_target && state.write_target.location !== "none") || !completeBatch(state, status)) return false;
+		if (!state.requests.every((request) => request.write_blocked || isCloudRead(request.tool_type, request.name)))
+			return false;
+		const history = inboxRequests(inboxTurn(events), state);
+		return !!history && isDeepStrictEqual(history, inboxRequests(inboxTurn(live), state));
 	}
 
 	/** 仅依据本轮消息、同一批次和一致的实时/历史事实决定能否继续人工审批。 */

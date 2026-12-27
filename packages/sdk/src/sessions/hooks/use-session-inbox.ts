@@ -5,6 +5,8 @@ import { type QuotaExceededDetails, readQuotaExceeded } from "../../usage/quota.
 
 type Delivery = InboxAction | { delivery: "next_turn" | "steer"; text: string; skills?: string[] };
 type InboxOptions = {
+	/** 主轮初次 running 事件 ID。对同一输入的延迟回调保留提交时的目标。 */
+	expectedTurnId?: string;
 	connected?: boolean;
 	quotaBlocked?: boolean;
 	onQuotaExceeded?: (details: QuotaExceededDetails) => void;
@@ -35,13 +37,19 @@ function messageId() {
 	return `cm_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function deliver(client: KitClient, id: string, input: Delivery) {
+async function deliver(client: KitClient, id: string, input: Delivery, expectedTurnId?: string) {
+	const target = expectedTurnId ? { expected_turn_id: expectedTurnId } : {};
 	if ("delivery" in input) {
-		const reply = await client.sendMessage(id, { ...input, client_message_id: messageId() });
+		const reply = await client.sendMessage(id, {
+			...input,
+			...(input.delivery === "steer" && target),
+			client_message_id: messageId(),
+		});
 		if (!reply.accepted || reply.session_id !== id || !reply.event_ids.length) throw new Error();
 		return input.delivery === "steer" ? "sent" : "queued";
 	}
-	if (!(await client.updateInbox(id, input)).accepted) throw new Error();
+	const action = input.action === "steer" ? { ...input, ...target } : input;
+	if (!(await client.updateInbox(id, action)).accepted) throw new Error();
 	return input.action === "steer" ? "sent" : "changed";
 }
 
@@ -139,7 +147,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 		setBusy(true);
 		setNotice(null);
 		try {
-			const status = await deliver(client, current.id, input);
+			const status = await deliver(client, current.id, input, options.expectedTurnId);
 			if (current !== scope.current) return false;
 			setNotice(status);
 			return true;

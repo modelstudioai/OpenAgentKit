@@ -1,15 +1,23 @@
 import type { ArtifactHost, ArtifactPreviewTarget } from "@openagentkit/sdk/files";
 
-export type SkyState = { id?: string; phase: string; source: string; summary: string; automatic: boolean };
+export type SkyState = {
+	id?: string;
+	control?: number;
+	phase: string;
+	source: string;
+	summary: string;
+	automatic: boolean;
+};
 export type SkyEvent = {
 	session: string;
 	kind: "state" | "open" | "invite" | "infer" | "infer_cancel" | "end" | "resume";
 	state?: SkyState;
+	control?: number;
 	id?: string;
 	text?: string;
 	payload?: Record<string, unknown>;
 };
-export type SkyCommand = { op: string; id?: string; text?: string; value?: unknown };
+export type SkyCommand = { op: string; id?: string; control?: number; text?: string; value?: unknown };
 export function skydiveHost() {
 	const desktop = typeof window !== "undefined" ? window.kitDesktop : undefined;
 	if (desktop?.role !== "main" || !desktop.skydive || !desktop.onSkydive) return;

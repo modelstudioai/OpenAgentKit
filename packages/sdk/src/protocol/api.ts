@@ -165,6 +165,8 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SendMessageRequestSchema = z.object({
 	delivery: z.enum(["next_turn", "steer"]).optional(),
+	/** 引导所针对的主轮首个 running 事件。只供 Kit 校验，不转发给模型。 */
+	expected_turn_id: z.string().trim().min(1).max(512).optional(),
 	write_target: WriteTargetSchema.optional(),
 	text: z.string().min(1).max(32000),
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */

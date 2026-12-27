@@ -6,6 +6,7 @@ import { createSkydiveStream, type RealtimeEvent } from "./skydive-stream";
 interface Link {
 	client: KitClient;
 	session: string;
+	context?: () => number;
 	request: (input: SkyCommand) => Promise<unknown>;
 	invoke: (event: RealtimeEvent) => Promise<string>;
 	onText: (value: string) => void;

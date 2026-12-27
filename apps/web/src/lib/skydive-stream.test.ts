@@ -55,6 +55,27 @@ it("慢交换累积的 PCM 仅编码一次，各分块不丢样本且按序抵�
 	stream.stop();
 });
 
+it("在途交换期间收到的 PCM 按采集时的控制代次拆包，不能借用接管后的身份", async () => {
+	vi.useFakeTimers();
+	const { options, sent } = setup();
+	let context = 1;
+	const stream = createSkydiveStream({ ...options, context: () => context });
+	await stream.startAudio();
+	stream.push(new Int16Array(1600));
+	await vi.advanceTimersByTimeAsync(5);
+	stream.push(new Int16Array(1600));
+	context++;
+	stream.push(new Int16Array(1600));
+	stream.push(new Int16Array(1600));
+	await vi.advanceTimersByTimeAsync(800);
+	expect(sent.map((x) => [x.context_id, Buffer.byteLength(x.audio!, "base64")])).toEqual([
+		[1, 3200],
+		[1, 3200],
+		[2, 6400],
+	]);
+	stream.stop();
+});
+
 it("独立共享低频发帧，不开启麦克风或执行语音工具，结束时取消迟到帧", async () => {
 	vi.useFakeTimers();
 	const { options, sent, skydive } = setup();

@@ -1021,6 +1021,10 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "request_event_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "result": {
                     "type": "string",
                     "enum": [
@@ -5349,6 +5353,11 @@
                       "next_turn",
                       "steer"
                     ]
+                  },
+                  "expected_turn_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
                   },
                   "write_target": {
                     "type": "object",
@@ -48461,6 +48470,10 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "request_event_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "result": {
                     "type": "string",
                     "enum": [
@@ -62158,6 +62171,11 @@
                       "event_id": {
                         "type": "string",
                         "pattern": "^[a-zA-Z0-9_-]{1,160}$"
+                      },
+                      "expected_turn_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
                       }
                     },
                     "required": [
@@ -62470,6 +62488,11 @@
                         "type": "string",
                         "format": "uuid"
                       },
+                      "context_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMinimum": true
+                      },
                       "audio": {
                         "type": "string",
                         "minLength": 1,
@@ -62575,6 +62598,11 @@
                               },
                               "name": {
                                 "type": "string"
+                              },
+                              "context_id": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
                               }
                             },
                             "required": [

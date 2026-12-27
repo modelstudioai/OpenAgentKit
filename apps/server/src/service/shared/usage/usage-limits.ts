@@ -33,17 +33,25 @@ import { MemberDirectoryService } from "../member-directory.ts";
 import { SessionHistoryService } from "../session/session-history.ts";
 import { SessionIndexService } from "../session/session-index.ts";
 import { SessionRuntimeService } from "../session/session-runtime.ts";
+import { QueueObservation } from "./queue-accounting.ts";
 import { SessionUsageSnapshotService } from "./session-usage-snapshot.ts";
-import { UsageAccountingService, type UsageLimitRequest, type UsageLimitSession } from "./usage-accounting.ts";
+import {
+	UsageAccountingService,
+	type UsageLimitRequest,
+	type UsageLimitSession,
+	type UsageObservation,
+} from "./usage-accounting.ts";
 
 interface Collection {
 	observations: Map<string, { tokens: boolean; active_seconds: boolean }>;
 	details: Map<string, GatewaySessionInfo>;
 	deleted: Set<string>;
-	/** 跨成员只读补采的未入账增量：不入账，仅参与共享模版限额的准入合计。 */
-	preview: Map<string, { tokenDelta: number; secondsDelta: number }>;
+	/** 跨成员只读补采的累计值。准入时再按最新基线计算未入账增量。 */
+	preview: Map<string, { values: UsageObservation; useLastKnown: boolean; queue?: QueueObservation }>;
+	unconfirmed: Set<string>;
 }
 type Accepted = { event_ids: string[] };
+type DeliveryOrigin = { expectedTurnId?: string; unchanged: () => boolean };
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
 type Admission = {
 	send: (startsTurn: boolean) => Promise<Accepted>;
@@ -51,6 +59,7 @@ type Admission = {
 	recordTurn?: RecordSendTurn;
 	continuation?: boolean;
 	delivery?: GatewaySendInput["delivery"];
+	origin?: DeliveryOrigin;
 	legacyKey?: string;
 };
 type UsageLimitTimingConfig = Partial<ServerConfig> & {
@@ -309,22 +318,26 @@ export class UsageLimitService {
 		recordTurn: RecordSendTurn | undefined,
 		send: Admission["send"],
 		authorize?: () => Promise<void>,
+		origin?: DeliveryOrigin,
 	) {
 		// Inbox 单独记账，不替换主消息的审批证明。同一客户端 ID 仍须跨两类发送查重。
 		const id = input.clientMessageId ?? randomUUID();
 		const message = `message:${id}`;
 		const inbox = `inbox:${id}`;
+		const payload = [input.delivery, input.text];
+		if (origin?.expectedTurnId) payload.push(origin.expectedTurnId);
 		return this.execute(
 			sessionId,
 			input.delivery ? inbox : message,
 			createHash("sha256")
-				.update(input.delivery ? JSON.stringify([input.delivery, input.text]) : input.text)
+				.update(input.delivery ? JSON.stringify(payload) : input.text)
 				.digest("hex"),
 			{
 				recordTurn,
 				send,
 				authorize,
 				delivery: input.delivery,
+				origin,
 				legacyKey: input.delivery ? message : inbox,
 			},
 		);
@@ -366,19 +379,32 @@ export class UsageLimitService {
 		);
 	}
 
-	runApproval(
+	async runApproval(
 		sessionId: string,
 		decision: ToolApprovalDecision,
 		send: () => Promise<Accepted>,
 		authorize?: () => Promise<void>,
+		requestEventId?: string,
 	) {
 		if (decision.result === "deny") return this.submitAuthorized(send, authorize);
-		return this.execute(
-			sessionId,
-			`approval:${decision.batch_id}:${decision.call_id}`,
-			createHash("sha256").update(JSON.stringify(decision)).digest("hex"),
-			{ send, authorize, continuation: true },
-		);
+		// 旧调用方未携带请求事件时，仍按可核实的主轮隔离重复的批次与调用 ID。
+		const request = requestEventId ?? decision.request_event_id;
+		const identity = request ? ["request", request] : await this.approvalTurn(sessionId);
+		const key = identity
+			? `approval-event:${createHash("sha256")
+					.update(JSON.stringify([decision.batch_id, decision.call_id, ...identity]))
+					.digest("hex")}`
+			: `approval:${decision.batch_id}:${decision.call_id}`;
+		return this.execute(sessionId, key, createHash("sha256").update(JSON.stringify(decision)).digest("hex"), {
+			send,
+			authorize,
+			continuation: true,
+		});
+	}
+
+	private async approvalTurn(sessionId: string) {
+		const { events } = await this.history(sessionId);
+		if (this.runtime.activeTurnId(events)) return ["turn", this.runtime.deliveryBoundary(events)];
 	}
 
 	private async locked<T>(memberId: string, work: () => Promise<T>): Promise<T> {
@@ -447,12 +473,33 @@ export class UsageLimitService {
 		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return;
 		const requests = await this.accounting.laterInbox(row.session_id, resetAtFor(row.admission_month));
 		if (!requests.length) return;
+		if (info.status === "deleted") return new QueueObservation(requests);
 		const { events, latestStatus } = await this.history(row.session_id);
-		return {
-			requests,
-			starts: this.runtime.queueStarts(events),
-			end: this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined,
-		};
+		const end =
+			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
+		const progress = this.runtime.queueProgress(events, info.status === "running");
+		return new QueueObservation(requests, { progress, events, end });
+	}
+
+	/** 删除后只能取得累计值。仍可读取历史时，按成员锁内的最新基线结算跨月排队增量。 */
+	async captureQueuedUsage(info: GatewaySessionInfo, deadline: number) {
+		const initial = await this.accounting.session(info.session_id);
+		if (!initial?.admission_month || initial.admission_month >= monthKey(this.now())) return;
+		await this.locked(initial.member_id, async () => {
+			const row = await this.accounting.session(info.session_id);
+			if (!row) return;
+			const queue = await this.queueObservation(row, info);
+			if (!queue) return;
+			if (queue.incomplete || Date.now() >= deadline)
+				throw new KitError("conflict", "无法确认排队任务的最终用量，请稍后重新确认删除", { retryable: true });
+			await this.accounting.observe(
+				info.session_id,
+				this.observationValues(info),
+				this.now().toISOString(),
+				false,
+				queue,
+			);
+		});
 	}
 
 	private async collectSession(row: UsageLimitSession, result: Collection) {
@@ -461,12 +508,19 @@ export class UsageLimitService {
 			const { info, useLastKnown } = await this.readDetail(sessionId);
 			if (!info) throw new Error("unavailable");
 			if (info.status === "deleted") result.deleted.add(sessionId);
+			const queue = await this.queueObservation(row, info);
+			if (queue?.incomplete) {
+				// 未确认换轮前不推进累计基线，之后从同一分界采集，并按确认日一次入账。
+				result.unconfirmed.add(sessionId);
+				result.observations.set(sessionId, { tokens: false, active_seconds: false });
+				return;
+			}
 			const observed = await this.accounting.observe(
 				sessionId,
 				this.observationValues(info),
 				this.now().toISOString(),
 				useLastKnown,
-				info.status === "deleted" ? undefined : await this.queueObservation(row, info),
+				queue,
 			);
 			result.observations.set(sessionId, observed);
 			result.details.set(sessionId, info);
@@ -479,7 +533,13 @@ export class UsageLimitService {
 	private async collect(
 		memberId: string,
 		include: (sessionId: string, month: string | null) => boolean | Promise<boolean> = () => true,
-		result: Collection = { observations: new Map(), details: new Map(), deleted: new Set(), preview: new Map() },
+		result: Collection = {
+			observations: new Map(),
+			details: new Map(),
+			deleted: new Set(),
+			preview: new Map(),
+			unconfirmed: new Set(),
+		},
 	): Promise<Collection> {
 		const rows = [];
 		for (const row of await this.accounting.sessions(memberId)) {
@@ -524,9 +584,9 @@ export class UsageLimitService {
 					try {
 						const { info, useLastKnown } = await this.readDetail(row.session_id);
 						if (!info) throw new Error("unavailable");
-						const preview = this.accounting.previewDelta(row, this.observationValues(info), useLastKnown);
-						collected.preview.set(row.session_id, preview);
-						collected.observations.set(row.session_id, preview.available);
+						const queue = await this.queueObservation(row, info);
+						if (queue?.incomplete) throw new Error("unavailable");
+						collected.preview.set(row.session_id, { values: this.observationValues(info), useLastKnown, queue });
 					} catch {
 						// 不回传 Provider 异常，也不把旧账本值伪装成本次读取成功。
 						collected.observations.set(row.session_id, { tokens: false, active_seconds: false });
@@ -548,7 +608,8 @@ export class UsageLimitService {
 		const used = await this.accounting.totals(memberId, month);
 		// 历史月份的不可读会话不会污染本月；复用它发送时仍须确认本次基线。
 		const relevant = (await this.accounting.sessions(memberId)).filter(
-			(row) => row.admission_month === month || row.session_id === targetSession,
+			(row) =>
+				row.admission_month === month || row.session_id === targetSession || collected.unconfirmed.has(row.session_id),
 		);
 		const tokensAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.tokens);
 		const secondsAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.active_seconds);
@@ -566,7 +627,7 @@ export class UsageLimitService {
 				active_seconds: row?.active_seconds ?? 0,
 			};
 		});
-		// 日维度状态：今日已用取自逐日账（当日增量由 observe 实时写入），可用性与月维度同源。
+		// 只有本次累计读数不可用才影响日账。月度分界缺失不影响已核实的采集日增量。
 		const day = dayKey(at);
 		const dayUsed = await this.accounting.memberDayTotals(memberId, day);
 		return {
@@ -584,12 +645,8 @@ export class UsageLimitService {
 			day_state: {
 				day,
 				reset_at: dayResetAtFor(day),
-				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, tokensAvailable && !used.tokens_unknown),
-				active_seconds: this.metric(
-					limits.daily_active_seconds,
-					dayUsed.active_seconds,
-					secondsAvailable && !used.active_seconds_unknown,
-				),
+				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, tokensAvailable),
+				active_seconds: this.metric(limits.daily_active_seconds, dayUsed.active_seconds, secondsAvailable),
 			},
 			accounting_started_at: started,
 			daily,
@@ -615,24 +672,30 @@ export class UsageLimitService {
 			daySeconds: dayTotals.active_seconds,
 			tokensAvailable: true,
 			secondsAvailable: true,
+			monthTokensKnown: true,
+			monthSecondsKnown: true,
 		};
 		for (const row of rows) {
-			const available = collected.observations.get(row.session_id);
+			const snapshot = collected.preview.get(row.session_id);
+			const preview = snapshot && this.accounting.previewDelta(row, month, snapshot);
+			const available = preview?.available ?? collected.observations.get(row.session_id);
 			totals.tokensAvailable = totals.tokensAvailable && (available?.tokens ?? false);
 			totals.secondsAvailable = totals.secondsAvailable && (available?.active_seconds ?? false);
-			const preview = collected.preview.get(row.session_id);
 			if (preview) {
 				totals.tokens += preview.tokenDelta;
 				totals.seconds += preview.secondsDelta;
-				totals.dayTokens += preview.tokenDelta;
-				totals.daySeconds += preview.secondsDelta;
+				totals.dayTokens += preview.dayTokenDelta;
+				totals.daySeconds += preview.daySecondsDelta;
+				totals.monthTokensKnown &&= preview.monthly.tokens;
+				totals.monthSecondsKnown &&= preview.monthly.active_seconds;
 			}
 		}
 		return {
 			...totals,
 			// 月账未知标记与会话读取失败都会让合计不可信；日账无标记，只受读取失败影响。
-			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable,
-			monthSecondsUnknown: monthTotals.active_seconds_unknown !== 0 || !totals.secondsAvailable,
+			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable || !totals.monthTokensKnown,
+			monthSecondsUnknown:
+				monthTotals.active_seconds_unknown !== 0 || !totals.secondsAvailable || !totals.monthSecondsKnown,
 			dayTokensUnknown: !totals.tokensAvailable,
 			daySecondsUnknown: !totals.secondsAvailable,
 		};
@@ -642,7 +705,10 @@ export class UsageLimitService {
 	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
 		const rows = await this.accounting.templateSessions(entryId, month);
 		await this.previewTemplateSessions(rows, collected);
-		const totals = await this.templateAdmissionTotals(entryId, month, rows, collected);
+		// 等待 Provider 期间另一成员可能已完成入账。基线与日月合计一起重读，避免重复叠加同一段增量。
+		const totals = await this.db.transaction(async () =>
+			this.templateAdmissionTotals(entryId, month, await this.accounting.templateSessions(entryId, month), collected),
+		);
 		this.assertTemplateMetric(
 			"tokens",
 			"month",
@@ -842,13 +908,18 @@ export class UsageLimitService {
 		return buffer && { epoch: buffer.epoch, sequence: buffer.sequence };
 	}
 
-	private async deliveryTarget(sessionId: string, cursor?: { epoch: string; sequence: number }) {
+	private async deliveryTarget(
+		sessionId: string,
+		cursor?: { epoch: string; sequence: number },
+		origin?: DeliveryOrigin,
+	) {
 		const conflict = () =>
 			new KitError("conflict", "当前回合已变化或无法确认，消息未发送，请核对后重试", { retryable: true });
 		const snapshot = async () => {
 			const { events, latestStatus } = await this.history(sessionId).catch(() => {
 				throw conflict();
 			});
+			if (origin?.expectedTurnId && origin.expectedTurnId !== this.runtime.activeTurnId(events)) throw conflict();
 			return {
 				boundary: this.runtime.deliveryBoundary(events),
 				ended: latestStatus && this.runtime.eventEnded(latestStatus),
@@ -858,26 +929,26 @@ export class UsageLimitService {
 		const before = await snapshot();
 		return {
 			marker: before.marker,
-			check: async (active: boolean) => {
+			check: async (active: boolean, authorize?: () => Promise<void>) => {
 				const info = await this.bounded(this.gateway.getSession(sessionId));
-				if (this.activeDelivery(info) !== active || before.ended === active) throw conflict();
+				if (this.activeDelivery(info) !== active || before.ended === active || (origin?.expectedTurnId && !active))
+					throw conflict();
 				const after = await snapshot();
-				if (
-					after.ended === active ||
-					before.boundary !== after.boundary ||
-					this.runtime.crossedTurn(cursor, this.buffers.get(sessionId))
-				)
+				if (after.ended === active || before.boundary !== after.boundary) throw conflict();
+				// 远端核对期间可能关掉引导或结束协作。最后一次权限读取后只同步检查本地轮次。
+				await authorize?.();
+				if ((origin && !origin.unchanged()) || this.runtime.crossedTurn(cursor, this.buffers.get(sessionId)))
 					throw conflict();
 			},
 		};
 	}
 
 	/** 等待项已受理，转引导只复核原轮和权限，不重复预留 Turn 或计量。 */
-	async verifyQueuedSteer(sessionId: string, authorize: () => Promise<void>) {
-		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId));
+	async verifyQueuedSteer(sessionId: string, authorize: () => Promise<void>, origin?: DeliveryOrigin) {
+		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId), origin);
 		const active = this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId)));
 		await authorize();
-		await target.check(active);
+		await target.check(active, authorize);
 	}
 
 	/** 运行中引导续用原轮，排队预留新轮但不替换活动轮。无活动轮时两者都按新轮处理。 */
@@ -896,7 +967,7 @@ export class UsageLimitService {
 			beforePost: async () => {
 				await input.authorize?.();
 				// 授权复核也可能等待；最后核对准入目标。Provider 未提供带原轮前提的原子发送。
-				await target?.check(active);
+				await target?.check(active, input.authorize);
 			},
 		};
 	}
@@ -908,7 +979,7 @@ export class UsageLimitService {
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
 			await authorize?.();
-			const target = delivery ? await this.deliveryTarget(sessionId, cursor) : undefined;
+			const target = delivery ? await this.deliveryTarget(sessionId, cursor, input.origin) : undefined;
 			const info = delivery ? await this.bounded(this.gateway.getSession(sessionId)) : undefined;
 			const { recordTurn, beforePost, send } = this.admission(input, target, info);
 			const rollbackTurn = await recordTurn?.();
@@ -919,7 +990,7 @@ export class UsageLimitService {
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
 			// 先在成员锁内核实目标会话，再按同一判定选择准入月份、Turn 预留和实时登记。
-			const turn = delivery ? await this.deliveryTarget(sessionId, cursor) : undefined;
+			const turn = delivery ? await this.deliveryTarget(sessionId, cursor, input.origin) : undefined;
 			const target = delivery ? await this.collect(local.subject_id, (id) => id === sessionId) : undefined;
 			const { continuation, queued, recordTurn, beforePost, send } = this.admission(
 				input,

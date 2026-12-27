@@ -91,6 +91,31 @@ describe("方案 A · 实时流入队", () => {
 			await stream?.return(undefined);
 		}
 	});
+	it("重连后只从 Inbox 恢复等待项，用户离页后仍同步自动执行轮的完整副本", async () => {
+		const { services, db } = await harness();
+		const { catalog, kitSessions, sessions, gateway, sessionMessageSync } = services;
+		await catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock_assistant" });
+		await catalog.setStatus("assistant", "listed");
+		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
+		await kitSessions.send("owner", id, { text: "第一项" });
+		const { event_ids } = await kitSessions.send("owner", id, { text: "第二项", delivery: "next_turn" });
+		await sessions.closeStreams();
+		const stream = sessions.openStream(id);
+		await stream.next();
+		const waiting = await kitSessions.inbox("owner", id);
+		expect(waiting.items[0]?.event_id).toBe(event_ids[0]);
+		expect((await gateway.listEvents(id)).events.some((e) => e.event_id === event_ids[0])).toBe(false);
+		await stream.return(undefined);
+		await vi.waitFor(() => expect(jobs(db).length).toBeGreaterThan(0));
+		await sessionMessageSync.sync.runOnce();
+		await vi.waitFor(() => expect(jobs(db)).toHaveLength(2), { timeout: 3000 });
+		await sessionMessageSync.sync.runOnce();
+		expect(jobs(db).some((job) => job.webhook_id.endsWith(event_ids[0]!))).toBe(true);
+		const replica = await sessionMessageSync.messages.page(id, 100);
+		const provider = await gateway.listMessagePage(id);
+		expect(replica.map((item) => item.event_id)).toEqual(provider.messages.map((item) => item.id));
+	});
+
 	it("requires_action、水合和 not_found 不入队", async () => {
 		const { services, db } = await harness();
 		const pending = await session(services);

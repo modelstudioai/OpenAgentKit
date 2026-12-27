@@ -113,7 +113,7 @@ export class DebugService {
 		return page;
 	}
 
-	async send(subject: string, sessionId: string, input: Omit<SendMessageRequest, "delivery">) {
+	async send(subject: string, sessionId: string, input: Omit<SendMessageRequest, "delivery" | "expected_turn_id">) {
 		await this.requireSession(subject, sessionId);
 		if (input.attachments?.length)
 			throw new KitError("invalid_request", "附件只能在新建调试会话时挂载，请先上传文件，再新建会话");

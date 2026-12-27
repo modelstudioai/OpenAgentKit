@@ -65,6 +65,50 @@ it("同一语音调用只派发一次，其他用户和会话不可消费，关�
 	await expect(g.skydive("owner", "s", turn)).rejects.toThrow();
 	expect(socket.close).toHaveBeenCalledTimes(1);
 });
+it("语音起点和响应绑定原音频代次，换轮后收到旧参数时不会改挂到新任务", async () => {
+	const g = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test-voice", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const event = (type: string, data: object = {}) => socket.onmessage?.({ data: JSON.stringify({ type, ...data }) });
+	const opened = g.skydive("owner", "s", { op: "open" });
+	event("session.updated");
+	const { channel } = await opened;
+	if (!channel) throw Error();
+	const exchange = (context_id: number) =>
+		g.skydive("owner", "s", {
+			op: "exchange",
+			channel,
+			context_id,
+			audio: Buffer.alloc(3200).toString("base64"),
+		});
+	try {
+		await exchange(1);
+		await exchange(2);
+		// 第一段的语音起点通知也可能在第二段音频已发送后抵达。
+		for (const [id, audio_start_ms] of [
+			["old", 80],
+			["new", 130],
+		] as const) {
+			event("input_audio_buffer.speech_started", { audio_start_ms });
+			event("response.created", { response: { id } });
+		}
+		const call = { name: "resume", arguments: JSON.stringify({ text: "继续" }) };
+		event("response.function_call_arguments.done", { ...call, response_id: "old", call_id: "a" });
+		event("response.output_item.done", { response_id: "new", item: { ...call, type: "function_call", call_id: "b" } });
+		event("input_audio_buffer.speech_started");
+		event("response.function_call_arguments.done", { ...call, call_id: "ambiguous" });
+		const tools = (await exchange(3)).events?.filter((item) => item.type === "tool");
+		expect(tools?.map((item) => [item.id, item.context_id])).toEqual([
+			["a", 1],
+			["b", 2],
+			["ambiguous", undefined],
+		]);
+	} finally {
+		await g.skydive("owner", "s", { op: "close", channel });
+	}
+});
+
 it("未开通不外发，视觉输入不能包含任意网络地址", async () => {
 	const gateway = skydiveGateway({ apiKey: "unused" });
 	await expect(gateway.skydive("member", "s", { op: "open" })).rejects.toThrow();

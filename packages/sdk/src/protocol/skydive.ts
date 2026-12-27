@@ -18,6 +18,8 @@ const part = z.union([
 	}),
 ]);
 const channel = z.string().uuid();
+// 语音通道内的控制代次。只用于关联音频与迟到的工具回调，不携带窗口、任务或会话身份。
+const contextId = z.number().int().positive().optional();
 export const SkydiveInputSchema = z.discriminatedUnion("op", [
 	// 桌面宿主已开始共享。这里只同步协作状态，不传窗口标识、画面或桌面操作权限。
 	z.object({ op: z.literal("share_open") }),
@@ -41,6 +43,7 @@ export const SkydiveInputSchema = z.discriminatedUnion("op", [
 	z.object({
 		op: z.literal("exchange"),
 		channel,
+		context_id: contextId,
 		audio: chunk.optional(),
 		image: chunk.optional(),
 		results: z
@@ -62,6 +65,7 @@ export const SkydiveResultSchema = z.object({
 				value: z.string(),
 				id: z.string().optional(),
 				name: z.string().optional(),
+				context_id: contextId,
 			}),
 		)
 		.optional(),

@@ -2727,7 +2727,7 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: a8f1417b9efad5f0eee3c280e9ad2f02bab0cf73275f07e90db466c790b967b5; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: 9fd781893ba0bc0fd179605ca5a866618b66bd39076963be2c4bac164d6051bf; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 
@@ -5839,7 +5839,7 @@ import type { ToolApprovalCardStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/protocol`。
 
 ```ts
-export type ToolApprovalDecision = { batch_id: string; call_id: string; result: "allow" | "deny"; deny_message?: string | undefined; };
+export type ToolApprovalDecision = { batch_id: string; call_id: string; result: "allow" | "deny"; request_event_id?: string | undefined; deny_message?: string | undefined; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -5847,6 +5847,7 @@ export type ToolApprovalDecision = { batch_id: string; call_id: string; result: 
 | `batch_id` | 是 | `string` |
 | `call_id` | 是 | `string` |
 | `result` | 是 | `"allow" \| "deny"` |
+| `request_event_id` | 否 | `string \| undefined` |
 | `deny_message` | 否 | `string \| undefined` |
 
 

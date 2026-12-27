@@ -37,6 +37,45 @@ function sessionUpdate() {
 	};
 }
 
+/** 每条语音通道只保留控制代次与 PCM 偏移。后续 exchange 取到的工具仍归原段音频。 */
+class VoiceContext {
+	private offset = 0;
+	private readonly spans: { start: number; context?: number }[] = [];
+	private readonly responses = new Map<string, number | undefined>();
+	private speech?: number;
+
+	append(audio: string, context?: number) {
+		if (!this.spans.length || this.spans.at(-1)?.context !== context) {
+			this.spans.push({ start: this.offset, context });
+			if (this.spans.length > 128) this.spans.shift();
+		}
+		// 16 kHz 单声道 PCM16，每毫秒 32 字节。
+		this.offset += Buffer.byteLength(audio, "base64") / 32;
+	}
+
+	start(ms: unknown) {
+		// 未返回起点时只认从未切换过的单一目标，避免借用当前目标。
+		this.speech =
+			typeof ms === "number" && ms >= 0 && ms < this.offset
+				? this.spans.findLast((part) => part.start <= ms)?.context
+				: this.spans.length === 1
+					? this.spans[0]?.context
+					: undefined;
+	}
+
+	response(id: unknown) {
+		if (typeof id !== "string" || this.responses.has(id)) return;
+		if (this.responses.size >= 128) this.responses.delete(this.responses.keys().next().value!);
+		this.responses.set(id, this.speech);
+	}
+
+	of(id: unknown) {
+		if (typeof id === "string") return this.responses.get(id);
+		// 无法关联到具体响应时，后一句的语音起点不能为旧调用提供新的目标。
+		return this.spans.length === 1 ? this.speech : undefined;
+	}
+}
+
 class VoiceLink {
 	readonly id = randomUUID();
 	readonly events: VoiceEvent[] = [];
@@ -69,17 +108,20 @@ class VoiceLink {
 	private send(type: string, data: object = {}) {
 		this.socket.send(JSON.stringify({ event_id: "event_" + randomUUID(), type, ...data }));
 	}
-	private readonly functions = new Map<string, string>();
-	private tool(event: { name?: string; call_id?: string; arguments?: string }) {
+	private readonly context = new VoiceContext();
+	private readonly functions = new Map<string, { name: string; context?: number }>();
+	private tool(event: { name?: string; call_id?: string; arguments?: string }, response: unknown) {
 		const id = event.call_id;
 		if (!id || this.calls.has(id)) return;
-		const name = event.name ?? this.functions.get(id);
+		const pending = this.functions.get(id);
+		const name = event.name ?? pending?.name;
 		if (!name || !allowed.has(name)) return;
 		const text = JSON.parse(event.arguments || "{}").text;
 		if (typeof text !== "string" || text.length > 3000 || this.calls.size >= 256) throw unavailable();
 		this.calls.add(id);
 		this.functions.delete(id);
-		this.events.push({ type: "tool", value: text, name, id });
+		const context_id = pending ? pending.context : this.context.of(response);
+		this.events.push({ type: "tool", value: text, name, id, ...(context_id && { context_id }) });
 	}
 	private message(data: string, ready: () => void) {
 		const e = JSON.parse(data);
@@ -93,7 +135,11 @@ class VoiceLink {
 			case "error":
 				throw unavailable();
 			case "input_audio_buffer.speech_started":
+				this.context.start(e.audio_start_ms);
 				this.events.push({ type: "interrupt", value: "" });
+				break;
+			case "response.created":
+				this.context.response(e.response?.id);
 				break;
 			case "response.audio.delta":
 				if (typeof e.delta === "string") this.events.push({ type: "audio", value: e.delta });
@@ -103,13 +149,13 @@ class VoiceLink {
 				break;
 			case "response.output_item.added":
 				if (e.item?.type === "function_call" && typeof e.item.call_id === "string" && allowed.has(e.item.name))
-					this.functions.set(e.item.call_id, e.item.name);
+					this.functions.set(e.item.call_id, { name: e.item.name, context: this.context.of(e.response_id) });
 				break;
 			case "response.function_call_arguments.done":
-				this.tool(e);
+				this.tool(e, e.response_id);
 				break;
 			case "response.output_item.done":
-				if (e.item?.type === "function_call") this.tool(e.item);
+				if (e.item?.type === "function_call") this.tool(e.item, e.response_id);
 				break;
 		}
 	}
@@ -145,7 +191,10 @@ class VoiceLink {
 	exchange(input: Extract<SkydiveInput, { op: "exchange" }>) {
 		if (!this.active || this.socket.bufferedAmount > 2000000) throw unavailable();
 		this.keepAlive();
-		if (input.audio) this.send("input_audio_buffer.append", { audio: input.audio });
+		if (input.audio) {
+			this.context.append(input.audio, input.context_id);
+			this.send("input_audio_buffer.append", { audio: input.audio });
+		}
 		if (input.image && Date.now() - this.imageAt >= 1000) {
 			// Realtime 要求先追加音频。仅共享画面时补 100ms 静音，不采集麦克风。
 			if (!input.audio) this.send("input_audio_buffer.append", { audio: Buffer.alloc(3200).toString("base64") });

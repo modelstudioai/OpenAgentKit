@@ -68,6 +68,144 @@ function setup() {
 }
 
 describe("审批刷新与实时快照交叉", () => {
+	it.each([true, false])("同名审批换轮仍可拒绝，旧决定不能沿用（新轮已见 running %s）", async (running) => {
+		const gateway = createMockGateway();
+		const buffers = createEventBufferRegistry();
+		const events: SessionEvent[] = [request("b"), status("b")];
+		gateway.listEvents = async () => ({ events, next_page_token: null });
+		gateway.respondToolApproval = vi.fn(async () => ({ event_ids: ["ok"] }));
+		const service = new ToolApprovalService(gateway, new SessionHistoryService(gateway), buffers);
+		buffers.replace("s", events);
+		const old = { batch_id: "b", call_id: "call", request_event_id: "request-b", result: "deny" } as const;
+		await service.respond("s", old);
+		events.push(
+			{
+				event_id: "decision",
+				type: "tool_approval_response",
+				content: [{ type: "data", data: { batch_id: "b", call_id: "call", result: "deny" } }],
+			},
+			{ event_id: "end", type: "session_status", metadata: { status: "idle", stop_reason: "end_turn" } },
+			{ event_id: "queued", type: "message", role: "user", metadata: { kit_delivery: "next_turn" } },
+			...(running ? [status(null, "running")] : []),
+			{ ...request("b"), event_id: "new-request" },
+			status("b", "new-status"),
+		);
+		buffers.replace("s", events);
+		expect((await service.list("s")).requests).toMatchObject([
+			{ request_event_id: "new-request", actionable: true, status: "pending" },
+		]);
+		await expect(service.respond("s", old)).rejects.toMatchObject({ code: "conflict" });
+		await service.respond("s", { ...old, request_event_id: "new-request" });
+		expect(gateway.respondToolApproval).toHaveBeenCalledTimes(2);
+		expect(gateway.respondToolApproval).toHaveBeenLastCalledWith("s", {
+			batch_id: "b",
+			call_id: "call",
+			result: "deny",
+		});
+	});
+
+	it.each(["next_turn", "steer"])(
+		"已核实的 %s 新轮可人工批准内置只读工具，提交和重试绑定具体请求",
+		async (kit_delivery) => {
+			const gateway = createMockGateway();
+			const buffers = createEventBufferRegistry();
+			const read = (id: string): SessionEvent => ({
+				event_id: id,
+				type: "tool_approval_request",
+				role: "assistant",
+				content: [
+					{
+						type: "data",
+						data: {
+							batch_id: "b",
+							call_id: "call",
+							name: "read",
+							tool_type: "builtin",
+							arguments: { file_path: "/mnt/session/file" },
+						},
+					},
+				],
+			});
+			const round = (id: string): SessionEvent[] => [
+				{
+					...message("读取文件"),
+					role: "user",
+					event_id: id,
+					metadata: { kit_delivery, ma_delivery: "delivered", event_status: "completed" },
+				},
+				status(null, "run-" + id),
+				read("request-" + id),
+				status("b", "waiting-" + id),
+			];
+			const history: SessionEvent[] = [...round("a")];
+			gateway.listEvents = async () => ({ events: history, next_page_token: null });
+			gateway.getLocalTools = vi.fn(async () => {
+				throw Error("普通 Agent 不需要本机工具权限");
+			});
+			gateway.respondToolApproval = vi.fn(async () => ({ event_ids: ["result"] }));
+			const admitted: string[] = [];
+			const service = new ToolApprovalService(
+				gateway,
+				new SessionHistoryService(gateway),
+				buffers,
+				async (_id, _decision, send, verify, event) => {
+					await verify?.();
+					if (event) admitted.push(event);
+					return send();
+				},
+			);
+			const allow = { batch_id: "b", call_id: "call", result: "allow" } as const;
+			buffers.replace("s", history);
+			await service.respond("s", allow);
+			await expect(service.respond("s", allow)).rejects.toMatchObject({ code: "conflict" });
+			buffers.append("s", {
+				...message("读取文件"),
+				role: "user",
+				event_id: "b",
+				metadata: { kit_delivery: "next_turn", ma_delivery: "pending" },
+			});
+			const start = history.length;
+			history.push(
+				{ event_id: "end", type: "session_status", metadata: { status: "idle", stop_reason: "end_turn" } },
+				...round("b"),
+			);
+			buffers.seed("s", history.slice(start));
+			await expect(service.respond("s", { ...allow, request_event_id: "request-a" })).rejects.toMatchObject({
+				code: "conflict",
+			});
+			await service.respond("s", { ...allow, request_event_id: "request-b" });
+			expect(gateway.getLocalTools).not.toHaveBeenCalled();
+			expect(gateway.respondToolApproval).toHaveBeenCalledTimes(2);
+			expect(admitted).toEqual(["request-a", "request-b"]);
+		},
+	);
+
+	it("普通请求在最终核验前被同名新请求替换，旧确认不能提交", async () => {
+		const gateway = createMockGateway();
+		const buffers = createEventBufferRegistry();
+		const original = request("b");
+		const history = [original, status("b")];
+		buffers.replace("s", history);
+		gateway.listEvents = async () => ({ events: history, next_page_token: null });
+		gateway.respondToolApproval = vi.fn(async () => ({ event_ids: ["bad"] }));
+		const service = new ToolApprovalService(gateway, new SessionHistoryService(gateway), buffers);
+		const authorize = vi
+			.fn(async () => {})
+			.mockResolvedValueOnce(undefined)
+			.mockImplementationOnce(async () => {
+				history.push(
+					{ event_id: "end", type: "session_status", metadata: { status: "idle", stop_reason: "end_turn" } },
+					status(null, "start"),
+					{ ...original, event_id: "new-request" },
+					status("b", "new-status"),
+				);
+			});
+		await expect(
+			service.respond("s", { batch_id: "b", call_id: "call", result: "allow" }, authorize),
+		).rejects.toMatchObject({ code: "conflict" });
+		expect(gateway.respondToolApproval).not.toHaveBeenCalled();
+	});
+
 	it("刷新保留查询前已知的同 ID 状态更新顺序，当前审批仍可提交", async () => {
 		const gateway = createMockGateway();
 		const buffers = createEventBufferRegistry();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { SkydiveResult } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import i18n from "i18next";
 import { act, type ComponentProps } from "react";
@@ -15,7 +16,7 @@ import { useSteer } from "./use-steer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-async function desktopPanel() {
+async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>) {
 	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh } } });
 	const node = document.body.appendChild(document.createElement("div"));
 	const root = createRoot(node);
@@ -31,11 +32,16 @@ async function desktopPanel() {
 		},
 	} as unknown as Window["kitDesktop"];
 	const snapshot = { tools: [] };
+	const cloud = { phase: "running", providerTurn: { status: "active", startEventId: "A" } };
+	const submit = vi.fn(async () => true);
 	const props = {
 		session: "s",
+		chat: cloud,
+		queue: { submit },
 		client: {
-			skydive: async (_: string, input: { op: string }) => {
+			skydive: async (_: string, input: { op: string; audio?: string; context_id?: number }) => {
 				if (input.op === "infer") throw Error("核验失败");
+				if (input.op === "exchange" && input.audio && voice) return voice(input.context_id);
 				return { channel: "share" };
 			},
 		},
@@ -59,8 +65,91 @@ async function desktopPanel() {
 		window.kitDesktop = previous;
 		node.remove();
 	};
-	return { node, state, send, button, input, type, request, close };
+	return { node, state, send, button, input, type, request, close, cloud, submit };
 }
+
+it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端任务，同轮新指令可正常使用", async () => {
+	let push!: () => void;
+	vi.stubGlobal("navigator", {
+		mediaDevices: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) },
+	});
+	vi.stubGlobal(
+		"AudioContext",
+		class {
+			async resume() {}
+			async close() {}
+			audioWorklet = { addModule: async () => {} };
+			createMediaStreamSource() {
+				return { connect: vi.fn() };
+			}
+		},
+	);
+	vi.stubGlobal(
+		"AudioWorkletNode",
+		class {
+			port = { onmessage: vi.fn(), close: vi.fn() };
+			constructor() {
+				push = () => this.port.onmessage({ data: new Int16Array(1600) });
+			}
+			connect() {}
+			disconnect() {}
+		},
+	);
+	let reply!: () => void;
+	const p = await desktopPanel(
+		async (context_id) =>
+			new Promise((resolve) => {
+				reply = () =>
+					resolve({
+						events: [
+							{ type: "tool", id: "r" + context_id, context_id, value: "继续", name: "resume" },
+							{ type: "tool", id: "s" + context_id, context_id, value: "仅要摘要", name: "steer" },
+						],
+					});
+			}),
+	);
+	try {
+		await p.state("paused");
+		await act(async () => p.button(zh.sky.voice)!.click());
+		await act(async () => push());
+		await p.state("cancelled");
+		p.cloud.providerTurn.startEventId = "B";
+		await p.state("running", "", "b");
+		await p.state("paused", "", "b");
+		await act(async () => reply());
+		expect(p.request.mock.calls.some(([, cmd]) => cmd.op === "resume")).toBe(false);
+		expect(p.submit).not.toHaveBeenCalled();
+		await act(async () => push());
+		await act(async () => reply());
+		expect(p.request).toHaveBeenCalledWith("s", expect.objectContaining({ op: "resume", id: "b" }));
+		expect(p.submit).toHaveBeenCalledExactlyOnceWith({ delivery: "steer", text: "仅要摘要" });
+	} finally {
+		await p.close();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("任务结束保留未发送的调整，主动恢复后仍须用户提交，超长草稿保留并提示", async () => {
+	const p = await desktopPanel();
+	try {
+		await p.state("running");
+		await p.type("只读取第二行");
+		await p.state("completed", "完成");
+		expect(p.input().value).toBe("");
+		expect(p.button(zh.sky.run)?.disabled).toBe(true);
+		await act(async () => p.button(zh.sky.restoreDraft)!.click());
+		expect(p.input().value).toBe("只读取第二行");
+		expect(p.button(zh.sky.run)?.disabled).toBe(false);
+		const text = "列".repeat(3000) + "只读";
+		await p.type(text);
+		expect(p.input().value).toBe(text);
+		expect(p.node.textContent).toContain(zh.sky.tooLong);
+		expect(p.button(zh.sky.run)?.disabled).toBe(true);
+		expect(p.request.mock.calls.some(([, cmd]) => ["task", "steer"].includes(cmd.op))).toBe(false);
+	} finally {
+		await p.close();
+	}
+});
 
 it("运行中接管可以调整并继续，显式回答沿用原任务，未提交的输入不带到下一项任务", async () => {
 	const { state, node, input, type, request, button, close } = await desktopPanel();

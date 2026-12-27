@@ -1,9 +1,41 @@
+import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 import { SkydiveInputSchema } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
-import type { SkyCommand, SkyEvent } from "../../lib/host";
+import type { SkyCommand, SkyEvent, SkyState } from "../../lib/host";
 import { isSkydiveWorkspace, type LocalWorkspace } from "../../lib/local-tools";
 
 type Request = (cmd: SkyCommand) => Promise<unknown>;
+
+/** 只向语音通道报告递增代次。云端换轮不应让同一桌面的暂停指令失效，反之亦然。 */
+export function createVoiceContext(read: () => { state: SkyState; props: { chat: UseChatResult } }) {
+	let revision = 0;
+	let desktop = "";
+	let cloud = "";
+	let deskSince = 0;
+	let cloudSince = 0;
+	function capture() {
+		const { state, props } = read();
+		const phase = ["running", "observing", "starting", "checking"].includes(state.phase) ? "running" : state.phase;
+		const nextDesk = JSON.stringify([state.control, state.id, state.source, phase]);
+		const nextCloud = JSON.stringify([props.chat?.phase, props.chat?.providerTurn?.startEventId]);
+		if (nextDesk !== desktop) {
+			desktop = nextDesk;
+			deskSince = ++revision;
+		}
+		if (nextCloud !== cloud) {
+			cloud = nextCloud;
+			cloudSince = ++revision;
+		}
+		return revision;
+	}
+	function matches(name?: string, origin?: number) {
+		const now = capture();
+		if (name === "status") return true;
+		const since = name === "delegate" || name === "steer" ? cloudSince : deskSince;
+		return origin !== undefined && origin >= since && origin <= now;
+	}
+	return { capture, matches };
+}
 
 /** 主进程的每个推理 ID 独立取消。快速接管、恢复时不等待旧模型请求超时。 */
 export function createVisionRequests(client: KitClient, session: string, request: Request) {

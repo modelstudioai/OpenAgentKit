@@ -20,6 +20,8 @@ export default {
 		resume: "Resume",
 		end: "End session",
 		goal: "Describe a desktop task",
+		restoreDraft: "Restore the previous unsent draft",
+		tooLong: "Instructions can contain up to 3,000 characters. Shorten the text before sending.",
 		adjust: "Adjust task",
 		adjustResume: "Adjust and resume",
 		answer: "Enter your answer",

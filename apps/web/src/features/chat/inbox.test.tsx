@@ -509,7 +509,7 @@ it("引导默认隐藏，开启后可直接引导或引导等待项，不影响�
 	} as unknown as KitClient;
 	const stop = vi.fn();
 	function UI({ running = true, steer = false }: { running?: boolean; steer?: boolean }) {
-		const queue = useSessionInbox(client, "s", running);
+		const queue = useSessionInbox(client, "s", running, { expectedTurnId: "run-a" });
 		return (
 			<>
 				<InboxPanel queue={queue} steerEnabled={steer} />
@@ -560,15 +560,16 @@ it("引导默认隐藏，开启后可直接引导或引导等待项，不影响�
 		await click("引导", 1);
 		expect(sendMessage.mock.calls).toMatchObject([
 			["s", { delivery: "next_turn", text: "补充" }],
-			["s", { delivery: "steer", text: "补充" }],
+			["s", { delivery: "steer", text: "补充", expected_turn_id: "run-a" }],
 		]);
+		expect(sendMessage.mock.calls[0]?.at(1)).not.toHaveProperty("expected_turn_id");
 		await click("编辑");
 		await click("保存");
 		await click("引导");
 		await click("撤回");
 		expect(updateInbox.mock.calls).toMatchObject([
 			["s", { action: "edit", event_id: "evt_1", expected_version: 0 }],
-			["s", { action: "steer", event_id: "evt_1" }],
+			["s", { action: "steer", event_id: "evt_1", expected_turn_id: "run-a" }],
 			["s", { action: "withdraw", event_id: "evt_1" }],
 		]);
 		expect(stop).not.toHaveBeenCalled();

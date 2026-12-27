@@ -24,6 +24,29 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+test("停止执行和断开桌面委派使用不同的清理范围", async () => {
+	const child = new Worker();
+	const stop = vi.fn();
+	const tools = new DesktopTools(
+		api,
+		() => child,
+		async () => undefined,
+		{
+			workspace: () => "/work",
+			run: vi.fn(),
+			stop,
+		},
+	);
+	await tools.request({ op: "skydive" });
+	const cancel = tools.request({ op: "cancel" });
+	child.emit("message", { id: 1, data: null });
+	await cancel;
+	child.emit("message", { abort: 2 });
+	await tools.request({ op: "disconnect" });
+	expect(stop.mock.calls).toEqual([["cancel"], ["cancel"], ["disconnect"]]);
+	child.emit("exit");
+});
+
 test("只从原生选择器取路径，取消扩展选择保留绑定，取消执行的回执不会串给执行请求", async () => {
 	const child = new Worker();
 	const choose = vi

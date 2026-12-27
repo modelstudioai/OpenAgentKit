@@ -200,7 +200,10 @@ function ApprovalRequest({
 		setError(null);
 		try {
 			if (result === "draft") await onDenyAndDraft?.(approval);
-			else await onDecision({ batch_id: approval.batch_id, call_id: approval.call_id, result });
+			else {
+				const { batch_id, call_id, request_event_id } = approval;
+				await onDecision({ batch_id, call_id, result, ...(request_event_id ? { request_event_id } : {}) });
+			}
 		} catch {
 			setError("submitFailed");
 		} finally {

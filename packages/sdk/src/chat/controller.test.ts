@@ -397,7 +397,12 @@ describe("chat controller", () => {
 		const submission = f.controller.submitApproval({ batch_id: "b1", call_id: "c1", result });
 		f.ready();
 		await submission;
-		expect(f.submitToolApproval).toHaveBeenCalledWith("s1", { batch_id: "b1", call_id: "c1", result });
+		expect(f.submitToolApproval).toHaveBeenCalledWith("s1", {
+			batch_id: "b1",
+			call_id: "c1",
+			result,
+			request_event_id: "r1",
+		});
 		expect(f.controller.getSnapshot().approvals[0]?.status).toBe("submitted");
 		expect(f.controller.getSnapshot().phase).toBe("requires_action");
 		await expect(f.controller.send("new turn")).rejects.toThrow("等待工具审批");
@@ -451,6 +456,20 @@ describe("chat controller", () => {
 });
 
 describe("approval review identity", () => {
+	it("旧审批事件不能借用下一轮同名的批次和调用", async () => {
+		const f = fixture();
+		f.setApprovals(pending);
+		const submission = f.controller.submitApproval({
+			batch_id: "b1",
+			call_id: "c1",
+			request_event_id: "old",
+			result: "allow",
+		});
+		f.ready();
+		await expect(submission).rejects.toThrow("审批请求已变化");
+		expect(f.submitToolApproval).not.toHaveBeenCalled();
+		f.controller.dispose();
+	});
 	it("审批提交期间换轮并复用批次与调用 ID，旧响应不能覆盖新审批", async () => {
 		const f = fixture();
 		f.setApprovals(pending);

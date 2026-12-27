@@ -14,6 +14,7 @@ import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
 
 const isMainStatus = (event: SessionEvent) => event.type === "session_status" && !threadIdOf(event);
+const isMainUser = (event: SessionEvent) => event.type === "message" && event.role === "user" && !threadIdOf(event);
 const isApprovalEvent = (event: SessionEvent) =>
 	isMainStatus(event) || event.type === "tool_approval_request" || event.type === "tool_approval_response";
 
@@ -36,13 +37,27 @@ function latestApprovalStatus(
 	return newest;
 }
 
+/** 审批可以先于 running 到达。按主用户消息划分不同轮次，相同批次和调用标识不得继承旧决定。 */
+function approvalTimeline(history: SessionEvent[], versions: Map<string, SessionEvent>) {
+	const ordered: SessionEvent[] = [];
+	for (const event of history) {
+		if (isMainUser(event)) ordered.push(event);
+		else if (event.event_id && versions.has(event.event_id)) {
+			ordered.push(versions.get(event.event_id)!);
+			versions.delete(event.event_id);
+		}
+	}
+	return ordered.concat([...versions.values()]);
+}
+
 function reconcileApprovalHistory(
 	history: SessionEvent[],
 	before: SessionEvent[],
 	live: SessionEvent[],
 	latestBefore?: SessionEvent,
 ) {
-	const historicalIds = new Set(history.map((event) => event.event_id));
+	const historyEvents = history.filter(isApprovalEvent);
+	const historicalIds = new Set(historyEvents.map((event) => event.event_id));
 	if (before.some((event) => !event.event_id || !historicalIds.has(event.event_id))) throw snapshotConflict();
 	const versions = new Map<string, SessionEvent[]>();
 	const events = new Map<string, SessionEvent>();
@@ -53,7 +68,7 @@ function reconcileApprovalHistory(
 		versions.set(event.event_id, known);
 		events.set(event.event_id, mergeEventSnapshots(events.get(event.event_id), event));
 	}
-	for (const event of history) {
+	for (const event of historyEvents) {
 		if (!event.event_id) throw snapshotConflict();
 		const known = events.get(event.event_id);
 		// 历史重现已观察过的快照时，保留同一 SSE 连接上可证实的后续更新。
@@ -61,9 +76,9 @@ function reconcileApprovalHistory(
 		events.set(event.event_id, known ? reconcileUnorderedSnapshot(known, event) : event);
 	}
 
-	const latest = latestApprovalStatus(history, before, live, latestBefore);
+	const latest = latestApprovalStatus(historyEvents, before, live, latestBefore);
 	const latestStatus = latest?.event_id ? events.get(latest.event_id) : latest;
-	return { approvals: deriveApprovalState([...events.values()], latestStatus), latestStatus };
+	return { approvals: deriveApprovalState(approvalTimeline(history, events), latestStatus), latestStatus };
 }
 
 @Injectable()
@@ -127,7 +142,7 @@ export class SessionHistoryService {
 			if (signal?.aborted) throw new DOMException("已取消", "AbortError");
 			if (overflow) throw new KitError("provider_error", "审批刷新期间事件过多，请重新查询", { retryable: true });
 			return {
-				...reconcileApprovalHistory(history.filter(isApprovalEvent), before, live, latestBefore),
+				...reconcileApprovalHistory(history, before, live, latestBefore),
 				events: history,
 			};
 		} finally {

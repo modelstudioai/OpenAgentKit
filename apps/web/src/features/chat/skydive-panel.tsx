@@ -19,12 +19,12 @@ import {
 	ShieldQuestion,
 	Unlink2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { type SkyCommand, type SkyEvent, type SkyState, skydiveHost } from "../../lib/host";
 import { isSkydiveWorkspace, type LocalWorkspace } from "../../lib/local-tools";
 import { createSkydiveMedia } from "../../lib/skydive-voice";
-import { createDelegation, createVisionRequests } from "./skydive-runtime";
+import { createDelegation, createVisionRequests, createVoiceContext } from "./skydive-runtime";
 import { useSkydiveSteer } from "./use-screen-steer";
 import type { Collaboration } from "./use-steer";
 
@@ -93,6 +93,7 @@ async function voiceTool(event: Event, p: Props, s: SkyState, request: Request) 
 				op: event.name === "desktop" ? "task" : event.name === "adjust" ? "steer" : event.name,
 				text,
 				id: s.id,
+				control: s.control,
 			})) as SkyState;
 			return JSON.stringify({ phase: result.phase, summary: result.summary });
 		}
@@ -285,10 +286,17 @@ function usePanel(props: Props) {
 	const [visionIssue, setVisionIssue] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [invitation, invite] = useState<string>();
-	const [goal, setGoal] = useState("");
+	const [draft, setDraft] = useState<{ owner: string; text: string }>();
+	const owner = JSON.stringify([state.id, state.source, taskAction(state.phase).op]);
+	const goal = draft?.owner === owner ? draft.text : "";
+	const setGoal = (text: string) => setDraft(text ? { owner, text } : undefined);
 
 	const current = useRef({ props, state });
-	current.current.props = props;
+	const context = useMemo(() => createVoiceContext(() => current.current), []);
+	useLayoutEffect(() => {
+		current.current.props = props;
+		context.capture();
+	}, [props, context]);
 	const localState = useSyncExternalStore(local.controller.subscribe, local.controller.getSnapshot);
 	const request = useCallback((cmd: SkyCommand) => host!.request(session, cmd), [host, session]);
 	const delegation = useMemo(() => createDelegation(local), [local]);
@@ -299,7 +307,11 @@ function usePanel(props: Props) {
 				client,
 				session,
 				request,
-				invoke: (event) => voiceTool(event, current.current.props, current.current.state, request),
+				context: context.capture,
+				invoke: (event) =>
+					context.matches(event.name, event.context_id)
+						? voiceTool(event, current.current.props, current.current.state, request)
+						: Promise.resolve("任务或接管状态已变，原指令已取消，请等待用户重新指示，不要重试"),
 				onText: setNotice,
 				onReady: () => setVoiceReady(true),
 				onFailure: () => {
@@ -309,7 +321,7 @@ function usePanel(props: Props) {
 				},
 				onScreenError: () => setScreenError(true),
 			}),
-		[client, session, request],
+		[client, session, request, context],
 	);
 	const source = shareReady ? state.source : "";
 	useEffect(() => {
@@ -328,7 +340,7 @@ function usePanel(props: Props) {
 		setVisionIssue(false);
 		invite(undefined);
 		setNotice("");
-		setGoal("");
+		setDraft(undefined);
 		current.current.state = initial;
 		update(initial);
 		show(false);
@@ -350,10 +362,10 @@ function usePanel(props: Props) {
 			if (!next) return;
 			const previous = current.current.state;
 			if (previous.source !== next.source) media.share(false);
-			if (next.id !== previous.id || taskAction(next.phase).op !== taskAction(previous.phase).op) setGoal("");
 			if (next.id && next.id !== previous.id) show(true);
 			setVisionIssue(false);
 			current.current.state = next;
+			context.capture();
 			update(next);
 		}
 		async function infer(event: SkyEvent) {
@@ -377,7 +389,7 @@ function usePanel(props: Props) {
 					end();
 					break;
 				case "resume":
-					void request({ op: "resume", id: event.id ?? current.current.state.id }).catch(() => fail(true));
+					void request({ op: "resume", id: event.id, control: event.control }).catch(() => fail(true));
 					break;
 				case "invite":
 					invite(event.text ?? "");
@@ -411,7 +423,7 @@ function usePanel(props: Props) {
 			unsubscribe();
 			offline();
 		};
-	}, [host, session, request, end, clear, media, vision, show]);
+	}, [host, session, request, end, clear, media, vision, show, context]);
 	function start() {
 		fail(false);
 		invite(undefined);
@@ -434,9 +446,15 @@ function usePanel(props: Props) {
 				await delegation.toggle();
 				return;
 			}
-			const value = (await request({ op, id: state.id, text: goal, value: !state.automatic })) as SkyState;
-			if ((op === "task" || op === "steer") && current.current.state.id === state.id && value.phase !== "declined")
-				setGoal((draft) => (draft === goal ? "" : draft));
+			const value = (await request({
+				op,
+				id: state.id,
+				control: state.control,
+				text: goal,
+				value: !state.automatic,
+			})) as SkyState;
+			if ((op === "task" || op === "steer") && value.phase !== "declined")
+				setDraft((latest) => (latest === draft ? undefined : latest));
 		} catch {
 			if (current.current.state.id === state.id) fail(true);
 		}
@@ -457,6 +475,7 @@ function usePanel(props: Props) {
 		notice,
 		goal,
 		setGoal,
+		restore: draft && !goal ? () => setGoal(draft.text) : undefined,
 		invitation,
 		invite,
 		shareFailed,
@@ -499,6 +518,7 @@ export function SkydivePanel(props: Props) {
 		notice,
 		goal,
 		setGoal,
+		restore,
 		invitation,
 		invite,
 		shareFailed,
@@ -513,6 +533,7 @@ export function SkydivePanel(props: Props) {
 	const linked = isSkydiveWorkspace(localState);
 	const prompt = t(answering ? "sky.answer" : "sky.goal");
 	const action = taskAction(state.phase);
+	const tooLong = goal.length > 3000;
 	return (
 		<section className="mb-1 w-full min-w-0 space-y-1 text-[length:var(--kit-text-label)]" aria-label="Skydive">
 			<div className="flex flex-wrap items-center gap-1.5">
@@ -554,15 +575,21 @@ export function SkydivePanel(props: Props) {
 							</Button>
 						</div>
 					)}
+					{restore && (
+						<Button variant="outline" size="xs" onClick={restore}>
+							{t("sky.restoreDraft")}
+						</Button>
+					)}
 					<div className="flex flex-wrap items-center gap-2">
 						<Input
 							className="flex-1 basis-40"
 							aria-label={prompt}
 							placeholder={prompt}
 							value={goal}
+							aria-invalid={tooLong}
 							onChange={(e) => setGoal(e.target.value)}
 						/>
-						<Button disabled={!goal.trim()} onClick={() => void command(action.op)}>
+						<Button disabled={!goal.trim() || tooLong} onClick={() => void command(action.op)}>
 							{t(action.label)}
 						</Button>
 						{action.op === "steer" && (
@@ -571,6 +598,7 @@ export function SkydivePanel(props: Props) {
 							</Button>
 						)}
 					</div>
+					{tooLong && <p role="alert">{t("sky.tooLong")}</p>}
 					<SkyFeedback state={state} notice={notice} error={error} visionIssue={visionIssue} />
 				</Card>
 			)}

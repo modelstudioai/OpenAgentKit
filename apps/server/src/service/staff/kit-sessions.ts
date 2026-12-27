@@ -239,13 +239,14 @@ export class KitSessionService {
 	}
 
 	async inbox(subject: string, id: string, action?: InboxAction) {
+		const origin = action?.action === "steer" ? this.sessions.watchTurn(id, action.expected_turn_id) : undefined;
 		const authorize = () => this.authorizeInbox(subject, id, action?.action === "steer");
 		await authorize();
 		const update = this.gateway.updateInbox?.bind(this.gateway);
 		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
-		if (!action) return this.gateway.inbox(id);
+		if (!action) return this.sessions.readInbox(id);
 		await this.sessions.writeInbox(id, async () => {
-			if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize);
+			if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize, origin);
 			else await authorize();
 			await update(id, action, authorize);
 			if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
@@ -255,6 +256,8 @@ export class KitSessionService {
 
 	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
 		const { files, quota, sessions, usageLimits } = this;
+		const origin = input.delivery === "steer" ? sessions.watchTurn(sessionId, input.expected_turn_id) : undefined;
+		if (input.expected_turn_id && !origin) throw new KitError("invalid_request", "仅引导消息可以指定原轮次");
 		const row = await this.requireSession(subject, sessionId);
 		// 排队等候或加载附件期间，用户可能已结束协作或撤回文本偏好。
 		const authorize = () =>
@@ -287,6 +290,7 @@ export class KitSessionService {
 			},
 			authorize,
 			onProviderSend,
+			origin,
 		);
 		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
 	}

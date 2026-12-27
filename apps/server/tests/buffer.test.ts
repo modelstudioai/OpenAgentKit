@@ -28,6 +28,27 @@ describe("event buffer", () => {
 });
 
 describe("快照与传输游标", () => {
+	it("排队消息实际投递时只移动一次，原状态的游标、顺序和更新能力均保留", () => {
+		const registry = createEventBufferRegistry();
+		const pending: SessionEvent = {
+			...ev("b"),
+			role: "user",
+			metadata: { kit_delivery: "next_turn", ma_delivery: "pending" },
+		};
+		const delivered: SessionEvent = { ...pending, metadata: { kit_delivery: "next_turn" } };
+		const idle: SessionEvent = { event_id: "idle", type: "session_status", metadata: { status: "idle" } };
+		const buffer = registry.seed("s", [ev("a"), pending]);
+		const cursor = registry.append("s", idle)!.cursor;
+		const sent = registry.append("s", delivered)!.cursor;
+		registry.append("s", ev("answer"));
+		registry.append("s", pending);
+		registry.append("s", delivered);
+		expect(buffer.events.map((e) => e.event_id)).toEqual(["a", "idle", "b", "answer"]);
+		expect(buffer.latest.get(buffer.positions.get("idle")!)).toBe(cursor);
+		expect(buffer.latest.get(buffer.positions.get("b")!)).toBe(sent);
+		registry.append("s", { ...idle, metadata: { status: "running" } });
+		expect(buffer.events[1]).toMatchObject({ event_id: "idle", metadata: { status: "running" } });
+	});
 	it("同 ID 更新原位置但记录新的变更证据，完整重复幂等", () => {
 		const registry = createEventBufferRegistry();
 		const first = registry.append("s", ev("e"))!;

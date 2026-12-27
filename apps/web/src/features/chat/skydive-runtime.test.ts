@@ -1,7 +1,26 @@
+import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { expect, it, vi } from "vitest";
 import type { LocalWorkspace } from "../../lib/local-tools";
-import { createDelegation, createVisionRequests } from "./skydive-runtime";
+import { createDelegation, createVisionRequests, createVoiceContext } from "./skydive-runtime";
+
+it("语音控制按桌面和云端分别判断，普通进度不切换任务，未知或已过期的代次不执行", () => {
+	const state = { id: "a", control: 1, source: "报表", phase: "running", automatic: false, summary: "" };
+	const chat = { phase: "running", providerTurn: { status: "active", startEventId: "m1" } } as UseChatResult;
+	const scope = createVoiceContext(() => ({ state, props: { chat } }));
+	const old = scope.capture();
+	state.phase = "checking";
+	expect(scope.capture()).toBe(old);
+	chat.providerTurn = { status: "active", startEventId: "m2" };
+	expect(scope.matches("steer", old)).toBe(false);
+	expect(scope.matches("pause", old)).toBe(true);
+	const current = scope.capture();
+	state.control++;
+	expect(scope.matches("pause", current)).toBe(false);
+	expect(scope.matches("steer", current)).toBe(true);
+	expect(scope.matches("adjust")).toBe(false);
+	expect(scope.matches("delegate")).toBe(false);
+});
 
 it("接管对两条在途推理逐项发出取消，旧响应不得回填到恢复的任务", async () => {
 	const signals: AbortSignal[] = [];

@@ -415,7 +415,11 @@ function chatApprovalGroup(
 
 function chatSessionIds(chat: UseChatResult, canExecute: boolean, id: string | null) {
 	const writableSession = canExecute ? id : null;
-	return { writableSession, liveSession: chat.connection === "connected" ? writableSession : null };
+	return {
+		writableSession,
+		liveSession: chat.connection === "connected" ? writableSession : null,
+		expectedTurnId: chat.providerTurn?.status === "active" ? chat.providerTurn.startEventId : undefined,
+	};
 }
 function draftEnabled(sessionId: string | null, canSend: boolean, updatingInbox: boolean) {
 	return !updatingInbox && (sessionId === null || canSend);
@@ -798,8 +802,9 @@ function ChatView({
 		branding,
 		...account,
 	};
-	const { writableSession, liveSession } = chatSessionIds(chat, canExecute, readableSessionId);
+	const { writableSession, liveSession, expectedTurnId } = chatSessionIds(chat, canExecute, readableSessionId);
 	const queue = useSessionInbox(client, writableSession, chat.turnRunning, {
+		expectedTurnId,
 		connected: !!liveSession,
 		quotaBlocked: !!quotaError,
 		onQuotaExceeded: setQuotaError,

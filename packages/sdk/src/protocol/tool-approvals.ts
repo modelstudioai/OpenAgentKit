@@ -12,6 +12,8 @@ import { isCloudRead, matchFileWrite, WriteTargetSchema, writeScope } from "./wr
 export const ToolApprovalDecisionSchema = z.object({
 	batch_id: z.string().min(1),
 	call_id: z.string().min(1),
+	/** 调用方实际确认的请求事件。兼容缺少事件 ID 的旧调用。 */
+	request_event_id: z.string().min(1).optional(),
 	result: z.enum(["allow", "deny"]),
 	deny_message: z.string().trim().max(200).optional(),
 });

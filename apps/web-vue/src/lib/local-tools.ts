@@ -406,6 +406,7 @@ export async function denyAndDraft(approval: ChatToolApproval, review: LocalDraf
 		await review.submit({
 			batch_id: approval.batch_id,
 			call_id: approval.call_id,
+			...(approval.request_event_id ? { request_event_id: approval.request_event_id } : {}),
 			result: "deny",
 			deny_message: t("writeTarget.deny"),
 		});
