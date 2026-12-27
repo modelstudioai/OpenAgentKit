@@ -2,6 +2,7 @@
 
 import { createSessionStore } from "@openagentkit/sdk/chat";
 import { KitError } from "@openagentkit/sdk/protocol";
+import type { ChatProvider } from "@openagentkit/sdk/providers";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import { createRequest } from "@openagentkit/sdk/request";
@@ -20,6 +21,7 @@ import { QuotaBanner } from "../usage/quota-banner";
 import { ExperienceAddMenu } from "./experience-add-menu";
 import { ExperienceSender } from "./experience-sender";
 import { InboxPanel } from "./inbox";
+import { useConversationAccess } from "./use-conversation-access";
 import { useSkydiveSteer } from "./use-screen-steer";
 import { useSteer } from "./use-steer";
 
@@ -103,6 +105,10 @@ it("SSE 重连只恢复查询，保留投递锁和原回执，切换会话后隔
 			expect(await pending).toBe(true);
 		});
 		expect(queue.notice).toBe("queued");
+		const previousSubmit = queue.submit;
+		await render("s", false);
+		expect(await previousSubmit({ delivery: "next_turn", text: "断线前的延迟回调" })).toBe(false);
+		await render("s", true);
 		expect(sendMessage).toHaveBeenCalledOnce();
 		await act(async () => {
 			pending = submit();
@@ -120,6 +126,82 @@ it("SSE 重连只恢复查询，保留投递锁和原回执，切换会话后隔
 	} finally {
 		await act(async () => root.unmount());
 		node.remove();
+	}
+});
+
+it.each([503, 403])("聚焦读取会话返回 %i，只有临时失败能沿用同会话在途回执", async (status) => {
+	vi.useFakeTimers();
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const write = pauseRequest();
+	const read = pauseRequest();
+	let attempts = 0;
+	let writes = 0;
+	const fetchImpl: typeof fetch = async (url, init) => {
+		if (init?.method === "POST") {
+			writes++;
+			await write.promise;
+			return Response.json({ data: { session_id: "s", accepted: true, event_ids: ["guide"], turn_unconfirmed: true } });
+		}
+		if (String(url).endsWith("/inbox")) return Response.json({ data: { items: [] } });
+		if (++attempts === 2) return new Response(null, { status });
+		if (attempts === 3) await read.promise;
+		return Response.json({ data: { session_id: "s", permission: "write" } });
+	};
+	const client = createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl }));
+	const provider: ChatProvider = {
+		...client,
+		stream: async (sessionId, options) => {
+			options?.onReady?.({ sessionId, replayed: 0 });
+			await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve()));
+		},
+	};
+	const accessInput = { client, provider, sessionId: "s", reloadAgents: vi.fn(), reloadSessions: vi.fn() };
+	let access!: ReturnType<typeof useConversationAccess>;
+	let queue!: ReturnType<typeof useSessionInbox>;
+	function View() {
+		access = useConversationAccess(accessInput);
+		queue = useSessionInbox(client, access.receiptSessionId, true, {
+			connected: access.canExecute && access.chat.connected,
+			expectedTurnId: "r",
+			expectedTurnBoundary: null,
+			expectedTurnInputId: "i",
+		});
+		return access.readableSessionId ? <InboxPanel queue={queue} /> : null;
+	}
+	const focus = () =>
+		act(async () => {
+			window.dispatchEvent(new Event("focus"));
+			await vi.advanceTimersByTimeAsync(301);
+		});
+	const input = { delivery: "steer", text: "补充一次" } as const;
+	let pending!: Promise<boolean>;
+	try {
+		await act(async () => root.render(<View />));
+		const submit = queue.submit;
+		await act(async () => {
+			pending = submit(input);
+		});
+		expect(writes).toBe(1);
+		await focus();
+		expect(access.canExecute).toBe(false);
+		expect(access.receiptSessionId).toBe(status === 503 ? "s" : null);
+		await focus();
+		expect(access.canExecute).toBe(false);
+		expect(await queue.submit(input)).toBe(false);
+		await act(async () => read.resolve());
+		expect(access.canExecute).toBe(true);
+		expect(queue.busy).toBe(status === 503);
+		await act(async () => {
+			write.resolve();
+			expect(await pending).toBe(status === 503);
+		});
+		expect(node.textContent?.includes(zh.inbox.turnUnconfirmed)).toBe(status === 503);
+		expect(writes).toBe(1);
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+		vi.useRealTimers();
 	}
 });
 

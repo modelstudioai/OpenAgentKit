@@ -3,7 +3,7 @@ import type { SessionEvent } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 import { fixture } from "./helpers/yaml-draft.ts";
 
-it("SQLite 重开后状态原位复用且 B 回显迟到，两种旧引导都不能投给 B，核实新轮后恢复", async () => {
+it.each([false, true])("SQLite 重开后，状态复用且 B 回显迟到时拒绝两种旧引导（纯 SSE 重连 %s）", async (reconnect) => {
 	const t = await fixture();
 	const { catalog, kitSessions, gateway, buffers } = t.services;
 	try {
@@ -28,20 +28,39 @@ it("SQLite 重开后状态原位复用且 B 回显迟到，两种旧引导都不
 		};
 		const start = async (text: string, delivery?: "next_turn") =>
 			(await kitSessions.send("owner", id, { text, delivery })).event_ids[0]!;
-		const a = await start("多智能体 A");
+		const prior = reconnect ? await start("多智能体 P") : undefined;
+		const a = await start("多智能体 A", reconnect ? "next_turn" : undefined);
 		const b = await start("多智能体 B", "next_turn");
 		const hint = await start("只给 A 的补充", "next_turn");
-		// 发送已经返回且没有浏览器订阅，后台泵应在收到 A 的终态时独立保存摘要。
-		await gateway.interrupt(id);
-		await vi.waitFor(() => expect(buffers.get(id)?.positions.has(b)).toBe(true));
-
+		// P 执行中断线。只重开实时订阅，不能为读取摘要主动拉取全量历史。
+		const { sessions, sessionIndex } = t.services;
+		if (reconnect) {
+			await sessions.closeStreams();
+			await sessionIndex.saveEndedInputHash(id, null, "f".repeat(64));
+		}
+		const history = vi.spyOn(gateway, "listEvents");
+		const subscription = reconnect ? sessions.openStream(id) : undefined;
+		try {
+			if (subscription) {
+				await subscription.next();
+				await gateway.interrupt(id);
+				await vi.waitFor(() => expect(buffers.get(id)?.positions.has(a)).toBe(true));
+				expect(await sessionIndex.lastEndedInputHash(id)).toBe("f".repeat(64));
+			}
+			await gateway.interrupt(id);
+			await vi.waitFor(() => expect(buffers.get(id)?.positions.has(b)).toBe(true));
+			expect(history).not.toHaveBeenCalled();
+		} finally {
+			await subscription?.return(undefined);
+		}
+		// 普通发送返回后的后台流与纯订阅都要保存 A 的终态，关停需等写入完成。
+		await sessions.closeStreams();
 		const digest = createHash("sha256").update(a).digest("hex");
-		await vi.waitFor(async () => expect(await t.services.sessionIndex.lastEndedInputHash(id)).toBe(digest));
+		expect(await sessionIndex.lastEndedInputHash(id)).toBe(digest);
 		// 另一条旧连接仍基于空值提交，不得覆盖已经记下的 A。
 		await t.services.sessionIndex.saveEndedInputHash(id, null, "0".repeat(64));
 
 		// 仅远端 Provider 的会话与队列存续。重开同一 SQLite 文件，重建所有本地服务与缓冲区。
-		await t.services.sessions.closeStreams();
 		await t.restart();
 		const { gateway: remote, kitSessions: restarted } = t.services;
 		remote.getSession = gateway.getSession;
@@ -49,12 +68,19 @@ it("SQLite 重开后状态原位复用且 B 回显迟到，两种旧引导都不
 		remote.inbox = gateway.inbox;
 		const user = (event_id: string): SessionEvent => ({ type: "message", role: "user", event_id });
 		const run: SessionEvent = { type: "session_status", event_id: "run", metadata: { status: "running" } };
-		remote.listEvents = async () => ({ events: [user(a), run], next_page_token: null });
+		const previous = prior
+			? [user(prior), { ...run, event_id: "run-p" }, { ...run, event_id: "end-p", metadata: { status: "idle" } }]
+			: [];
+		remote.listEvents = async () => ({ events: [...previous, user(a), run], next_page_token: null });
 		const send = vi.fn(gateway.sendMessage);
 		remote.sendMessage = send;
 		const update = vi.fn(gateway.updateInbox!);
 		remote.updateInbox = update;
-		const target = { expected_turn_id: "run", expected_turn_boundary: null, expected_turn_input_id: a };
+		const target = {
+			expected_turn_id: "run",
+			expected_turn_boundary: prior ? "end-p" : null,
+			expected_turn_input_id: a,
+		};
 		const outcome = (request: Promise<unknown>) =>
 			request.then(
 				() => "accepted",
@@ -71,7 +97,7 @@ it("SQLite 重开后状态原位复用且 B 回显迟到，两种旧引导都不
 
 		await t.services.sessions.closeStreams();
 		const end: SessionEvent = { type: "session_status", event_id: "end", metadata: { status: "idle" } };
-		remote.listEvents = async () => ({ events: [user(a), end, user(b), run], next_page_token: null });
+		remote.listEvents = async () => ({ events: [...previous, user(a), end, user(b), run], next_page_token: null });
 		const fresh = { expected_turn_id: "run", expected_turn_boundary: "end", expected_turn_input_id: b };
 		await restarted.send("owner", id, { text: "新指令", delivery: "steer", ...fresh });
 		await restarted.inbox("owner", id, { action: "steer", event_id: hint, ...fresh });

@@ -712,6 +712,8 @@ export class UsageAccountingService {
 			const [row] = rows;
 			if (rows.length !== 1 || !row?.previous_status || row.event_ids !== match.event_ids) return;
 			const marker = JSON.parse(row.previous_status) as unknown[];
+			// 后续操作只更新计量依据。覆盖第八项前保留原回执的提示，供幂等重放。
+			if (marker[7] === "turn_unconfirmed") marker[8] = true;
 			marker[7] = action;
 			await this.db.write((manager) =>
 				manager.update(

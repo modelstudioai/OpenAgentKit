@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createTurnInputTracker } from "@openagentkit/sdk/chat";
 import {
 	type Inbox,
+	isProviderRunning,
 	isSessionRemovedStatus,
 	KitError,
 	reconcileSnapshotHistory,
@@ -129,7 +130,10 @@ class QueueHandoff {
 class SessionPump {
 	// 水合会替换历史缓冲区，但不会撤销此连接已经看见的主轮终态。
 	endedTurns = 0;
-	endedInputHash: string | null = null;
+	endedInputHash?: string | null;
+	// 纯订阅不主动水合。主轮运行和结束时间仅用于排除明显过期的终态重放。
+	liveRunAt?: number;
+	private liveEndAt = -Infinity;
 	resuming = false;
 	readonly controller = new AbortController();
 	readonly connected = deferred();
@@ -141,7 +145,7 @@ class SessionPump {
 	error?: KitError;
 	lastStatus?: string;
 	readonly queue = new QueueHandoff();
-	readonly inputs = createTurnInputTracker();
+	inputs = createTurnInputTracker();
 	detachTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(readonly sessionId: string) {
@@ -150,6 +154,13 @@ class SessionPump {
 			() => this.connected.reject(new DOMException("已取消", "AbortError")),
 			{ once: true },
 		);
+	}
+
+	acceptLiveEnd(event: SessionEvent) {
+		const at = Date.parse(event.created_at ?? "");
+		if (at <= this.liveEndAt || at < (this.liveRunAt ?? -Infinity)) return false;
+		if (Number.isFinite(at)) this.liveEndAt = at;
+		return true;
 	}
 
 	async waitForConnection(signal?: AbortSignal) {
@@ -247,7 +258,7 @@ class SessionSubscription {
 export type SettledTurn = string | { resumedTerminal: string };
 
 interface EndedInputWrite {
-	previous: string | null;
+	previous: string | null | undefined;
 	hash: string;
 	saving?: Promise<void>;
 }
@@ -329,8 +340,10 @@ export class SessionStreams {
 		// 连续切轮时按同会话顺序保存，不阻塞 SSE。写失败保留未确认值，重连或关停时再核对。
 		write.saving ??= (async () => {
 			try {
-				while (write.previous !== write.hash) {
-					const hash = write.hash;
+				// 纯订阅首次看到完整轮次后才读旧值；null 表示已核实之前没有记录。
+				if (write.previous === undefined) write.previous = await index.lastEndedInputHash(sessionId);
+				while (write.previous !== undefined && write.previous !== write.hash) {
+					const hash: string = write.hash;
 					await index.saveEndedInputHash(sessionId, write.previous, hash);
 					write.previous = hash;
 				}
@@ -340,6 +353,19 @@ export class SessionStreams {
 			}
 		})();
 		return write.saving;
+	}
+
+	private observeInput(pump: SessionPump, event: SessionEvent, ended: boolean) {
+		if (!pump.hydrated && isProviderRunning(sessionStatusOf(event)))
+			pump.liveRunAt ??= Date.parse(event.created_at ?? "");
+		if (ended && !pump.hydrated) {
+			// 重连可能只收到正在执行的旧轮尾部。看到分界后，才用连续流中完整的运行和回显。
+			if (!pump.acceptLiveEnd(event)) return;
+			const knownStart = !pump.resuming || pump.endedTurns > 1;
+			if (knownStart && pump.liveRunAt !== undefined) this.rememberEndedInput(pump);
+			pump.liveRunAt = undefined;
+		} else if (ended) this.rememberEndedInput(pump);
+		pump.inputs.observe(event, true);
 	}
 
 	private rememberEndedInput(pump: SessionPump) {
@@ -540,11 +566,8 @@ export class SessionStreams {
 		pump.journal.append(event);
 		if (change) {
 			const ended = !threadIdOf(change.event) && this.runtime.eventEnded(change.event);
-			if (ended) {
-				pump.endedTurns++;
-				this.rememberEndedInput(pump);
-			}
-			if (pump.hydrated) pump.inputs.observe(change.event, true);
+			if (ended) pump.endedTurns++;
+			this.observeInput(pump, change.event, ended);
 			pump.queue.observe(change.event, ended);
 		}
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
@@ -591,8 +614,10 @@ export class SessionStreams {
 				snapshots.map(({ event }) => event),
 			);
 			pump.queue.restore(this.buffers.ensure(sessionId).events, this.runtime, pump.lastStatus);
+			// 完整历史包含此前的实时事件，重建跟踪器，保留读库过程中刚观察到的终态。
+			pump.inputs = createTurnInputTracker();
 			for (const { event } of snapshots) pump.inputs.observe(event);
-			pump.endedInputHash = endedInputHash;
+			pump.endedInputHash ??= endedInputHash;
 			pump.hydrated = true;
 			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined, false);
 		} finally {

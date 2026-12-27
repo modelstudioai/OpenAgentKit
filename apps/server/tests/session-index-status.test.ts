@@ -7,9 +7,9 @@ import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createKitServices } from "./helpers/services.ts";
 
-const close: (() => void)[] = [];
-afterEach(() => {
-	for (const fn of close.splice(0).reverse()) fn();
+const close: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+	for (const fn of close.splice(0).reverse()) await fn();
 });
 
 /** 索引状态由事件回放/水合回正（services/sessions.ts 的 onStatus 接线）；列表读取另有 stale-running 对账兜底。 */
@@ -17,9 +17,10 @@ async function setup() {
 	const directory = mkdtempSync(join(tmpdir(), "kit-index-status-"));
 	close.push(() => rmSync(directory, { recursive: true, force: true }));
 	const db = await openDatabase(directory);
-	close.push(() => db.close());
 	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, FIXTURE_MACHINE: "test-admin" });
 	const services = createKitServices(config, db);
+	// 先排空流上的索引和终态摘要，再关闭数据库。
+	close.push(() => services.close());
 	const { member } = await services.members.create(
 		{
 			username: "owner",

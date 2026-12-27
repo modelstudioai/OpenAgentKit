@@ -417,7 +417,6 @@ function chatSessionIds(chat: UseChatResult, canExecute: boolean, id: string | n
 	const writableSession = canExecute ? id : null;
 	const target = chat.phase === "running" && chat.providerTurn?.status === "active" ? chat.providerTurn : null;
 	return {
-		writableSession,
 		liveSession: chat.connection === "connected" ? writableSession : null,
 		expectedTurnId: target?.startEventId,
 		expectedTurnInputId: target?.inputEventId ?? null,
@@ -529,6 +528,7 @@ function ChatView({
 		revoked,
 		canExecute,
 		readableSessionId,
+		receiptSessionId,
 		reloadDetails,
 		refreshAccess,
 	} = useConversationAccess({
@@ -805,12 +805,12 @@ function ChatView({
 		branding,
 		...account,
 	};
-	const { writableSession, liveSession, expectedTurnId, expectedTurnBoundary, expectedTurnInputId } = chatSessionIds(
+	const { liveSession, expectedTurnId, expectedTurnBoundary, expectedTurnInputId } = chatSessionIds(
 		chat,
 		canExecute,
 		readableSessionId,
 	);
-	const queue = useSessionInbox(client, writableSession, chat.turnRunning, {
+	const queue = useSessionInbox(client, receiptSessionId, chat.turnRunning, {
 		expectedTurnId,
 		expectedTurnBoundary,
 		expectedTurnInputId,
@@ -820,7 +820,7 @@ function ChatView({
 	});
 	const { steer, onCollaboration } = useSteer(
 		client,
-		writableSession,
+		receiptSessionId,
 		sessionDetail,
 		reloadDetails,
 		() => push({ title: t("inbox.steerSaveFailed") }),

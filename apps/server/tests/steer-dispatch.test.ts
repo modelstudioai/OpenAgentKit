@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
-import { setup } from "./helpers/usage-limits.ts";
+import { setup, unlimited } from "./helpers/usage-limits.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 it.each(["messages", "inbox"] as const)(
@@ -70,7 +70,7 @@ it.each(["messages", "inbox"] as const)(
 	},
 );
 
-it.each(["换轮", "详情已结束", "仍在等待", "回读失败", "同轮"] as const)(
+it.each(["换轮", "详情已结束", "仍在等待", "回读失败", "队列读取失败", "同轮"] as const)(
 	"回执后的历史%s，成员重放保留原回执且不重复计费或 POST",
 	async (mode) => {
 		const f = await setup();
@@ -96,6 +96,7 @@ it.each(["换轮", "详情已结束", "仍在等待", "回读失败", "同轮"] 
 					.get("s")!
 					.push({ type: "message", role: "user", event_id: "guide", metadata: { ma_delivery: "pending" } });
 			}
+			if (mode === "队列读取失败") f.gateway.inbox = vi.fn().mockRejectedValueOnce(Error("offline"));
 			if (mode === "回读失败") vi.mocked(f.gateway.listEvents).mockRejectedValueOnce(Error("offline"));
 			return { event_ids: ["guide"] };
 		});
@@ -104,21 +105,36 @@ it.each(["换轮", "详情已结束", "仍在等待", "回读失败", "同轮"] 
 		const row = await f.store.request("s", "inbox:same");
 		expect(row?.status).toBe("accepted");
 		expect(JSON.parse(row!.previous_status!)[7]).toBe(mode === "同轮" ? "steer" : "turn_unconfirmed");
+		if (mode === "仍在等待") {
+			await f.service.confirmInboxAction("member_a", "s", "guide", "withdraw");
+			const updated = await f.store.request("s", "inbox:same");
+			expect(JSON.parse(updated!.previous_status!)[7]).toBe("withdraw");
+		}
 		await expect(f.make().runSend("s", input, undefined, send, undefined, target)).resolves.toEqual(result);
 		expect(send).toHaveBeenCalledOnce();
 	},
 );
 
-it("回执跨轮后仍带请求的 steer 标记，按新轮证据分月，不把新轮计入旧月", async () => {
+it.each(["已换轮", "历史未回显但仍在队列", "限量成员切轮复用状态 ID"])("引导回执%s，按新轮证据分月", async (mode) => {
 	const f = await setup();
+	const reuse = mode === "限量成员切轮复用状态 ID";
+	const waiting = mode === "历史未回显但仍在队列";
+	if (reuse) await f.service.setPolicy({ ...unlimited, monthly_tokens: 1000 }, "admin");
 	const a = await f.run("A");
+	const events = f.events.get("s")!;
+	const running = events.at(-1)!;
+	if (reuse) running.created_at = "2026-10-31T23:59:00.000Z";
 	f.time("2026-11-01T00:01:00.000Z");
 	const result = await f.service.runSend(
 		"s",
 		{ text: "补充", delivery: "steer", clientMessageId: "G" },
 		undefined,
 		async () => {
-			f.complete();
+			if (!waiting) f.complete();
+			else
+				f.gateway.inbox = vi.fn(f.gateway.inbox!).mockResolvedValueOnce({
+					items: [{ event_id: "G", text: "补充", version: 1, seq: 1, editable: true }],
+				});
 			return { event_ids: ["G"] };
 		},
 		undefined,
@@ -129,14 +145,17 @@ it("回执跨轮后仍带请求的 steer 标记，按新轮证据分月，不把
 			unchanged: () => true,
 		},
 	);
-	expect(result.turn_unconfirmed).toBe(true);
+	expect(result).toEqual({ event_ids: ["G"], turn_unconfirmed: true });
+	if (waiting) f.complete();
 	await f.service.member("member_a");
-	f.events
-		.get("s")!
-		.push(
-			{ event_id: "G", type: "message", role: "user", metadata: { kit_delivery: "steer", event_status: "completed" } },
-			{ event_id: "new", type: "session_status", metadata: { status: "running" } },
-		);
+	if (reuse) events.push({ ...running, created_at: "2026-11-01T00:01:01.000Z" });
+	events.push({
+		event_id: "G",
+		type: "message",
+		role: "user",
+		metadata: { kit_delivery: "steer", event_status: "completed" },
+	});
+	if (!reuse) events.push({ event_id: "new", type: "session_status", metadata: { status: "running" } });
 	f.complete("s", 300, 200, 5);
 	await f.service.member("member_a");
 	expect((await f.store.totals("member_a", "2026-10")).tokens).toBe(200);

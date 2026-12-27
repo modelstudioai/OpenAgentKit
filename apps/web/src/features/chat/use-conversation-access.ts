@@ -6,8 +6,12 @@ import { useSessionDetails } from "@openagentkit/sdk/sessions/hooks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 
+function accessDenied(code?: string) {
+	return code === "forbidden" || code === "not_found";
+}
+
 export function isConversationAccessError(error: unknown) {
-	return error instanceof KitError && (error.code === "forbidden" || error.code === "not_found");
+	return error instanceof KitError && accessDenied(error.code);
 }
 
 export function useConversationAccess({
@@ -26,16 +30,20 @@ export function useConversationAccess({
 	reloadSessions: () => void;
 }) {
 	const details = useSessionDetails({ client, sessionId });
-	const detail = !details.error && details.data?.session_id === sessionId ? details.data : null;
-	const historyOnly = detail?.history_only === true;
-	const readOnly = historyOnly || (sessionId ? detail?.permission : agentPermission) === "read";
+	const previous = details.data?.session_id === sessionId ? details.data : null;
+	const detail = details.readFailure ? null : previous;
+	const historyOnly = previous?.history_only === true;
+	const readOnly = historyOnly || (sessionId ? previous?.permission : agentPermission) === "read";
 	const [revocation, setRevocation] = useState<{ sessionId: string } | null>(null);
 	const blocked = revocation?.sessionId === sessionId ? revocation : null;
 	// 停用旧订阅，恢复权限后让 SDK 为同一会话创建新连接。
 	const chat = useChat({ sessionId: blocked ? null : (detail?.session_id ?? null), provider, historyOnly });
-	const streamRevoked = chat.streamError?.code === "forbidden" || chat.streamError?.code === "not_found";
+	const streamRevoked = accessDenied(chat.streamError?.code);
 	const revoked = streamRevoked || blocked !== null;
-	const canExecute = !readOnly && !revoked && !details.error;
+	const canExecute = !readOnly && !revoked && !details.readFailure;
+	// 临时读失败只保留同会话在途写入的回执归属，不能据此开流或发起新写入。
+	const receiptSessionId =
+		readOnly || revoked || details.readFailure === "other" ? null : (previous?.session_id ?? null);
 	const readableSessionId = revoked ? null : (detail?.session_id ?? null);
 	const reloadDetails = details.reload;
 	const attemptedSession = useRef<string | null>(null);
@@ -83,6 +91,7 @@ export function useConversationAccess({
 		revoked,
 		canExecute,
 		readableSessionId,
+		receiptSessionId,
 		reloadDetails,
 		refreshAccess,
 	};

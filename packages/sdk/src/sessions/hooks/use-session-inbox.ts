@@ -79,6 +79,10 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 		options.expectedTurnBoundary !== undefined &&
 		options.expectedTurnInputId !== null;
 	const scope = useRef<Scope | null>(null);
+	const online = useRef(connected);
+	useLayoutEffect(() => {
+		online.current = connected;
+	}, [connected]);
 	const [notice, setNotice] = useState<DeliveryResult | "error" | null>(null);
 	// SSE 暂断仅暂停读取和新操作。已发出的 HTTP 写入仍由原身份、原会话核对回执。
 	useLayoutEffect(() => {
@@ -148,7 +152,8 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	}, [notice, running]);
 	function writableScope(input: Delivery) {
 		const current = scope.current;
-		if (!connected || !current || current.client !== client || current.id !== id || current.writing) return;
+		if (!connected || !online.current || !current || current.client !== client || current.id !== id || current.writing)
+			return;
 		if (!steerReady && isSteer(input)) return;
 		if (queueBlocked && isQueued(input)) return;
 		if (quotaBlocked && ("delivery" in input || input.action === "steer")) return;

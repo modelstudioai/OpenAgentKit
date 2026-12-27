@@ -160,6 +160,12 @@ export class SessionHistoryService {
 			);
 		});
 		if (!candidate || !this.gateway.inbox) return;
+		return this.inboxIds(sessionId);
+	}
+
+	/** 引导回执可能先于用户回显到达，必须独立核对实际等待队列。 */
+	async inboxIds(sessionId: string) {
+		if (!this.gateway.inbox) throw new KitError("provider_error", "当前服务暂不支持等待队列");
 		const { items } = await this.gateway.inbox(sessionId);
 		return new Set(items.map((item) => item.event_id));
 	}

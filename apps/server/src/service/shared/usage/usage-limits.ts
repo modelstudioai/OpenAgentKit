@@ -889,7 +889,7 @@ export class UsageLimitService {
 			const marker = JSON.parse(previous.previous_status ?? "[]") as unknown[];
 			return {
 				event_ids: JSON.parse(previous.event_ids) as string[],
-				...(marker[7] === "turn_unconfirmed" && { turn_unconfirmed: true }),
+				...((marker[7] === "turn_unconfirmed" || marker[8] === true) && { turn_unconfirmed: true }),
 			};
 		}
 		throw this.uncertainSendError();
@@ -1017,7 +1017,10 @@ export class UsageLimitService {
 			const { events, latestStatus } = await this.history(sessionId, timeout).catch(() => {
 				throw conflict();
 			});
-			const pending = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events), timeout).catch(() => {
+			const pending = await this.bounded(
+				receipt ? this.sessionHistory.inboxIds(sessionId) : this.sessionHistory.waitingInputs(sessionId, events),
+				timeout,
+			).catch(() => {
 				throw conflict();
 			});
 			// 对刚转为引导的原等待项，Provider 可能仍返回 next_turn。仅在核对原主输入时排除该回执。
@@ -1219,7 +1222,8 @@ export class UsageLimitService {
 			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
 			await authorize?.();
 			if (delivery === "steer" && continuation && previousStatus) {
-				const marker = JSON.parse(previousStatus) as unknown[];
+				// 限量检查只记录状态。引导须保留原主输入，以区分跨轮复用的运行状态 ID。
+				const marker = JSON.parse(turn?.marker ?? previousStatus) as unknown[];
 				marker[7] = "steer";
 				previousStatus = JSON.stringify(marker);
 			}
