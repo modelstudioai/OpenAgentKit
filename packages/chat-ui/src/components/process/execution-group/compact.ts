@@ -16,8 +16,17 @@ export function reasoningKey(part: Extract<Step, { type: "reasoning" }>, previou
 	return `reasoning:${after}:${part.startedAt ?? ""}`;
 }
 
+// 有些快照只在回合结束时给思考补终态。后续已有工具或正文时，不再将旧思考当作当前进度。
+// 仅调整展示，不改 SDK 分片，失败、中断和仍在运行的并发工具均保留。
+export function compactSteps(parts: Step[], ended: boolean): Step[] {
+	const tail = ended ? undefined : parts.at(-1);
+	return parts.map((part) =>
+		part.type === "reasoning" && part.status === "streaming" && part !== tail ? { ...part, status: undefined } : part,
+	);
+}
+
 // 只映射已知动作，不将工具名、参数或思考正文拼入折叠摘要。
-function activity(step: Step, strings: ExecutionGroupStrings) {
+function activity(step: Step, strings: Required<ExecutionGroupStrings>) {
 	if (step.type === "reasoning") return strings.thinking;
 	switch (step.name) {
 		case "read":
@@ -46,7 +55,7 @@ function activity(step: Step, strings: ExecutionGroupStrings) {
 	}
 }
 
-function activeLabel(active: Step[], strings: ExecutionGroupStrings, pendingApprovalIds?: readonly string[]) {
+function activeLabel(active: Step[], strings: Required<ExecutionGroupStrings>, pendingApprovalIds?: readonly string[]) {
 	if (active.some((part) => part.type === "tool" && part.name === "kit_ask_user")) return strings.answer;
 	if (active.some((part) => part.type === "tool" && pendingApprovalIds?.includes(part.toolId))) return strings.confirm;
 	return active.length === 1 ? activity(active[0]!, strings) : strings.processing;
@@ -55,7 +64,7 @@ function activeLabel(active: Step[], strings: ExecutionGroupStrings, pendingAppr
 /** 仅汇总当前执行组。步骤之间的短暂空档继续显示进度，失败和中断不被成功步骤覆盖。 */
 export function compactSummary(
 	parts: Step[],
-	strings: ExecutionGroupStrings,
+	strings: Required<ExecutionGroupStrings>,
 	streamingTail: boolean,
 	pendingApprovalIds?: readonly string[],
 ) {

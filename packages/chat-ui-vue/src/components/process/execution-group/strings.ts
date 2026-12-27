@@ -6,21 +6,21 @@ export interface ExecutionGroupStrings {
 	interrupted: string;
 	done: string;
 	aria: string;
-	thinking: string;
-	reading: string;
-	writing: string;
-	searching: string;
-	command: string;
-	processing: string;
-	answer: string;
-	confirm: string;
-	failureCount: string;
-	stopped: string;
-	viewProcess: string;
-	viewThinking: string;
+	thinking?: string;
+	reading?: string;
+	writing?: string;
+	searching?: string;
+	command?: string;
+	processing?: string;
+	answer?: string;
+	confirm?: string;
+	failureCount?: string;
+	stopped?: string;
+	viewProcess?: string;
+	viewThinking?: string;
 }
 
-const executionGroupStrings: KitStringTable<ExecutionGroupStrings> = {
+const executionGroupStrings: KitStringTable<Required<ExecutionGroupStrings>> = {
 	"zh-CN": {
 		running: "正在执行",
 		failed: "执行出错",

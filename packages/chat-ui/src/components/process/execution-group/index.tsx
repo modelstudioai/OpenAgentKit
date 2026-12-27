@@ -6,7 +6,14 @@ import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ProcessDots } from "../step/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
 import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
-import { compactArrow, compactDuration, compactSummary, compactTrigger, reasoningKey } from "./compact.ts";
+import {
+	compactArrow,
+	compactDuration,
+	compactSteps,
+	compactSummary,
+	compactTrigger,
+	reasoningKey,
+} from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 type ProcessPart = Extract<MessagePart, { type: "reasoning" }> | Extract<MessagePart, { type: "tool" }>;
@@ -107,7 +114,7 @@ function DetailedSummary({
  * 头部显示运行状态与耗时；步骤沿左侧竖线排成时间线。正文（text 分片）不属于容器。
  */
 export function ExecutionGroup({
-	parts,
+	parts: inputParts,
 	processDisplay,
 	pendingApprovalIds,
 	createdAt,
@@ -130,7 +137,8 @@ export function ExecutionGroup({
 	strings?: Partial<ExecutionGroupStrings>;
 }) {
 	const locale = useKitLocale();
-	const strings = resolveStrings(executionGroupStrings, locale, stringsOverride);
+	const strings = resolveStrings<Required<ExecutionGroupStrings>>(executionGroupStrings, locale, stringsOverride);
+	const parts = processDisplay === "compact" ? compactSteps(inputParts, ended) : inputParts;
 	const sources = sourceSummary(parts, toolSummaryStrings[locale]);
 	const state = executionState(parts);
 	const running = state === "running";

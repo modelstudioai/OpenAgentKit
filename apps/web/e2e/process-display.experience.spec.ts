@@ -18,6 +18,8 @@ test("执行过程偏好：历史即时切换、刷新、审批与草稿", async
 		await expect(option).toBeInViewport({ ratio: 0.99 });
 		if (mode === "compact") await page.screenshot({ path: info.outputPath("settings.png"), animations: "disabled" });
 		await option.click();
+		await expect(trigger).toBeHidden();
+		await expect(page.getByTestId("sidebar-user-trigger")).toBeFocused();
 		if (isMobile) await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
 	};
 	const input = page.getByLabel("消息输入");

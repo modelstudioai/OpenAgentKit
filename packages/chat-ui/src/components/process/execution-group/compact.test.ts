@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compactSummary } from "./compact.ts";
+import { compactSteps, compactSummary } from "./compact.ts";
 import strings from "./strings.ts";
 
 const zh = strings["zh-CN"];
@@ -12,6 +12,14 @@ it("按调用区分审批，混合失败与并发时保留异常，不展示原�
 	expect(compactSummary([read, { ...read, toolId: "read-3" }], zh, true).label).toBe("正在处理…");
 	expect(compactSummary([{ ...read, name: "private_extension" }], zh, true).label).toBe("正在处理…");
 	expect(compactSummary([{ ...read, name: "kit_ask_user" }], zh, true).label).toBe("等待回答");
+});
+
+it("思考没有独立结束帧时，进度跟随新步骤，正文出现后转为历史", () => {
+	const thought = { type: "reasoning", text: "…", status: "streaming" } as const;
+	expect(compactSummary(compactSteps([thought], false), zh, true).label).toBe("正在思考…");
+	expect(compactSummary(compactSteps([thought, read], false), zh, true).label).toBe("正在读取文件…");
+	expect(compactSummary(compactSteps([thought], true), zh, false).label).toBe("查看思考");
+	expect(thought.status).toBe("streaming");
 });
 
 it("步骤间隙保留进度，中断与失败不能显示为普通历史", () => {

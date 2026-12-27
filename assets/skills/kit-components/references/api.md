@@ -4229,18 +4229,18 @@ import type { ExecutionGroupStrings } from "@openagentpack/kit-chat-ui";
 | `interrupted` | 是 | `string` |
 | `done` | 是 | `string` |
 | `aria` | 是 | `string` |
-| `thinking` | 是 | `string` |
-| `reading` | 是 | `string` |
-| `writing` | 是 | `string` |
-| `searching` | 是 | `string` |
-| `command` | 是 | `string` |
-| `processing` | 是 | `string` |
-| `answer` | 是 | `string` |
-| `confirm` | 是 | `string` |
-| `failureCount` | 是 | `string` |
-| `stopped` | 是 | `string` |
-| `viewProcess` | 是 | `string` |
-| `viewThinking` | 是 | `string` |
+| `thinking` | 否 | `string \| undefined` |
+| `reading` | 否 | `string \| undefined` |
+| `writing` | 否 | `string \| undefined` |
+| `searching` | 否 | `string \| undefined` |
+| `command` | 否 | `string \| undefined` |
+| `processing` | 否 | `string \| undefined` |
+| `answer` | 否 | `string \| undefined` |
+| `confirm` | 否 | `string \| undefined` |
+| `failureCount` | 否 | `string \| undefined` |
+| `stopped` | 否 | `string \| undefined` |
+| `viewProcess` | 否 | `string \| undefined` |
+| `viewThinking` | 否 | `string \| undefined` |
 
 
 ### FileCardProps

@@ -997,7 +997,7 @@ function stopChat() {
 						<MemberAccount :on-security="onSecurity" :member="member" :on-logout="() => emit('logout')">
 							<template #language><LanguageSwitcher /></template>
 							<template #processDisplay="{ close }">
-								<details class="kit-collapse w-52 text-[length:var(--kit-text-label)]">
+								<details :key="processDisplay" class="kit-collapse w-52 text-[length:var(--kit-text-label)]">
 									<summary data-testid="process-display" class="cursor-pointer rounded-[var(--kit-radius-sm)] p-2 hover:bg-[var(--kit-bg-subtle)]">{{ tLayout("processDisplay.label") }}</summary>
 									<button
 										v-for="mode in processDisplays"

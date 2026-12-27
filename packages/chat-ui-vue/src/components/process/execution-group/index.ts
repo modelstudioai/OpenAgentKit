@@ -5,7 +5,14 @@ import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots, stepChevron } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
 import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
-import { compactArrow, compactDuration, compactSummary, compactTrigger, reasoningKey } from "./compact.ts";
+import {
+	compactArrow,
+	compactDuration,
+	compactSteps,
+	compactSummary,
+	compactTrigger,
+	reasoningKey,
+} from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 export { type ExecutionGroupStrings, executionGroupStrings };
@@ -39,6 +46,9 @@ export const ExecutionGroup = defineComponent({
 	},
 	setup(props) {
 		const now = ref(Date.now());
+		const steps = computed(() =>
+			props.processDisplay === "compact" ? compactSteps(props.parts, props.ended) : props.parts,
+		);
 		const expanded = ref(false);
 		watch(
 			() => props.processDisplay,
@@ -47,14 +57,14 @@ export const ExecutionGroup = defineComponent({
 			},
 		);
 		const running = computed(() =>
-			props.parts.some(
+			steps.value.some(
 				(part) =>
 					(part.type === "tool" && part.status === "running") ||
 					(part.type === "reasoning" && part.status === "streaming"),
 			),
 		);
 		const failed = computed(() =>
-			props.parts.some(
+			steps.value.some(
 				(part) =>
 					(part.type === "tool" && part.status === "error") || (part.type === "reasoning" && part.status === "failed"),
 			),
@@ -76,11 +86,11 @@ export const ExecutionGroup = defineComponent({
 			if (timer) clearInterval(timer);
 		});
 		const elapsed = computed(() => {
-			const start = props.parts.find((part) => part.startedAt)?.startedAt ?? props.createdAt;
+			const start = steps.value.find((part) => part.startedAt)?.startedAt ?? props.createdAt;
 			if (!start) return null;
 			const from = Date.parse(start);
 			if (Number.isNaN(from)) return null;
-			const end = props.parts.reduce<number>((latest, part) => {
+			const end = steps.value.reduce<number>((latest, part) => {
 				if (part.type !== "tool" || !part.endedAt) return latest;
 				const time = Date.parse(part.endedAt);
 				return Number.isNaN(time) ? latest : Math.max(latest, time);
@@ -92,9 +102,9 @@ export const ExecutionGroup = defineComponent({
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 执行容器按头部与时间线结构平铺，与 React 版保持同一阅读顺序
 		return () => {
 			const locale = useKitLocale();
-			const strings = resolveStrings(executionGroupStrings, locale, props.strings);
-			const sources = sourceSummary(props.parts, toolSummaryStrings[locale]);
-			const interrupted = props.parts.some((part) => part.type === "reasoning" && part.status === "interrupted");
+			const strings = resolveStrings<Required<ExecutionGroupStrings>>(executionGroupStrings, locale, props.strings);
+			const sources = sourceSummary(steps.value, toolSummaryStrings[locale]);
+			const interrupted = steps.value.some((part) => part.type === "reasoning" && part.status === "interrupted");
 			const label = running.value
 				? strings.running
 				: failed.value
@@ -104,7 +114,7 @@ export const ExecutionGroup = defineComponent({
 						: strings.done;
 			const brief =
 				props.processDisplay === "compact"
-					? compactSummary(props.parts, strings, props.messageStreaming && !props.ended, props.pendingApprovalIds)
+					? compactSummary(steps.value, strings, props.messageStreaming && !props.ended, props.pendingApprovalIds)
 					: null;
 			const open = running.value || (props.messageStreaming && !props.ended);
 			return h(
@@ -172,10 +182,10 @@ export const ExecutionGroup = defineComponent({
 					// 时间线对齐展开箭头的中线。
 					h("div", { class: "my-1 ml-3 space-y-1 border-l border-[var(--kit-border)] pl-3" }, [
 						brief && elapsed.value ? h("span", { class: compactDuration }, elapsed.value) : null,
-						...props.parts.map((part, index) =>
+						...steps.value.map((part, index) =>
 							part.type === "reasoning"
 								? h(ReasoningBlock, {
-										key: reasoningKey(part, props.parts[index - 1]),
+										key: reasoningKey(part, steps.value[index - 1]),
 										text: part.text,
 										status: part.status,
 									})
