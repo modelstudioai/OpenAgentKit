@@ -89,11 +89,12 @@ export class SessionRuntimeService {
 			}
 			if (next) next = this.observeQueueInput(next, event, started, accepted);
 		}
+		const awaitingInput = Boolean(next && (next.running || activeDetail));
 		return {
 			starts: started,
 			// 切轮的两个事件可能分批抵达，不能在此时将新轮累计计入旧月。
-			missingInputAfter,
-			awaitingInput: Boolean(next && (next.running || activeDetail)),
+			missingInputAfter: awaitingInput ? (next?.previousEnd ?? missingInputAfter) : missingInputAfter,
+			awaitingInput,
 			awaitingRun: this.queueInputId(next?.user, accepted),
 		};
 	}

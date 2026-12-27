@@ -49,12 +49,16 @@ it("新轮用户回显缺少投递标记时，仍能按已受理事件与运行�
 	await checkSplit(f);
 });
 
-it("排队项在旧轮原位回显而新轮缺少输入时不抢记旧月，补齐后恢复分摊", async () => {
+it.each([true, false])("排队项在旧轮原位回显时不抢记旧月，补齐后恢复分摊（保留投递标记 %s）", async (tagged) => {
 	const f = await acrossMonth();
 	const events = f.events.get("s")!;
-	events.splice(-1, 0, { ...echo, metadata: { ...echo.metadata, event_status: "completed" } });
-	f.finish(running);
+	events.splice(-1, 0, { ...echo, metadata: { ...(tagged && echo.metadata), event_status: "completed" } });
+	events.push(running);
+	f.details.set("s", { ...detail("s", 210, 90, 3), status: "running" });
 	const before = await f.store.session("s");
+	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+	expect(await f.store.session("s")).toEqual(before);
+	f.finish();
 	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
 	expect(await f.store.session("s")).toEqual(before);
 	events.splice(

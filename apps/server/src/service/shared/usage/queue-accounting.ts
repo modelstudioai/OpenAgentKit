@@ -19,7 +19,7 @@ function advancedPastBoundary({ end, delta }: History, boundary?: SampledBoundar
 function unresolved(input: SessionEvent | undefined, beforeMissingTurn: boolean) {
 	if (!input || input.metadata?.ma_delivery === "pending") return true;
 	// 排队回显若仍落在旧轮，后续恰有一个缺少用户输入的独立运行，无法证明这是同轮引导。
-	return beforeMissingTurn && input.metadata?.kit_delivery === "next_turn" && input.metadata.ma_delivery !== "canceled";
+	return beforeMissingTurn && input.metadata?.kit_delivery !== "steer" && input.metadata?.ma_delivery !== "canceled";
 }
 
 /** 共享模版只读预览和成员入账使用相同分界。只保留终态标识和可用维度，不保留 Provider 事件。 */

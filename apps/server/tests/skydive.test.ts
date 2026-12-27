@@ -145,18 +145,25 @@ it("工具续答与新语音重叠时均不执行控制，下一句独立口令�
 		await exchange(2, [{ id: "a", text: "A 暂停" }]);
 		expect(socket.sent.at(-1)).toBe("response.create");
 		await exchange(3);
-		call("continuation");
 		call("overlap");
-		event("input_audio_buffer.speech_started", { audio_start_ms: 250 });
-		event("input_audio_buffer.speech_started", { audio_start_ms: 315 });
+		// 先到的是第二句话的响应。第三句话已经起音，第一句话的工具续答才抵达。
+		event("input_audio_buffer.speech_started", { audio_start_ms: 310 });
+		call("continuation");
+		call("third");
+		const overlap = (await exchange(3)).events?.filter((e) => e.type === "tool");
+		expect(overlap?.map((e) => [e.id, e.context_id])).toEqual([
+			["overlap", undefined],
+			["continuation", undefined],
+			["third", undefined],
+		]);
+		event("input_audio_buffer.speech_started", { audio_start_ms: 410 });
+		event("input_audio_buffer.speech_started", { audio_start_ms: 420 });
 		call("first");
 		call("second");
-		event("input_audio_buffer.speech_started", { audio_start_ms: 380 });
+		event("input_audio_buffer.speech_started", { audio_start_ms: 480 });
 		call("fresh");
 		const tools = (await exchange(3)).events?.filter((e) => e.type === "tool");
 		expect(tools?.map((e) => [e.id, e.context_id])).toEqual([
-			["continuation", undefined],
-			["overlap", undefined],
 			["first", undefined],
 			["second", undefined],
 			["fresh", 3],

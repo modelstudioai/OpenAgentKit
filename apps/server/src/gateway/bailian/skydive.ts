@@ -43,8 +43,7 @@ class VoiceContext {
 	private readonly spans: { start: number; context?: number }[] = [];
 	private readonly responses = new Map<string, number | undefined>();
 	private speech?: number;
-	private awaitingSpeechResponse = false;
-	private replies = 0;
+	private outstanding = 0;
 	private current?: number;
 
 	append(audio: string, context?: number) {
@@ -58,12 +57,11 @@ class VoiceContext {
 
 	start(ms: unknown) {
 		this.current = undefined;
-		// 上一句尚无响应标识时再次起音，不能用后一句覆盖其归属。
-		if (this.awaitingSpeechResponse) {
+		// 起音和工具续答都可能各自产生 response.created。全部重叠响应到齐前不再分配控制身份。
+		if (++this.outstanding > 1) {
 			this.speech = undefined;
 			return;
 		}
-		this.awaitingSpeechResponse = true;
 		// 未返回起点时只认从未切换过的单一目标，避免借用当前目标。
 		this.speech =
 			typeof ms === "number" && ms >= 0 && ms < this.offset
@@ -75,16 +73,16 @@ class VoiceContext {
 
 	reply() {
 		// 工具回填没有新口头授权。续答和 VAD 响应重叠时，不能靠抵达顺序选择其一。
-		this.replies++;
+		this.outstanding++;
+		this.speech = undefined;
 		this.current = undefined;
 	}
 
 	response(id: unknown) {
 		if (typeof id === "string" && this.responses.has(id)) return;
-		this.current = this.replies ? undefined : this.speech;
-		if (this.replies) this.replies--;
+		this.current = this.outstanding === 1 ? this.speech : undefined;
+		if (this.outstanding) this.outstanding--;
 		this.speech = undefined;
-		this.awaitingSpeechResponse = false;
 		if (typeof id !== "string") return;
 		if (this.responses.size >= 128) this.responses.delete(this.responses.keys().next().value!);
 		this.responses.set(id, this.current);
