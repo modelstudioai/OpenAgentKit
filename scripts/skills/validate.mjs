@@ -81,7 +81,8 @@ export function validateSkillMap(name, entries) {
 		throw new Error(`Invalid Skill frontmatter: ${name}`);
 	for (const file of files) {
 		const text = read(file);
-		if (/\b(TODO|TBD|FIXME)\b/.test(text)) throw new Error(`Unfinished scaffold: ${file}`);
+		// 允许引用 TODO.md 文件，仍检查同一行的其他未完成标记。
+		if (/\b(?:TODO(?!\.md\b)|TBD|FIXME)\b/.test(text)) throw new Error(`Unfinished scaffold: ${file}`);
 		if (file.endsWith(".md")) validateMarkdownLinks({ text, file, files, read });
 	}
 }
