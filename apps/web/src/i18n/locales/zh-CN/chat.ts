@@ -7,6 +7,7 @@ export default {
 		title: "实时协作",
 		voice: "开启语音",
 		listening: "语音已开启",
+		transcriptUnavailable: "语音转写含有工具标记，已隐藏。请查看任务状态。",
 		mute: "关闭语音",
 		share: "选择共享画面",
 		link: "允许助手委派",

@@ -278,6 +278,12 @@ it("缺失响应持续无法核对时关闭旧通道，重新开启后只执行�
 			call(id, id);
 			if (id !== "c") expect((await exchange()).events?.find((e) => e.type === "tool")?.context_id).toBeUndefined();
 		}
+		// 旧响应可能赶在下一次 exchange 之前到齐，随后同一批中还有新口令。达到阈值后都不能复活旧通道。
+		response("lost");
+		start("late");
+		response("late");
+		call("late", "late");
+		expect(gateway.hasActiveVoice("owner", "s")).toBe(false);
 		await expect(exchange()).rejects.toMatchObject({
 			code: "conflict",
 			details: { reason: "voice_reconnect_required" },

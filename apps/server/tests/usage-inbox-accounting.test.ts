@@ -106,34 +106,50 @@ it("先删除再查用量仍按原轮和排队轮分月，删除重试和后续�
 	await expect(f.run("after-delete", "next")).rejects.toMatchObject({ code: "quota_exceeded", details: { used: 300 } });
 });
 
-it.each(["running", "输入回显"])("排队轮已有终态但缺少%s，限额预览和删除均等待补全", async (missing) => {
-	const f = await acrossMonth();
-	f.finish(missing === "running" ? echo : running);
-	const before = await f.store.session("s");
-	await f.member("member_b");
-	await f.session("other", "member_b");
-	await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 250 }, "admin");
-	await expect(f.run("unknown", "other")).rejects.toMatchObject({
-		code: "conflict",
-		details: { scope: "template", usage_unavailable: true },
-	});
-	expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
-	expect(await f.store.session("s")).toEqual(before);
-	const deletion = deletionService(f, async () => {});
-	await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict", retryable: true });
-	expect(f.gateway.deleteSession).not.toHaveBeenCalled();
-	f.events.get("s")!.splice(-1, 0, missing === "running" ? running : echo);
-	const recovered = f.make();
-	await recovered.member("member_a");
-	await checkSplit(f);
-	await expect(f.run("known", "other")).rejects.toMatchObject({
-		code: "quota_exceeded",
-		details: { scope: "template", used: 300 },
-	});
-	await deletion.remove("s", Promise.resolve());
-	expect(f.gateway.deleteSession).toHaveBeenCalledOnce();
-	await checkSplit(f);
-});
+function delayedEvidence(events: SessionEvent[], mode: string) {
+	if (mode === "缺运行") return { visible: [echo], late: [running] };
+	if (mode === "只有终态") return { visible: [], late: [running, echo] };
+	if (mode === "复用 ID" || mode === "复用 ID 且去重") {
+		const first = events.find((event) => event.metadata?.status === "running")!;
+		first.created_at = "2026-10-31T23:59:00Z";
+		if (mode === "复用 ID 且去重") events.splice(events.indexOf(first), 1);
+		return { visible: [{ ...first, created_at: "2026-11-01T00:02:00Z" }], late: [echo] };
+	}
+	return { visible: [{ ...running, metadata: { status: mode } }], late: [echo] };
+}
+
+it.each(["缺运行", "只有终态", "复用 ID", "复用 ID 且去重", "running", "busy", "in_progress"])(
+	"排队轮终态先于完整证据，限额预览和删除均等待补全（%s）",
+	async (mode) => {
+		const f = await acrossMonth();
+		const { visible, late } = delayedEvidence(f.events.get("s")!, mode);
+		f.finish(...visible);
+		const before = await f.store.session("s");
+		await f.member("member_b");
+		await f.session("other", "member_b");
+		await f.service.setTemplate(f.template, { ...unlimited, monthly_tokens: 250 }, "admin");
+		await expect(f.run("unknown", "other")).rejects.toMatchObject({
+			code: "conflict",
+			details: { scope: "template", usage_unavailable: true },
+		});
+		expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+		expect(await f.store.session("s")).toEqual(before);
+		const deletion = deletionService(f, async () => {});
+		await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict", retryable: true });
+		expect(f.gateway.deleteSession).not.toHaveBeenCalled();
+		f.events.get("s")!.splice(-1, 0, ...late);
+		const recovered = f.make();
+		await recovered.member("member_a");
+		await checkSplit(f);
+		await expect(f.run("known", "other")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { scope: "template", used: 300 },
+		});
+		await deletion.remove("s", Promise.resolve());
+		expect(f.gateway.deleteSession).toHaveBeenCalledOnce();
+		await checkSplit(f);
+	},
+);
 
 it.each(["running", "输入回显", "详情和输入回显"])(
 	"排队轮缺少 %s 时普通发送不覆盖原基线，补齐后成员和模版日账一致",

@@ -140,6 +140,51 @@ it("语音连续无法对齐时明确提示重开，重开前不发控制，重�
 	}
 });
 
+it("折叠面板时仍提示重开语音，暂停桌面任务不清除提示，结束协作后清除", async () => {
+	const capture = stubAudio();
+	const p = await desktopPanel(async () => {
+		throw new KitError("conflict", "重新开启语音", { details: { reason: "voice_reconnect_required" } });
+	});
+	const toggle = () => p.node.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+	try {
+		await p.state("running");
+		await act(async () => p.button(zh.sky.voice)!.click());
+		await act(async () => toggle().click());
+		await act(async () => capture()());
+		expect(toggle().getAttribute("aria-expanded")).toBe("false");
+		expect(p.node.querySelector('[role="alert"]')?.textContent).toContain(zh.sky.reconnectVoice);
+		await act(async () => p.button(zh.sky.pause)!.click());
+		expect(p.node.textContent).toContain(zh.sky.reconnectVoice);
+		await act(async () => p.button(zh.sky.end)!.click());
+		expect(p.node.textContent).not.toContain(zh.sky.reconnectVoice);
+	} finally {
+		await p.close();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("转写误含工具标记时不显示原文或执行命令，下一句正常读屏可展示", async () => {
+	const capture = stubAudio();
+	let text = "<function=desktop> <parameter=text> KIT CHECK 12345 </parameter> </function> </tool_call>";
+	const p = await desktopPanel(async () => ({ events: [{ type: "text", value: text }] }));
+	try {
+		await p.state("paused");
+		await act(async () => p.button(zh.sky.voice)!.click());
+		await act(async () => capture()());
+		expect(p.node.textContent).toContain(zh.sky.transcriptUnavailable);
+		expect(p.node.textContent).not.toContain("function=desktop");
+		expect(p.request.mock.calls.some(([, cmd]) => cmd.op === "task")).toBe(false);
+		expect(p.submit).not.toHaveBeenCalled();
+		text = "KIT CHECK 12345";
+		await act(async () => capture()());
+		expect(p.node.textContent).toContain(text);
+		expect(p.node.textContent).not.toContain(zh.sky.transcriptUnavailable);
+	} finally {
+		await p.close();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端任务，同轮新指令可正常使用", async () => {
 	const capture = stubAudio();
 	let reply!: () => void;

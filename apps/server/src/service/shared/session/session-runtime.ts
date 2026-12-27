@@ -65,7 +65,7 @@ export class SessionRuntimeService {
 		started: Map<string, string | undefined>,
 		accepted?: ReadonlySet<string>,
 	) {
-		next.running ||= sessionStatusOf(event) === "running";
+		next.running ||= isProviderRunning(sessionStatusOf(event));
 		if (this.deliveredInput(event)) next.user ??= event;
 		if (!next.running || !next.user) return next;
 		const id = this.queueInputId(next.user, accepted);
@@ -80,32 +80,29 @@ export class SessionRuntimeService {
 	queueProgress(events: SessionEvent[], activeDetail = false, accepted?: ReadonlySet<string>) {
 		const started = new Map<string, string | undefined>();
 		const awaitingRun = new Set<string>();
-		let missingInputAfter: string | undefined;
+		let missingInputAfter = -1;
+		let previousEnd = -1;
 		let next: QueueTransition | undefined;
 		const rememberMissingRun = () => {
 			const id = this.queueInputId(next?.user, accepted);
 			if (id) awaitingRun.add(id);
 		};
-		for (const event of events) {
+		for (const [index, event] of events.entries()) {
 			if (threadIdOf(event)) continue;
 			if (this.eventEnded(event)) {
-				// 后续终态不能覆盖前一段尚未凑齐的运行与输入证据。
+				// 相邻不同终态间的运行和回显可能都迟到。同一终态的重复快照不构成新轮。
 				rememberMissingRun();
-				missingInputAfter = next?.running ? next.previousEnd : missingInputAfter;
+				if (next && !next.user && (next.running || next.previousEnd !== event.event_id))
+					missingInputAfter = previousEnd;
+				previousEnd = index;
 				next = { previousEnd: event.event_id, running: false };
 				continue;
 			}
 			if (next) next = this.observeQueueInput(next, event, started, accepted);
 		}
 		rememberMissingRun();
-		const awaitingInput = Boolean(next && (next.running || activeDetail));
-		return {
-			starts: started,
-			// 切轮的两个事件可能分批抵达，不能在此时将新轮累计计入旧月。
-			missingInputAfter: awaitingInput ? (next?.previousEnd ?? missingInputAfter) : missingInputAfter,
-			awaitingInput,
-			awaitingRun,
-		};
+		if (next && (next.running || activeDetail)) missingInputAfter = previousEnd;
+		return { starts: started, missingInputAfter, awaitingRun };
 	}
 
 	private statusValues(event: SessionEvent) {
@@ -124,15 +121,18 @@ export class SessionRuntimeService {
 		let missingStart = false;
 		const prior = new Set<string>();
 		for (const event of events) {
-			if (threadIdOf(event)) continue;
+			const status = sessionStatusOf(event);
 			if (isMainTurnEnd(event)) {
 				if (first?.event_id) prior.add(first.event_id);
 				missingStart ||= user && !first?.event_id;
 				boundary = event.event_id || undefined;
 				first = undefined;
 				user = false;
-			} else if (isProviderRunning(sessionStatusOf(event))) first ??= event;
-			else if (this.deliveredInput(event)) user = true;
+			} else if (isProviderRunning(status)) first ??= event;
+			else if (status === "rescheduling" || status === "idle") {
+				// 非终态 idle 即等待审批。去重后只剩暂停与恢复时，后续 running 无法证明原轮起点。
+				missingStart ||= !first?.event_id;
+			} else user ||= this.deliveredInput(event) && !threadIdOf(event);
 		}
 		return { start: first?.event_id, boundary, prior, missingStart };
 	}
@@ -181,8 +181,15 @@ export class SessionRuntimeService {
 	}
 
 	/** 只持久化状态身份、状态值和内存变更游标，不保存事件正文。 */
-	statusMarker(event?: SessionEvent, buffer?: EventBuffer) {
-		return event ? JSON.stringify([...this.statusValues(event), this.statusCursor(event, buffer) ?? null]) : "[]";
+	statusMarker(event?: SessionEvent, buffer?: EventBuffer, inboxHistory?: SessionEvent[]) {
+		if (!event) return "[]";
+		const marker = [...this.statusValues(event), this.statusCursor(event, buffer) ?? null];
+		// 第五项预留给分月采样。第六项记录受理时的前一主轮终态，running ID 去重后也能定位。
+		if (inboxHistory) {
+			const previous = inboxHistory.findLast((item) => !threadIdOf(item) && this.eventEnded(item));
+			marker.push(null, previous?.event_id ?? null);
+		}
+		return JSON.stringify(marker);
 	}
 
 	private sequenceInEpoch(cursor: unknown, epoch: string) {
@@ -198,7 +205,12 @@ export class SessionRuntimeService {
 		if (event.type !== "message" || event.role !== "user") return true;
 		if (event.metadata?.ma_delivery === "pending") return false;
 		if (event.metadata?.ma_delivery === "canceled") return true;
-		if (event.metadata?.kit_delivery !== "next_turn" || previous?.[1] !== "running") return true;
+		if (
+			event.metadata?.kit_delivery !== "next_turn" ||
+			typeof previous?.[1] !== "string" ||
+			!isProviderRunning(previous[1])
+		)
+			return true;
 		if (threadIdOf(event)) return false;
 		// 同轮注入可保留 next_turn，必须在原轮内完成投递。旧轮已结束后的首条回显要等新轮运行并结束。
 		const end = events.findIndex((item, i) => i > index && this.eventEnded(item));

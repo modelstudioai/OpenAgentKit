@@ -222,7 +222,7 @@ function SkyFeedback({
 	notice,
 }: {
 	state: SkyState;
-	error: boolean | "reconnect";
+	error: boolean;
 	visionIssue: boolean;
 	notice: string;
 }) {
@@ -230,9 +230,12 @@ function SkyFeedback({
 	const label = phaseLabel(state.phase);
 	return (
 		<>
-			{notice && <p className="text-[var(--kit-fg-muted)]">{notice}</p>}
-			{error === "reconnect" && <p role="alert">{t("sky.reconnectVoice")}</p>}
-			{error === true && label !== "sky.error" && <p role="alert">{t("sky.commandFailed")}</p>}
+			{notice && (
+				<p className="text-[var(--kit-fg-muted)]">
+					{/<\/?(?:tool_call\b|function\s*=|parameter\s*=)/i.test(notice) ? t("sky.transcriptUnavailable") : notice}
+				</p>
+			)}
+			{error && label !== "sky.error" && <p role="alert">{t("sky.commandFailed")}</p>}
 			{visionIssue && working(state.phase) && <p role="alert">{t("sky.visionIssue")}</p>}
 			<div role="status" className="flex flex-wrap items-center gap-2 text-[var(--kit-fg-muted)] empty:hidden">
 				{label === "sky.error" ? (
@@ -284,7 +287,8 @@ function usePanel(props: Props) {
 	);
 	const [screenError, setScreenError] = useState(false);
 	const resetting = useRef(false);
-	const [error, fail] = useState<boolean | "reconnect">(false);
+	const [error, fail] = useState(false);
+	const [reconnectVoice, setReconnectVoice] = useState(false);
 	const [visionIssue, setVisionIssue] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [invitation, invite] = useState<string>();
@@ -317,7 +321,8 @@ function usePanel(props: Props) {
 				onText: setNotice,
 				onReady: () => setVoiceReady(true),
 				onFailure: (reason) => {
-					fail(reason ?? true);
+					if (reason === "reconnect") setReconnectVoice(true);
+					else fail(true);
 					setVoiceReady(false);
 					setActive(false);
 				},
@@ -338,6 +343,7 @@ function usePanel(props: Props) {
 		setVoiceReady(false);
 		setActive(false);
 		setScreenError(false);
+		setReconnectVoice(false);
 		fail(false);
 		setVisionIssue(false);
 		invite(undefined);
@@ -428,6 +434,7 @@ function usePanel(props: Props) {
 	}, [host, session, request, end, clear, media, vision, show, context]);
 	function start() {
 		fail(false);
+		setReconnectVoice(false);
 		invite(undefined);
 		try {
 			setActive(true);
@@ -473,6 +480,7 @@ function usePanel(props: Props) {
 		stopVoice,
 		command,
 		error,
+		reconnectVoice,
 		visionIssue,
 		notice,
 		goal,
@@ -516,6 +524,7 @@ export function SkydivePanel(props: Props) {
 		stopVoice,
 		command,
 		error,
+		reconnectVoice,
 		visionIssue,
 		notice,
 		goal,
@@ -549,6 +558,7 @@ export function SkydivePanel(props: Props) {
 					visible={!!(expanded || active || state.source || linked)}
 				/>
 			</div>
+			{reconnectVoice && <p role="alert">{t("sky.reconnectVoice")}</p>}
 			{expanded && (
 				<Card className="grid max-h-64 auto-rows-max grid-cols-1 gap-2 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere] motion-safe:animate-[var(--kit-animate-expand)]">
 					<SkyToolbar

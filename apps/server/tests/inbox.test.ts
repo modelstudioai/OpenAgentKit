@@ -1,4 +1,4 @@
-import { KitError } from "@openagentkit/sdk/protocol";
+import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createInbox } from "../src/gateway/bailian/inbox.ts";
 import { AgentAccessService } from "../src/service/shared/agent-access.ts";
@@ -350,7 +350,7 @@ it.each(["direct", "promote"])("%s 没有既有连接，首次水合时换轮也
 	}
 });
 
-it("历史去重且两轮 running 同名，使用前一轮终态区分迟到和本轮的两种引导", async () => {
+it.each(["无暂停", "审批恢复", "重新调度"])("旧轮起点被去重（%s），两种引导都须核实主轮终态", async (mode) => {
 	const { services, id, hint, changeTurn } = await runningQueue();
 	const { gateway, kitSessions } = services;
 	try {
@@ -358,6 +358,15 @@ it("历史去重且两轮 running 同名，使用前一轮终态区分迟到和�
 		await changeTurn();
 		// 按 Provider 去重视图，只保留最新的同 ID running。
 		await services.sessions.closeStreams();
+		const resumed: SessionEvent[] = [];
+		if (mode !== "无暂停") {
+			const pause =
+				mode === "审批恢复" ? { status: "idle", stop_reason: { type: "requires_action" } } : { status: "rescheduling" };
+			resumed.push(
+				{ event_id: "pause", type: "session_status", metadata: pause },
+				{ event_id: "resume", type: "session_status", metadata: { status: "running" } },
+			);
+		}
 		const list = gateway.listEvents.bind(gateway);
 		gateway.listEvents = async (...args) => {
 			const page = await list(...args);
@@ -365,7 +374,7 @@ it("历史去重且两轮 running 同名，使用前一轮终态区分迟到和�
 			return {
 				...page,
 				events: page.events
-					.filter((e) => e.event_id !== first)
+					.flatMap((e) => (e.event_id === first ? resumed : e))
 					.map((e) => (e === last ? { ...e, event_id: first } : e)),
 			};
 		};

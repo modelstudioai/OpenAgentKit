@@ -43,12 +43,14 @@ export class QueueObservation {
 		this.end = end;
 		const months = new Set<string>();
 		const inputs = new Map(events.filter((event) => event.role === "user").map((event) => [event.event_id, event]));
-		// 只看本次受理之后缺少输入的轮次，不能因更早的残缺历史阻塞后续排队。
 		const positions = new Map(events.map((event, index) => [event.event_id, index]));
-		const missingAfter = positions.get(progress.missingInputAfter ?? "") ?? -1;
-		const incomplete = (ids: string[], previous?: string, boundary?: SampledBoundary) => {
-			const missing = missingAfter >= (positions.get(previous ?? "") ?? 0);
-			const needsInput = progress.awaitingInput || missing || advancedPastBoundary(history, boundary);
+		const missingAfter = progress.missingInputAfter;
+		const incomplete = (ids: string[], previousEnd?: string | null, boundary?: SampledBoundary) => {
+			// 缺失段从原轮结束后才算。旧回执可凭分月采样定位，不能按可能复用的 running ID 排除缺失段。
+			const sampledAt = positions.get(boundary?.end ?? "");
+			const missing =
+				sampledAt !== undefined ? missingAfter >= sampledAt : missingAfter > (positions.get(previousEnd ?? "") ?? -1);
+			const needsInput = missing || advancedPastBoundary(history, boundary);
 			return ids.some((id) => {
 				const waiting = unresolved(inputs.get(id), missing && (positions.get(id) ?? Infinity) < missingAfter);
 				return progress.awaitingRun.has(id) || (waiting && needsInput);
@@ -63,11 +65,12 @@ export class QueueObservation {
 			}
 			const ids = JSON.parse(request.event_ids ?? "[]") as string[];
 			const started = ids.find((id) => progress.starts.has(id));
-			const marker = JSON.parse(request.previous_status ?? "[]") as [string?, ...unknown[]];
+			const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
 			const boundary = marker[4] as SampledBoundary | undefined;
+			const previousEnd = marker[5] as string | null | undefined;
 			if (!started) {
 				this.unstarted.push(request);
-				this.incomplete ||= incomplete(ids, marker[0], boundary);
+				this.incomplete ||= incomplete(ids, previousEnd, boundary);
 				continue;
 			}
 			months.add(request.created_at.slice(0, 7));

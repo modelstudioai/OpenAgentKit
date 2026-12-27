@@ -1,5 +1,6 @@
 export default {
 	sky: {
+		transcriptUnavailable: "Voice transcript hidden because it contains tool markup. Check the task status.",
 		switch: "Choose an agent",
 		new: "Start a new chat without transferring desktop permissions.",
 		unshare: "Stop sharing",

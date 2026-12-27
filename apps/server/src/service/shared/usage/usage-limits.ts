@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
+	isProviderRunning,
 	KitError,
 	type LocalToolOutput,
 	type MemberUsageLimitView,
@@ -484,7 +485,7 @@ export class UsageLimitService {
 		const end =
 			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
 		const accepted = new Set(requests.flatMap((request) => JSON.parse(request.event_ids ?? "[]") as string[]));
-		const progress = this.runtime.queueProgress(events, info.status === "running", accepted);
+		const progress = this.runtime.queueProgress(events, isProviderRunning(info.status), accepted);
 		return new QueueObservation(requests, {
 			progress,
 			events,
@@ -941,7 +942,7 @@ export class UsageLimitService {
 			return {
 				boundary: this.runtime.deliveryBoundary(events),
 				ended: latestStatus && this.runtime.eventEnded(latestStatus),
-				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId)),
+				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId), events),
 			};
 		};
 		const before = await snapshot();
