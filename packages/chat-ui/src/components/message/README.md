@@ -13,6 +13,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `message` | `ChatMessage` | 是 | — | 必填，单条消息的展示模型，见下表 |
+| `renderMessageContent` | `(message: ChatMessage) => ReactNode` | 否 | — | 复用消息外壳，自定义正文。返回 `undefined` 保留默认分片渲染 |
 | `variant` | `"default" \| "workspace"` | 否 | `"default"` | 消息布局；工作区下用户为气泡，Agent 正文无外框 |
 | `onArtifactDownload` | `((fileId: string) => void)` | 否 | — | 交付文件下载，由调用方通过 Kit server 或自有后端完成 |
 | `onArtifactOpen` | `((fileId: string, contentType?: string) => void)` | 否 | — | 点击交付文件名称时打开预览，与下载回调独立 |
