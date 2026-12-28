@@ -55,7 +55,7 @@ function fixture(mode: LocalToolState["mode"] = "preset") {
 		submitLocalToolOutput: vi.fn(async (_id: string, _output: LocalToolOutput) => ({ event_ids: ["output"] })),
 	};
 	const run = vi.fn(async (_req: unknown) => ({ output: "done", is_error: false }));
-	const cancel = vi.fn(async () => null);
+	const cancel = vi.fn(async (_req: unknown) => null);
 	const host = {
 		async request(input: unknown) {
 			switch ((input as { op: string }).op) {
@@ -69,7 +69,7 @@ function fixture(mode: LocalToolState["mode"] = "preset") {
 				case "execute":
 					return run(input);
 				case "cancel":
-					return cancel();
+					return cancel(input);
 				default:
 					return null;
 			}
@@ -869,6 +869,57 @@ describe("会话本机授权", () => {
 		expect(controller.getSnapshot().pending).toEqual(next);
 		expect(run).not.toHaveBeenCalled();
 		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		controller.dispose();
+	});
+	it("支持定向取消的绑定传原调用身份，普通停止只中断本轮，迟到结果不重交", async () => {
+		const { controller, start, remote, client, run, bind, cancel } = fixture();
+		const summary = { bindingId: "bound", scopedCancellation: true, tools: [write], confirm: [] };
+		bind.mockReturnValue(summary);
+		let finish!: () => void;
+		run.mockReturnValueOnce(
+			new Promise((resolve) => {
+				finish = () => resolve({ output: "old", is_error: false });
+			}),
+		);
+		remote.pending = [call];
+		await start(true);
+		const owner = { bindingId: "bound", sessionId: "one", turnEventId: "turn-a" };
+		expect(run).toHaveBeenCalledWith(expect.objectContaining(owner));
+		controller.refresh(true, [call.request_event_id]);
+		await vi.advanceTimersByTimeAsync(0);
+		const { request_event_id, call_id, session_thread_id } = call;
+		expect(cancel).toHaveBeenCalledExactlyOnceWith({
+			op: "cancel",
+			target: { ...owner, call: { request_event_id, call_id, session_thread_id } },
+		});
+		finish();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		controller.finishTurn();
+		remote.pending = [];
+		remote.turn_event_id = "turn-b";
+		const ack = await controller.beforeSend("one");
+		ack(["turn-b"]);
+		await controller.cancel();
+		expect(cancel).toHaveBeenLastCalledWith({ op: "cancel", target: { ...owner, turnEventId: "turn-b" } });
+		controller.dispose();
+	});
+	it("旧宿主没有执行本地操作时不发送无目标取消", async () => {
+		const { controller, start, remote, client, cancel } = fixture();
+		remote.pending = [catalog];
+		let reply!: () => void;
+		client.submitLocalToolOutput.mockReturnValueOnce(
+			new Promise((resolve) => {
+				reply = () => resolve({ event_ids: ["late"] });
+			}),
+		);
+		await start();
+		expect(client.submitLocalToolOutput).toHaveBeenCalledOnce();
+		controller.refresh(false, [catalog.request_event_id]);
+		await vi.advanceTimersByTimeAsync(0);
+		reply();
+		await controller.cancel();
+		expect(cancel).not.toHaveBeenCalled();
 		controller.dispose();
 	});
 	it.each([false, true])("跨页中断时取消旧调用并接受下一轮（回放已跨轮：%s）", async (replayed) => {

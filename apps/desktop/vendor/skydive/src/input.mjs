@@ -28,15 +28,23 @@ function actionKeys(action) {
 }
 
 // Kit: classify exactly the keys that will be posted, including alias chords.
-// Navigation, selection, scrolling and copying do not create another draft.
+// 选区本身不清除提交记录，下一次输入才可能替换选区。
 function keyboardEffect(action) {
+  if (action?.op === 'click') return { select: action.count >= 2 ? 'range' : 'none' }
+  if (action?.op === 'drag') return { select: 'range' }
   if (action?.op === 'text' && typeof action.text === 'string' && action.text) {
     return { text: action.text.normalize('NFC') }
   }
   if (action?.op !== 'press' && action?.op !== 'hotkey') return
   const keys = actionKeys(action)
   if (keys.includes('enter')) return { submit: true }
-  if (keys.includes('delete') || keys.includes('backspace')) return { erase: true }
+  if (keys.includes('delete') || keys.includes('backspace')) {
+    return { erase: true, backspace: keys.length === 1 && keys[0] === 'backspace' }
+  }
+  if (keys.length === 2 && keys[0] === 'cmd' && keys[1] === 'a') return { select: 'all' }
+  if (keys.some(k => ['left','right','up','down','home','end'].includes(k))) {
+    return { select: keys.includes('shift') ? 'range' : 'none' }
+  }
   if (keys.includes('cmd') || keys.includes('ctrl')) {
     if (keys.includes('cmd') && (keys.includes('x') || keys.includes('v'))) return { edit: true }
     return
@@ -46,31 +54,66 @@ function keyboardEffect(action) {
   if (keys.some(name => name.length === 1 || name === 'space')) return { edit: true }
 }
 
-// 同一控件仅保留最近一次提交和正在输入的草稿。超过上限后不把后缀当作完整内容。
+// 同一控件仅保留最近一次提交和正在输入的草稿。选词、粘贴等只能证明最近输入段，
+// 不把它和旧草稿拼在一起冒充完整内容。超过上限后也只比较已知片段。
 const draftLimit = 16_384
-export function keyboardReceipt(action, field, last) {
+const sameField = (receipt, field) => receipt && (!receipt.field || !field || receipt.field === field)
+export function keyboardReceipt(action, field, { last, pending }, reviewDraft) {
   const effect = keyboardEffect(action)
   if (!effect) return
-  const previous = last && (!last.field || !field || last.field === field) ? last : undefined
-  if (effect.submit) {
-    if (previous?.submitted || previous?.pending || (previous?.draft && previous.draft === previous.sent)) {
-      return { duplicate: true }
-    }
-    return { reserve: { field, submitted: true, sent: previous?.draft, pending: true } }
+  const previous = sameField(last, field) ? last : undefined
+  if (effect.select === 'none' && !previous?.selection) return
+  // 一次未决的写入不能被下一段成功的输入覆盖。明确未发送的首键由调用方撤销预留。
+  if (sameField(pending, field)) {
+    if (action.op === 'click' || action.op === 'drag') return
+    return { duplicate: true, uncertain: pending.uncertain }
   }
+  if (effect.select) {
+    const selection = effect.select === 'none' ? undefined : effect.select
+    return { reserve: { ...previous, field, selection }, selectionOnly: true }
+  }
+  const { draft, fragment, sent, sentPart, sentFragment, selection } = previous ?? {}
+  const matchesSent = text => text && (text === sent || (text === sentPart && [...text].length > 1))
+  if (effect.submit) {
+    if (previous?.submitted || matchesSent(draft)) return { duplicate: true }
+    // 双击选词只知道替换段，不知道整段正文。整句与该片段相符时需要用户核对。
+    if (draft && sent && ((fragment && sent.includes(draft)) || (sentFragment && draft.includes(sent)))) {
+      return { duplicate: true, uncertain: true }
+    }
+    return { reserve: { field, submitted: true, sent: draft, sentPart: previous?.part, sentFragment: fragment } }
+  }
+  const base = { field, sent, sentPart, sentFragment }
   if (effect.text) {
     const part = effect.text
-    const draft = previous?.draft === undefined ? '' : previous.draft
-    if (action.op === 'text' && (part === previous?.part || part === draft
-      || (draft === '' && part === previous?.sent))) return { duplicate: true }
-    // 前缀相同的新消息仍可继续输入。分段方式改变时，在提交键前比较完整草稿。
-    const joined = draft === null ? null : (draft + part).normalize('NFC')
-    const reserve = { field, part, draft: joined, sent: previous?.sent, pending: true }
-    if (joined && joined.length > draftLimit) reserve.draft = null
-    return { reserve }
+    // 刚跳过与上次提交相同的首段，不能只发后续片段。提交键划分下一条消息。
+    if (previous?.skipped && !selection) return { duplicate: true, uncertain: true }
+    // 新草稿可以与已发送的内容共用前缀，直到提交键才比较完整值。
+    if ((!draft || selection) && action.op === 'text' && matchesSent(part)) {
+      return { duplicate: true, uncertain: !previous.submitted }
+    }
+    if (!selection) {
+      // 交还或核验后，重复输入可能换成单键或不同分段。
+      // 相同全文可以跳过并保留首次提交机会。仅部分重合时不能猜测剩余内容。
+      if (reviewDraft && draft) {
+        if (draft === part) return { duplicate: true }
+        if (draft.startsWith(part) || part.startsWith(draft)) return { duplicate: true, uncertain: true }
+      }
+      // 连续输入的单个字符可以合法重复，包括 press 与 text 混用。
+      if (action.op === 'text' && [...part].length > 1 && (part === draft || part === previous?.part)) {
+        return { duplicate: true, uncertain: part !== draft }
+      }
+    }
+    const joined = ((selection ? '' : draft ?? '') + part).normalize('NFC')
+    const partial = selection ? selection === 'range' : fragment || draft === null
+    return { reserve: { ...base, part, fragment: partial, draft: joined.length > draftLimit ? null : joined } }
   }
-  // 刚提交后空输入框上的删除键不能证明出现了新内容。剪贴板和复杂组合键不猜测结果。
-  return { clear: !!previous && !(effect.erase && previous.submitted) }
+  // 刚提交后的删除键不能证明出现了新内容。只推断普通退格，不读取剪贴板或控件正文。
+  if (effect.erase && previous?.submitted) return
+  if (effect.backspace && draft && !previous.selection) {
+    const remaining = [...draft].slice(0, -1).join('')
+    return { reserve: { ...base, fragment, draft: remaining, submitted: !remaining && !!sent } }
+  }
+  return { reserve: { ...base, draft: null } }
 }
 
 function integer(value, low, high) {

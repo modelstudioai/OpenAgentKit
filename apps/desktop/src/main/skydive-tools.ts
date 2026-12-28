@@ -1,5 +1,7 @@
 import type { Tool } from "@openagentkit/local-tools";
-export function desktopCatalog(invoke: (kind: string, text: string, signal: AbortSignal) => Promise<unknown>): Tool[] {
+
+type Reply = { value: unknown; cancel?: () => void };
+export function desktopCatalog(invoke: (kind: string, text: string, signal: AbortSignal) => Promise<Reply>): Tool[] {
 	const operations = [
 		[
 			"task",
@@ -35,7 +37,8 @@ export function desktopCatalog(invoke: (kind: string, text: string, signal: Abor
 					const text = args[key];
 					if (typeof text !== "string" || !text.trim() || text.length > 3000 || Object.keys(args).length !== 1)
 						return { output: "参数无效", is_error: true };
-					return { output: JSON.stringify(await invoke(kind, text, signal)), is_error: false };
+					const { value, cancel } = await invoke(kind, text, signal);
+					return { output: JSON.stringify(value), is_error: false, cancel };
 				},
 			},
 		],

@@ -26,7 +26,8 @@ export interface Result {
 export interface Action {
 	spec: FunctionDefinition;
 	confirmation: boolean;
-	run(args: Record<string, unknown>, signal: AbortSignal): Promise<Result>;
+	/** 专用宿主可为回执后仍在运行的单个任务保留取消入口。仅存于本机内存，不进入账本。 */
+	run(args: Record<string, unknown>, signal: AbortSignal): Promise<Result & { cancel?: () => void }>;
 }
 
 export interface Tool {

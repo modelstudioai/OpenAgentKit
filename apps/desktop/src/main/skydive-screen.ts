@@ -11,7 +11,8 @@ type Native = {
 	bounds(id: number, ...args: number[]): Rect | null;
 	keyboardTarget?(expected?: DecisionFrame["keyboardTarget"]): DecisionFrame["keyboardTarget"];
 	canRegisterTakeover?(): boolean;
-	windowExists(id: number): boolean;
+	identifyWindow?(id: number): object | null;
+	windowExists(id: number, identity?: object): boolean;
 };
 export class FrameUnavailable extends Error {}
 class FrameMoved extends FrameUnavailable {
@@ -62,6 +63,7 @@ function containsWindow(area: Rect, focus: Rect | null) {
 }
 export class MacScreen {
 	private readonly windowId: number;
+	private windowIdentity?: object;
 	private input?: ReturnType<typeof createInput>;
 	private pause?: (reason: string) => void;
 	private view?: DecisionFrame & { bounds: Rect; width: number; height: number; w: number; h: number };
@@ -77,13 +79,13 @@ export class MacScreen {
 	}
 	exists() {
 		return this.windowId
-			? this.post.windowExists(this.windowId)
+			? this.post.windowExists(this.windowId, this.windowIdentity)
 			: screen.getAllDisplays().some((d) => String(d.id) === this.display);
 	}
 	private rect(): Rect {
 		if (this.windowId) {
 			const b = this.post.bounds(this.windowId);
-			if (b) return b;
+			if (b && b[2] > 0 && b[3] > 0) return b;
 		} else {
 			const d = screen.getAllDisplays().find((d) => String(d.id) === this.display);
 			if (d) return [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height];
@@ -93,31 +95,38 @@ export class MacScreen {
 	private epoch = 0;
 
 	// 首次枚举窗口时 Electron 可能给出空缩略图。只重新读取同一目标，不重试键鼠动作。
-	private async thumbnail(bounds: Rect) {
+	private async thumbnail(bounds: Rect, observer?: ReturnType<typeof createInput>) {
 		const epoch = this.epoch;
 		const checkBounds = () => {
-			if (epoch !== this.epoch) throw new FrameUnavailable("观察已过期");
+			if (epoch !== this.epoch || (observer && observer !== this.input)) throw new FrameUnavailable("观察已过期");
 			if (this.rect().join() !== bounds.join()) throw new FrameMoved();
 		};
 		for (let n = 0; n < 3; n++) {
 			if (n) await wait(80);
 			checkBounds();
-			const frames = await desktopCapturer.getSources({
-				types: [this.windowId ? "window" : "screen"],
-				thumbnailSize: { width: 1152, height: 864 },
-			});
-			checkBounds();
+			let frames: Electron.DesktopCapturerSource[];
+			try {
+				frames = await desktopCapturer.getSources({
+					types: [this.windowId ? "window" : "screen"],
+					thumbnailSize: { width: 1152, height: 864 },
+				});
+			} finally {
+				// 枚举失败时也要判断窗口是否已隐藏；仍可见才保留原始采集错误。
+				checkBounds();
+			}
 			const image = frames.find(
 				(s) => s.id === this.source && (this.windowId || s.display_id === this.display),
 			)?.thumbnail;
 			if (image && !image.isEmpty()) return image;
+			// 定时观察发现窗口画面丢失时立即停用旧帧，避免等待重试期间仍按旧决策输入。
+			if (this.windowId && observer && this.view) break;
 		}
 		throw new FrameUnavailable("共享目标不可见");
 	}
 
-	async capture() {
+	async capture(mode: "share" | "observe" = "share") {
 		const b = this.rect();
-		const image = await this.thumbnail(b);
+		const image = await this.thumbnail(b, mode === "observe" ? this.input : undefined);
 		const { width, height } = image.getSize();
 		const [x, y, w, h] = b;
 		const cursor = screen.getCursorScreenPoint();
@@ -137,6 +146,12 @@ export class MacScreen {
 	private focusInScope(bounds: Rect, focus: Rect | null) {
 		return this.windowId ? focus?.join() === bounds.join() : containsWindow(bounds, focus);
 	}
+	private pauseForTargetChange(error: unknown) {
+		if (error instanceof FrameMoved) this.pause?.(error.message);
+		else if (this.windowId && error instanceof FrameUnavailable) {
+			this.pause?.("共享窗口暂时不可见，请恢复窗口并核对画面后再交给 Agent。");
+		}
+	}
 	async observe() {
 		const input = this.input;
 		if (!input) throw new FrameUnavailable("操作已暂停");
@@ -144,12 +159,12 @@ export class MacScreen {
 		const focus = before ? this.post.bounds(this.windowId, 0) : null;
 		let frame: Awaited<ReturnType<MacScreen["capture"]>>;
 		try {
-			frame = await this.capture();
+			frame = await this.capture("observe");
 			if (input !== this.input) throw new FrameUnavailable("观察已过期");
 			if (this.view && this.view.bounds.join() !== frame.bounds.join()) throw new FrameMoved();
 		} catch (error) {
 			// 只有当前执行器的观察可以暂停任务。仅共享取帧与接管前的旧请求不影响新任务。
-			if (input === this.input && error instanceof FrameMoved) this.pause?.(error.message);
+			if (input === this.input) this.pauseForTargetChange(error);
 			throw error;
 		}
 		const { width, height, bounds } = frame;
@@ -167,7 +182,11 @@ export class MacScreen {
 	arm(pause: (reason: string) => void) {
 		if (this.input) this.stop();
 		if (!systemPreferences.isTrustedAccessibilityClient(true) || !this.post(-1)) throw Error("请启用辅助功能");
-		if (this.windowId) this.post.bounds(this.windowId, 1);
+		if (this.windowId) {
+			this.post.bounds(this.windowId, 1);
+			// 只在已获辅助功能权限时关联原窗口。接管时保留，关闭或换目标后丢弃。
+			this.windowIdentity ??= this.post.identifyWindow?.(this.windowId) ?? undefined;
+		}
 		this.view = undefined;
 		// 每次接管都销毁当前输入实例，旧任务不能借用之后恢复的权限。
 		this.input = createInput((op, ...args) => this.send(op, args));
@@ -226,6 +245,7 @@ export class MacScreen {
 	}
 	dispose() {
 		this.epoch++;
+		this.windowIdentity = undefined;
 		this.stop();
 	}
 	stop() {

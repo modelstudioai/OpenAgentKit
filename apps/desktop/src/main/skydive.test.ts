@@ -114,6 +114,81 @@ test("超长桌面目标与调整整条拒绝，不能先截断再自动执行",
 	}
 });
 
+test("确认中的委派独占取消票据，旧弹窗和迟到取消均不能影响下一项任务", async () => {
+	const { sky, state, settle } = await desktopTask();
+	let allow!: () => void;
+	approve.mockReturnValueOnce(
+		new Promise((resolve) => {
+			allow = () => resolve({ response: 1 });
+		}),
+	);
+	try {
+		const first = sky.remote("s", "task", "任务一", 1);
+		await expect(sky.remote("s", "task", "任务二", 2)).rejects.toThrow("当前任务");
+		sky.stopRemote(1);
+		const next = sky.remote("s", "task", "任务三", 3);
+		sky.stopRemote(1);
+		allow();
+		await expect(first).rejects.toThrow("授权已变化");
+		await settle();
+		expect(screen.arm).toHaveBeenCalledOnce();
+		sky.stopRemote(3);
+		await vi.advanceTimersByTimeAsync(200);
+		await expect(next).resolves.toMatchObject({ task_id: state().id, status: "cancelled" });
+	} finally {
+		sky.close();
+	}
+});
+
+test("重连后 Worker 从头编号，旧弹窗关闭不能释放新绑定同号票据", async () => {
+	const { sky } = await desktopTask();
+	const approvals: (() => void)[] = [];
+	const wait = () =>
+		new Promise<{ response: number }>((resolve) => {
+			approvals.push(() => resolve({ response: 1 }));
+		});
+	approve.mockImplementationOnce(wait).mockImplementationOnce(wait);
+	try {
+		const old = sky.remote("s", "task", "旧任务", 1);
+		sky.stopRemote("disconnect");
+		const next = sky.remote("s", "task", "新任务", 1);
+		approvals[0]!();
+		await expect(old).rejects.toThrow("授权已变化");
+		sky.stopRemote(1);
+		approvals[1]!();
+		await expect(next).rejects.toThrow("授权已变化");
+		expect(screen.arm).not.toHaveBeenCalled();
+	} finally {
+		sky.close();
+	}
+});
+
+test("委派取消只认启动该任务的票据，查询和另一项启动失败的票据不能接管取消权", async () => {
+	const { sky, state, settle } = await desktopTask();
+	try {
+		const task = sky.remote("s", "task", "核对报表", 7);
+		await settle();
+		await sky.request("s", { op: "pause" });
+		await vi.advanceTimersByTimeAsync(200);
+		const { id, control } = state();
+		await expect(task).resolves.toMatchObject({ task_id: id, status: "paused" });
+		await sky.request("s", { op: "resume", id, control });
+		await settle();
+		await sky.remote("s", "status", id, 8);
+		await expect(sky.remote("s", "task", "另一个任务", 9)).rejects.toThrow("当前任务");
+		const active = state();
+		for (const ticket of [6, 8, 9]) sky.stopRemote(ticket);
+		expect(state()).toEqual(active);
+		sky.stopRemote(7);
+		expect(state()).toMatchObject({ id, phase: "cancelled" });
+		const stopped = state();
+		sky.stopRemote(7);
+		expect(state()).toEqual(stopped);
+	} finally {
+		sky.close();
+	}
+});
+
 test.each(["cancel", "disconnect"] as const)("委派选窗期间 %s，迟到窗口直接释放，不开始共享", async (reason) => {
 	const { sky, send } = await sharing();
 	try {
@@ -365,6 +440,30 @@ test("撤回会话自动执行时，迟到的确认不会再授予操作权限",
 		approve.mockResolvedValueOnce({ response: 0 });
 		await expect(sky.remote("s", "task", "核对数据")).resolves.toMatchObject({ phase: "declined" });
 		expect(screen.arm).not.toHaveBeenCalled();
+	} finally {
+		sky.close();
+	}
+});
+
+test("交还后忽略旧执行器的暂停，当前观察发现窗口已关闭立即撤销授权并保留语音", async () => {
+	const { sky, state, settle } = await desktopTask();
+	try {
+		await sky.request("s", { op: "mic", value: true });
+		await sky.request("s", { op: "automatic", value: true });
+		await sky.request("s", { op: "task", text: "读取报表" });
+		await settle();
+		const pause = screen.arm.mock.calls[0]![0];
+		pause("窗口不可见");
+		expect(state()).toMatchObject({ phase: "paused", automatic: true, summary: "窗口不可见" });
+		await sky.request("s", { op: "resume", id: state().id, control: state().control });
+		await settle();
+		pause("旧观察");
+		expect(state().phase).toBe("observing");
+		screen.exists.mockReturnValueOnce(false);
+		screen.arm.mock.calls[1]![0]("窗口不可见");
+		expect(state()).toMatchObject({ phase: "idle", source: "", automatic: false });
+		expect(sky.micAllowed).toBe(true);
+		expect(sky.active).toBe(false);
 	} finally {
 		sky.close();
 	}

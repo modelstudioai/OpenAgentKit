@@ -49,8 +49,10 @@ Kit 对七项文件和终端工具分别注册独立 Function。已选 MCP、Ski
 | `list` | 无 | `{ workspace, tools, diagnostics, issues }`。`workspace` 是目录名，`tools` 用于面板展示和选择扩展。刷新发现会撤销旧绑定。 |
 | `bind` | `sessionId`、`ids`、`automatic` | 用 `list` 返回的目录项 ID 建立绑定，返回 `{ bindingId, tools, confirm, inferredWriteProtection: true }`。`tools` 是本次获准的 Function 声明，`confirm` 是默认需要逐次确认的调用名。重新绑定时旧授权失效。 |
 | `execute` | `sessionId`、`bindingId`、`approved`、`call`、`turnEventId?`、`writeTarget?` | 在请求顶层传入本次绑定的 `bindingId`。`call` 包含 `name`、`arguments`、`request_event_id`、`call_id` 和可选的 `session_thread_id`。按已授权的调用名执行并返回 `{ output, is_error }`。 |
-| `cancel` | 无 | 取消当前操作，返回 `null`。 |
+| `cancel` | `target?` | 取消匹配的本机操作，返回 `null`。普通 CLI 沿用无参数取消。 |
 | `disconnect` | 无 | 关闭当前运行时、撤销绑定并释放 MCP 连接，返回 `null`。Node 调用方也可直接 `await close()`。 |
+
+Skydive 专用宿主可以在 `bind` 结果中额外返回 `scopedCancellation: true`。协商成功时，`execute` 须传入原轮的 `turnEventId`。停止整轮的 `cancel.target` 为 `{ bindingId, sessionId, turnEventId }`，定向中断另加 `call: { request_event_id, call_id, session_thread_id? }`。这些值来自原始受理与调用记录，不能取自模型参数。未匹配的取消请求不影响其他任务，`null` 回执本身不证明指定任务已停止。查询状态、读取清单或重放缓存结果不会改变原任务归属。断开连接会清理整个绑定。
 
 CLI 的 `/rpc` 另外接收 `ping` 用于探活。`bind.ids` 使用面板里的目录项 ID，`execute.call.name` 使用绑定后返回的 Function 名。比如面板的 `read` 绑定后得到 `kit_local_read`。`approved` 由宿主在核验当前调用和用户决定后传入。
 

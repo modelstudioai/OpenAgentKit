@@ -24,8 +24,8 @@ export class DesktopTools {
 		private readonly choose: (kind: Picker) => Promise<string | undefined>,
 		private readonly host?: {
 			workspace: () => string;
-			run: (id: string, kind: string, text: string) => Promise<unknown>;
-			stop: (reason: "disconnect" | "cancel") => void;
+			run: (id: string, kind: string, text: string, ticket: number) => Promise<unknown>;
+			stop: (reason: "disconnect" | number) => void;
 		},
 	) {}
 
@@ -73,13 +73,13 @@ export class DesktopTools {
 		this.child = child;
 		child.on("message", ({ id, data, error, ticket, session, kind, text, abort }) => {
 			if (child !== this.child) return;
-			if (this.settings?.skydive && abort) {
-				this.host?.stop("cancel");
+			if (this.settings?.skydive && Number.isSafeInteger(abort) && abort > 0) {
+				this.host?.stop(abort);
 				return;
 			}
-			if (this.settings?.skydive && ticket && this.host) {
+			if (this.settings?.skydive && Number.isSafeInteger(ticket) && ticket > 0 && this.host) {
 				void this.host
-					.run(session, kind, text)
+					.run(session, kind, text, ticket)
 					.catch(() => undefined)
 					.then((result) => {
 						if (this.child === child) child.postMessage({ ticket, result });
@@ -111,7 +111,6 @@ export class DesktopTools {
 			this.settings = { skydive: true, workspace: this.host.workspace(), serverOrigin: new URL(this.api).origin };
 			return true;
 		}
-		if (this.settings?.skydive && op === "cancel") this.host?.stop("cancel");
 		if (this.settings?.skydive && (op === "skillsDir" || op === "mcpConfig")) throw Error("请先断开桌面协作");
 		if (op === "configure" || op === "mcpConfig" || op === "skillsDir") return this.select(op);
 		if (op === "disconnect") {

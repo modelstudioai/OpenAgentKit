@@ -63,6 +63,7 @@ export class Skydive {
 	private screen?: MacScreen;
 	private current?: Task;
 	private remoteTask?: string;
+	private remoteTicket?: { id: number | "cancel" };
 	private remoteEpoch = 0;
 	private results = new Map<string, { phase: string; summary: string; timer: NodeJS.Timeout }>();
 	private session = "";
@@ -145,7 +146,10 @@ export class Skydive {
 		this.session = "";
 		this.bar.close();
 	}
-	stopRemote(reason: "disconnect" | "cancel" = "disconnect") {
+	stopRemote(reason: "disconnect" | "cancel" | number = "disconnect") {
+		// Worker 的票据只属于一次 task，查询、过期票据和重放回执都不能中止别的任务或弹窗。
+		if (reason !== "disconnect" && reason !== this.remoteTicket?.id) return;
+		this.remoteTicket = undefined;
 		this.remoteEpoch++;
 		const revoke = reason === "disconnect" && this.automatic;
 		if (reason === "disconnect") {
@@ -160,6 +164,8 @@ export class Skydive {
 		if (reason === "disconnect") this.clearRemote();
 	}
 	private clearRemote() {
+		// 委派首次选窗也会清理旧目标，保留尚未获准启动的新票据。
+		if (this.remoteTask) this.remoteTicket = undefined;
 		this.remoteTask = undefined;
 		for (const { timer } of this.results.values()) clearTimeout(timer);
 		this.results.clear();
@@ -167,6 +173,7 @@ export class Skydive {
 	// 只留本次绑定与共享目标下的委派摘要，不保存任务对象、画面或推理历史。
 	private finishRemote({ id, phase, summary }: Task) {
 		this.remoteTask = undefined;
+		this.remoteTicket = undefined;
 		if (this.results.size >= resultLimit) {
 			const oldest = this.results.keys().next().value!;
 			clearTimeout(this.results.get(oldest)!.timer);
@@ -321,7 +328,10 @@ export class Skydive {
 		task.summary = "";
 		this.notify();
 		try {
-			target.arm((reason) => this.pause(reason));
+			target.arm((reason) => {
+				// 暂时隐藏可以交还，已关闭则立即撤销该目标的共享和自动授权。
+				if (alive() && this.checkTarget(target)) this.pause(reason);
+			});
 		} catch (error) {
 			const remoteStart = task.attempt === 1 && this.remoteTask === task.id;
 			task.phase = "failed";
@@ -387,17 +397,25 @@ export class Skydive {
 		this.emit({ kind: "invite", text });
 		return { phase: "invited" };
 	}
-	private async submitRemote(text: string, generation: number) {
-		const state = await this.start(instruction(text), true);
-		if (state.phase === "declined") return state;
-		// 等待短任务，长任务回填状态，保留按原 ID 查询的入口。
-		if (!("id" in state) || typeof state.id !== "string") throw Error("任务未启动");
-		return this.waitForTask(generation, state.id);
+	private async submitRemote(text: string, generation: number, ticket: number | "cancel" = "cancel") {
+		if (this.remoteTicket !== undefined) throw Error("请先完成当前任务");
+		// 重连后新 Worker 会从头编号；旧弹窗的 finally 只能释放自己这个对象。
+		const owner = { id: ticket };
+		this.remoteTicket = owner;
+		try {
+			const state = await this.start(instruction(text), true);
+			if (state.phase === "declined") return state;
+			// 等待短任务，长任务回填状态，保留按原 ID 查询的入口。
+			if (!("id" in state) || typeof state.id !== "string") throw Error("任务未启动");
+			return this.waitForTask(generation, state.id);
+		} finally {
+			if (this.remoteTicket === owner && !this.remoteTask) this.remoteTicket = undefined;
+		}
 	}
-	async remote(session: string, kind: string, text: string) {
+	async remote(session: string, kind: string, text: string, ticket?: number) {
 		if (!session || this.session !== session) throw Error("当前会话不匹配");
 		if (kind === "invite") return this.invite(text);
-		if (kind === "task") return this.submitRemote(text, this.generation);
+		if (kind === "task") return this.submitRemote(text, this.generation, ticket);
 		if (kind === "cancel") {
 			if (!text || this.current?.id !== text || text !== this.remoteTask) throw Error("找不到可取消的任务");
 			this.cancel();

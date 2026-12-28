@@ -632,6 +632,49 @@ it("选助手后只展开一次，切换语言或折叠不会释放共享，桌�
 	}
 });
 
+it.each([
+	["按下接管后先由语音暂停", "running", 4, "a", 5],
+	["交还前再次接管同一任务", "paused", 5, "a", 7],
+	["切换到另一任务", "paused", 5, "b", 5],
+	["旧宿主未提供代次时接管变成交还", "running", undefined, "a", undefined],
+] as const)("按钮按下后目标已变，松开不能交还控制（%s）", async (_, phase, previous, id, control) => {
+	const p = await desktopPanel();
+	const push = (phase: string, id: string, control?: number) =>
+		p.send({ kind: "state", state: { id, control, phase, summary: "", source: "测试窗口", automatic: false } });
+	try {
+		await push(phase, "a", previous);
+		const held = p.button(phase === "running" ? zh.sky.pause : zh.sky.resume)!;
+		const cancel = p.button(zh.sky.cancel)!;
+		held.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		await push("paused", id, control);
+		await act(async () => {
+			held.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+			held.click();
+			if (id !== "a") cancel.click();
+		});
+		expect(p.request.mock.calls.filter(([, cmd]) => cmd.op === "resume" || cmd.op === "cancel")).toEqual([]);
+		await act(async () => p.button(zh.sky.resume)!.click());
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "resume", id, control }));
+	} finally {
+		await p.close();
+	}
+});
+
+it("同一任务的进度刷新不打断接管按钮的当前手势和键盘焦点", async () => {
+	const p = await desktopPanel();
+	try {
+		await p.state("running");
+		const held = p.button(zh.sky.pause)!;
+		held.focus();
+		await p.state("observing", "正在读取新的画面");
+		expect(document.activeElement).toBe(held);
+		await act(async () => held.click());
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "pause", id: "a" }));
+	} finally {
+		await p.close();
+	}
+});
+
 it("桌面输入框 Enter 提交一次，中文选词、修饰键、长按不提交，接管与交还操作独立", async () => {
 	const p = await desktopPanel();
 	const enter = (init: KeyboardEventInit = {}) =>

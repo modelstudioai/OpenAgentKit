@@ -8,13 +8,15 @@ let runtime: Promise<Awaited<ReturnType<typeof createLocalTools>>> | undefined;
 let next = 0;
 const pending = new Map<number, (value: unknown) => void>();
 let activeSession: string | undefined;
+const stopTicket = (ticket: number) => () => port.postMessage({ abort: ticket });
 const hostTools = desktopCatalog(
 	(kind, text, signal) =>
 		new Promise((resolve, reject) => {
 			const ticket = ++next;
+			const cancel = stopTicket(ticket);
 			const abort = () => {
 				pending.delete(ticket);
-				port.postMessage({ abort: ticket });
+				cancel();
 				reject(Error("桌面任务已中止"));
 			};
 			if (signal.aborted) return abort();
@@ -23,7 +25,9 @@ const hostTools = desktopCatalog(
 				pending.delete(ticket);
 				signal.removeEventListener("abort", abort);
 				if (value === undefined) reject(Error("未取得桌面结果"));
-				else resolve(value);
+				else if (kind === "task" && value && typeof value === "object" && "task_id" in value)
+					resolve({ value, cancel });
+				else resolve({ value });
 			});
 			port.postMessage({ ticket, kind, text, session: activeSession });
 		}),

@@ -166,6 +166,7 @@ export class SkydiveAgent {
     let condition = null
     let intervention = null
     let inputBarrier = 0
+    let reviewDraft = true
     let drawingRetries = 0
     const memory = { originalGoal: input.originalGoal, plan: null, progress: null }
     let pendingReview = null
@@ -332,7 +333,13 @@ export class SkydiveAgent {
           lastFastDecision = decision?.op
         }
         stage = 'validation'
+        const keyboard = this.conversation.keyboard
         if (role === 'slow') {
+          // 画面无法证明中断前到底派发了多少字符。核验后交由用户明确调整，
+          // 避免模型反复要求重试，或把未确认的投递报告为成功。
+          if (keyboard.pending?.uncertain) {
+            decision = { op: 'report', outcome: 'needs_input', text: '输入可能只完成了一部分或与已有内容重复。请核对输入框和提交结果，再说明下一步操作。' }
+          }
           if (!['report', 'plan', 'progress'].includes(decision?.op)
             || typeof decision.text !== 'string' || !decision.text.trim()) throw Error('Invalid verifier response')
           if (typeof decision.condition === 'string' && decision.condition.trim()) {
@@ -354,6 +361,7 @@ export class SkydiveAgent {
           steps.push({ op: decision.op, text: decision.text })
           this.publish({ phase: 'running', task, summary: typeof decision.summary === 'string'
             ? decision.summary.slice(0, 320) : undefined })
+          reviewDraft = true
           role = 'fast'
           continue
         }
@@ -365,10 +373,11 @@ export class SkydiveAgent {
         // An old plan or an unchanged screenshot must not append the same
         // draft again. Ask for a fresh verification before any further input.
         const field = frame.keyboardTarget?.id ?? frame.keyboardTarget
-        const keyboard = this.conversation.keyboard
-        const last = keyboard.last
-        const effect = keyboardReceipt(decision, field, last)
+        const { last, pending } = keyboard
+        const effect = keyboardReceipt(decision, field, keyboard, reviewDraft)
         if (effect?.duplicate) {
+          if (effect.uncertain) keyboard.pending = { field, uncertain: true }
+          else if (!pending && last?.submitted) last.skipped = decision.op === 'text'
           input.record({ duplicateInputSkipped: decision.op, actionCount, revision })
           decision = { op: 'check' }
         }
@@ -387,8 +396,8 @@ export class SkydiveAgent {
         if (effect) inputBarrier = actionCount + 1
         // Reserve before calling the host. A handover may interrupt a text
         // chunk or happen after key-down but before the promise settles.
-        const reserved = effect?.reserve
-        if (reserved) keyboard.last = reserved
+        const reserved = effect?.reserve && { field, uncertain: action.op === 'text' }
+        if (reserved) keyboard.pending = reserved
         stage = 'action'
         const actionStart = performance.now()
         let executed = false, receipt
@@ -410,14 +419,20 @@ export class SkydiveAgent {
             overlay.change = result.overlayChange
           }
           executed = true
-          if (reserved) reserved.pending = false
-          else if (keyboard.last === last && (effect?.clear || (action.op === 'click' && !last?.field))) {
+          if (reserved && keyboard.pending === reserved) {
+            keyboard.last = effect.reserve
+            keyboard.pending = undefined
+            if (!effect.selectionOnly) reviewDraft = false
+          } else if (keyboard.last === last && action.op === 'click' && !last?.field) {
             keyboard.last = undefined
           }
           drawingRetries = 0
           actionCount++
         } catch (error) {
-          if (reserved && error?.inputNotSent && keyboard.last === reserved) keyboard.last = last
+          if (reserved && keyboard.pending === reserved) {
+            if (error?.inputNotSent) keyboard.pending = pending
+            else reserved.uncertain = true
+          }
           if (action.op === 'draw_screen' && !signal.aborted) {
             const code = drawingErrorCode(error)
             receipt = { rendered: false, errorCode: code || failureCode(error, 'drawing') }

@@ -47,6 +47,11 @@ function working(phase: string) {
 	return ["running", "observing", "checking", "starting"].includes(phase);
 }
 
+// 鼠标按下与松开之间可能已切换接管代次。换目标时替换按钮，避免旧手势触发新命令。
+function controlKey(state: SkyState, action: string) {
+	return JSON.stringify([state.id, state.control, action]);
+}
+
 function taskAction(phase: string) {
 	if (phase === "needs_input") return { op: "steer", label: "sky.answerResume" } as const;
 	if (phase === "paused") return { op: "steer", label: "sky.adjustResume" } as const;
@@ -147,6 +152,7 @@ function SkyStatus({
 			<div className="ml-auto flex items-center gap-1 empty:hidden">
 				{(busy || paused) && (
 					<Button
+						key={controlKey(state, paused ? "resume" : "pause")}
 						size="sm"
 						className="shrink-0 font-semibold"
 						onClick={() => void command(paused ? "resume" : "pause")}
@@ -198,7 +204,12 @@ function SkyToolbar({
 				<span className="max-w-40 truncate">{agent}</span>
 				<ChevronDown aria-hidden="true" />
 			</Button>
-			<Button size="sm" variant={active ? "secondary" : "ghost"} onClick={active ? stopVoice : start}>
+			<Button
+				key={active ? "mute" : "voice"}
+				size="sm"
+				variant={active ? "secondary" : "ghost"}
+				onClick={active ? stopVoice : start}
+			>
 				{active ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
 				{t(active ? "sky.mute" : "sky.voice")}
 			</Button>
@@ -213,6 +224,7 @@ function SkyToolbar({
 				</Button>
 			)}
 			<Button
+				key={linked ? "unlink" : "link"}
 				size="sm"
 				variant={linked ? "secondary" : "ghost"}
 				disabled={locked}
@@ -223,6 +235,7 @@ function SkyToolbar({
 			</Button>
 			{state.source && (
 				<Button
+					key={controlKey(state, state.automatic ? "ask" : "auto")}
 					size="sm"
 					variant={state.automatic ? "secondary" : "ghost"}
 					aria-pressed={state.automatic}
@@ -664,11 +677,11 @@ export function SkydivePanel(props: Props) {
 							onKeyDown={submitKey}
 							onChange={(e) => setGoal(e.target.value)}
 						/>
-						<Button disabled={disabled} onClick={() => void command(action.op)}>
+						<Button key={controlKey(state, action.label)} disabled={disabled} onClick={() => void command(action.op)}>
 							{t(action.label)}
 						</Button>
 						{action.op === "steer" && (
-							<Button variant="outline" onClick={() => void command("cancel")}>
+							<Button key={controlKey(state, "cancel")} variant="outline" onClick={() => void command("cancel")}>
 								{t("sky.cancel")}
 							</Button>
 						)}

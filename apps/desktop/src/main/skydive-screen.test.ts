@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { FrameUnavailable, MacScreen } from "./skydive-screen.ts";
 
 const sources = vi.hoisted(() => vi.fn<() => Promise<unknown[]>>());
@@ -15,6 +15,7 @@ function windowTarget(source = "window:1:0") {
 	const bounds: [number, number, number, number] = [0, 0, 100, 100];
 	const frame = { width: 100, height: 100, data: "QUJD", time: 1, x: 10, y: 10, bounds };
 	const events: (string | number)[][] = [];
+	const visible = vi.fn(() => true);
 	const hit = vi.fn((x: number) => x < 100);
 	const focus = vi.fn<(id: number) => typeof bounds | null>(() => bounds);
 	const watch = vi.fn(() => 1);
@@ -26,6 +27,7 @@ function windowTarget(source = "window:1:0") {
 		},
 		{
 			bounds: (id: number, ...point: number[]) => {
+				if (!visible()) return null;
 				if (point.length === 1 && point[0] === 0) return focus(id);
 				return point.length === 2 && !hit(point[0]!) ? null : ([...bounds] as typeof bounds);
 			},
@@ -42,10 +44,36 @@ function windowTarget(source = "window:1:0") {
 		return target.observe();
 	}
 	const takeOver = () => pause();
-	return { target, start, events, hit, pause, capture, frame, takeOver, watch, keyboardTarget, focus };
+	return { target, start, events, hit, pause, capture, frame, takeOver, watch, keyboardTarget, focus, visible };
 }
 
 const drag = { op: "drag", x: 10, y: 10, to_x: 80, to_y: 10 };
+
+test("屏幕采集本身不请求辅助功能，执行后只认原窗口，接管保留身份而结束共享释放", () => {
+	const identity = {};
+	let present = true;
+	const identifyWindow = vi.fn(() => identity);
+	const post = Object.assign(() => true, {
+		bounds: () => null,
+		identifyWindow,
+		windowExists: (id: number, original?: object) => id === 42 && present && original === identity,
+	});
+	const target = new MacScreen("window:42:0", "", "测试", post);
+	try {
+		expect(identifyWindow).not.toHaveBeenCalled();
+		target.arm(vi.fn());
+		target.stop();
+		expect(target.exists()).toBe(true);
+		target.arm(vi.fn());
+		expect(identifyWindow).toHaveBeenCalledExactlyOnceWith(42);
+		present = false;
+		expect(target.exists()).toBe(false);
+	} finally {
+		target.dispose();
+	}
+	present = true;
+	expect(target.exists()).toBe(false);
+});
 
 test("拖动途中目标被遮挡，只在最后成功移动的位置释放一次", async () => {
 	const { target, start, events, hit, pause } = windowTarget();
@@ -123,23 +151,74 @@ test("接管前的取帧结果不能覆盖恢复后的观察或暂停新任务",
 	}
 });
 
-test.each(["当前观察", "旧观察", "仅共享"])("截图过程中移动窗口只暂停当前执行器：%s", async (mode) => {
-	const { target, capture, pause, frame } = windowTarget();
-	capture.mockRestore();
-	sources.mockResolvedValueOnce([]);
-	try {
-		target.arm(pause);
-		const old = mode === "仅共享" ? target.capture() : target.observe();
-		if (mode === "旧观察") {
-			target.stop();
+describe.each(["移动", "隐藏", "枚举失败同时隐藏"])("截图过程中%s窗口", (change) => {
+	test.each(["当前观察", "旧观察", "仅共享"])("只暂停当前执行器：%s", async (mode) => {
+		const { target, capture, pause, frame, visible } = windowTarget();
+		capture.mockRestore();
+		if (change === "枚举失败同时隐藏") sources.mockRejectedValueOnce(new Error("枚举失败"));
+		else sources.mockResolvedValueOnce([]);
+		try {
 			target.arm(pause);
+			const pending = mode === "仅共享" ? target.capture() : target.observe();
+			if (mode === "旧观察") {
+				target.stop();
+				target.arm(pause);
+			}
+			// 原生窗口在异步枚举期间变化，截图后应重新读取边界。
+			if (change === "移动") frame.bounds[0] = 20;
+			else visible.mockReturnValue(false);
+			await expect(pending).rejects.toBeInstanceOf(FrameUnavailable);
+			expect(pause).toHaveBeenCalledTimes(mode === "当前观察" ? 1 : 0);
+			if (mode === "当前观察")
+				expect(pause).toHaveBeenCalledWith(expect.stringContaining(change === "移动" ? "位置或尺寸" : "恢复窗口"));
+		} finally {
+			target.dispose();
 		}
-		// 原生窗口位置在异步枚举期间改变，截图后应重新读取边界。
-		frame.bounds[0] = 20;
-		await expect(old).rejects.toBeInstanceOf(FrameUnavailable);
-		expect(pause).toHaveBeenCalledTimes(mode === "当前观察" ? 1 : 0);
-		if (mode === "当前观察") expect(pause).toHaveBeenCalledWith(expect.stringContaining("位置或尺寸"));
+	});
+});
+
+test("窗口仍可见时保留真实的采集错误，不提示恢复窗口", async () => {
+	const { target, start, capture, pause } = windowTarget();
+	capture.mockRestore();
+	sources.mockRejectedValueOnce(new Error("枚举失败"));
+	try {
+		await expect(start()).rejects.toThrow("枚举失败");
+		expect(pause).not.toHaveBeenCalled();
 	} finally {
+		target.dispose();
+	}
+});
+
+test("定时观察丢失所选窗口立即停用旧帧，交还后重新检查可见性，不能改用同名窗口", async () => {
+	const { target, start, events, capture, pause, visible } = windowTarget();
+	const thumbnail = {
+		isEmpty: () => false,
+		getSize: () => ({ width: 100, height: 100 }),
+		toJPEG: vi.fn(() => Buffer.from("abc")),
+	};
+	const source = { id: "window:1:0", name: "测试窗口", thumbnail };
+	try {
+		const old = await start();
+		capture.mockRestore();
+		sources.mockReset().mockResolvedValue([{ ...source, id: "window:2:0" }]);
+		await expect(target.observe()).rejects.toBeInstanceOf(FrameUnavailable);
+		expect(sources).toHaveBeenCalledOnce();
+		expect(pause).toHaveBeenCalledWith(expect.stringContaining("恢复窗口"));
+		expect(thumbnail.toJPEG).not.toHaveBeenCalled();
+		await expect(target.execute({ op: "press", key: "Enter" }, old)).rejects.toThrow("暂停");
+		visible.mockReturnValue(false);
+		await expect(start()).rejects.toBeInstanceOf(FrameUnavailable);
+		expect(pause).toHaveBeenCalledTimes(2);
+		expect(events).toEqual([]);
+		visible.mockReturnValue(true);
+		sources.mockResolvedValueOnce([{ ...source, thumbnail: { isEmpty: () => true } }]).mockResolvedValueOnce([source]);
+		const current = await start();
+		const text = { op: "text", text: "继续" };
+		await target.execute(text, current);
+		expect(thumbnail.toJPEG).toHaveBeenCalledOnce();
+		expect(events.filter(([op]) => op === 6)).toEqual([[6, 0, 0, 0, 0, "继续"]]);
+	} finally {
+		sources.mockReset();
 		target.dispose();
 	}
 });

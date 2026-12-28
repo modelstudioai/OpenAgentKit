@@ -71,20 +71,115 @@ static bool hitsWindow(CGPoint point, pid_t owner, CFTypeRef focused) {
   return ok;
 }
 
-// Query only the selected window, including minimized windows and other Spaces.
-// A hidden window can disappear from the on-screen bounds query without closing.
+// Quartz can omit a minimized window from the visible list and can retain
+// the ID of a closed window. Keep a reference only when the selected window
+// has a unique accessibility match while visible. Never match by title.
+static NSDictionary *windowInfo(CGWindowID id) {
+  const void *value=reinterpret_cast<const void *>(static_cast<uintptr_t>(id));
+  CFArrayRef ids=CFArrayCreate(nullptr,&value,1,nullptr);
+  NSArray *windows=CFBridgingRelease(CGWindowListCreateDescriptionFromArray(ids));
+  CFRelease(ids);
+  NSDictionary *window=windows.firstObject;
+  return [window[@"kCGWindowNumber"] unsignedIntValue]==id ? window : nil;
+}
+
+static CFArrayRef copyAppWindows(pid_t owner) {
+  if(owner<=0)return nullptr;
+  AXUIElementRef app=AXUIElementCreateApplication(owner);
+  CFTypeRef windows=nullptr;
+  AXUIElementCopyAttributeValue(app,kAXWindowsAttribute,&windows);
+  CFRelease(app);
+  if(windows && CFGetTypeID(windows)==CFArrayGetTypeID())return (CFArrayRef)windows;
+  if(windows)CFRelease(windows);
+  return nullptr;
+}
+
+static bool windowRect(AXUIElementRef window, CGRect *rect) {
+  CFTypeRef p=nullptr,s=nullptr;
+  bool ok=AXUIElementCopyAttributeValue(window,kAXPositionAttribute,&p)==kAXErrorSuccess &&
+      AXUIElementCopyAttributeValue(window,kAXSizeAttribute,&s)==kAXErrorSuccess &&
+      CFGetTypeID(p)==AXValueGetTypeID() && CFGetTypeID(s)==AXValueGetTypeID() &&
+      AXValueGetValue((AXValueRef)p,kAXValueTypeCGPoint,&rect->origin) &&
+      AXValueGetValue((AXValueRef)s,kAXValueTypeCGSize,&rect->size) && !CGRectIsEmpty(*rect);
+  if(p)CFRelease(p);
+  if(s)CFRelease(s);
+  return ok;
+}
+
+struct SelectedWindow {
+  CGWindowID number;
+  pid_t owner;
+  AXUIElementRef window;
+};
+
+static void releaseWindow(napi_env,void *data,void *) {
+  auto target=static_cast<SelectedWindow *>(data);
+  CFRelease(target->window);
+  delete target;
+}
+
+static napi_value identifyWindow(napi_env env,napi_callback_info info) {
+ @autoreleasepool {
+  size_t n=1;
+  napi_value arg,result;
+  CGWindowID number=0;
+  napi_get_null(env,&result);
+  napi_get_cb_info(env,info,&n,&arg,nullptr,nullptr);
+  if(!n || napi_get_value_uint32(env,arg,&number)!=napi_ok || !number)return result;
+  NSDictionary *record=windowInfo(number);
+  CGRect bounds;
+  if(![record[@"kCGWindowIsOnscreen"] boolValue] ||
+     !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)record[@"kCGWindowBounds"],&bounds))return result;
+  pid_t owner=[record[@"kCGWindowOwnerPID"] intValue];
+  CFArrayRef windows=copyAppWindows(owner);
+  if(!windows)return result;
+  AXUIElementRef match=nullptr;
+  for(CFIndex i=0;i<CFArrayGetCount(windows);i++){
+    AXUIElementRef candidate=(AXUIElementRef)CFArrayGetValueAtIndex(windows,i);
+    CGRect rect;
+    if(!windowRect(candidate,&rect) || !CGRectEqualToRect(rect,bounds))continue;
+    if(match){match=nullptr;break;}
+    match=candidate;
+  }
+  if(match) {
+    auto target=new SelectedWindow{number,owner,(AXUIElementRef)CFRetain(match)};
+    napi_value token;
+    if(napi_create_external(env,target,releaseWindow,nullptr,&token)==napi_ok)result=token;
+    else releaseWindow(env,target,nullptr);
+  }
+  CFRelease(windows);
+  return result;
+ }
+}
+
+static bool hiddenWindowExists(napi_env env,napi_value token,CGWindowID number) {
+ @autoreleasepool {
+  void *data=nullptr;
+  if(napi_get_value_external(env,token,&data)!=napi_ok || !data)return false;
+  auto target=static_cast<SelectedWindow *>(data);
+  if(target->number!=number || [windowInfo(number)[@"kCGWindowOwnerPID"] intValue]!=target->owner)return false;
+  CFArrayRef windows=copyAppWindows(target->owner);
+  if(!windows)return false;
+  bool found=CFArrayContainsValue(windows,CFRangeMake(0,CFArrayGetCount(windows)),target->window);
+  CFRelease(windows);
+  return found;
+ }
+}
+
 static napi_value windowExists(napi_env env, napi_callback_info info) {
-  size_t n = 1;
-  napi_value arg, result;
+  size_t n = 2;
+  napi_value args[2], result;
   uint32_t id = 0;
-  napi_get_cb_info(env, info, &n, &arg, nullptr, nullptr);
-  if (!n || napi_get_value_uint32(env, arg, &id) != napi_ok || !id) {
+  napi_get_cb_info(env, info, &n, args, nullptr, nullptr);
+  if (!n || napi_get_value_uint32(env, args[0], &id) != napi_ok || !id) {
     napi_throw_type_error(env, nullptr, "Invalid window id");
     return nullptr;
   }
   auto windows = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, id);
-  napi_get_boolean(env, windows && CFArrayGetCount(windows) > 0, &result);
+  bool found=windows && CFArrayGetCount(windows)>0;
   if (windows) CFRelease(windows);
+  if(!found && n==2)found=hiddenWindowExists(env,args[1],id);
+  napi_get_boolean(env,found,&result);
   return result;
 }
 
@@ -93,7 +188,7 @@ static napi_value windowExists(napi_env env, napi_callback_info info) {
 // Resolve the focused window, never the geometry of an unrelated window.
 static bool focusedWindow(pid_t front, CGRect *out, pid_t *owner) {
   AXUIElementRef system=AXUIElementCreateSystemWide();
-  CFTypeRef field=nullptr,window=nullptr,position=nullptr,size=nullptr;
+  CFTypeRef field=nullptr,window=nullptr;
   AXUIElementCopyAttributeValue(system,kAXFocusedUIElementAttribute,&field);
   CFRelease(system);
   pid_t fieldOwner=0;
@@ -110,14 +205,7 @@ static bool focusedWindow(pid_t front, CGRect *out, pid_t *owner) {
   if(!window) return false;
   AXUIElementRef win=(AXUIElementRef)window;
   bool valid=AXUIElementGetPid(win,owner)==kAXErrorSuccess && *owner>0 &&
-      (!fieldOwner || fieldOwner==*owner) &&
-      AXUIElementCopyAttributeValue(win,kAXPositionAttribute,&position)==kAXErrorSuccess &&
-      AXUIElementCopyAttributeValue(win,kAXSizeAttribute,&size)==kAXErrorSuccess &&
-      CFGetTypeID(position)==AXValueGetTypeID() && CFGetTypeID(size)==AXValueGetTypeID() &&
-      AXValueGetValue((AXValueRef)position,kAXValueTypeCGPoint,&out->origin) &&
-      AXValueGetValue((AXValueRef)size,kAXValueTypeCGSize,&out->size) && !CGRectIsEmpty(*out);
-  if(position) CFRelease(position);
-  if(size) CFRelease(size);
+      (!fieldOwner || fieldOwner==*owner) && windowRect(win,out);
   CFRelease(window);
   return valid;
 }
@@ -167,15 +255,11 @@ static napi_value bounds(napi_env env,napi_callback_info info){
     if(n==3 && !CGRectContainsPoint(b,CGPointMake(v[1],v[2])))return r;
     if(!displayKey && n>=2){
       AXUIElementRef app=AXUIElementCreateApplication(front);
-      CFTypeRef win=nullptr,p=nullptr,s=nullptr; CGPoint pos;CGSize size;
+      CFTypeRef win=nullptr; CGRect rect;
       bool ok=AXUIElementCopyAttributeValue(app,kAXFocusedWindowAttribute,&win)==kAXErrorSuccess
-        && AXUIElementCopyAttributeValue((AXUIElementRef)win,kAXPositionAttribute,&p)==kAXErrorSuccess
-        && AXUIElementCopyAttributeValue((AXUIElementRef)win,kAXSizeAttribute,&s)==kAXErrorSuccess
-        && AXValueGetValue((AXValueRef)p,kAXValueTypeCGPoint,&pos)
-        && AXValueGetValue((AXValueRef)s,kAXValueTypeCGSize,&size)
-        && CGRectEqualToRect(b,CGRectMake(pos.x,pos.y,size.width,size.height))
+        && windowRect((AXUIElementRef)win,&rect) && CGRectEqualToRect(b,rect)
         && (n!=3 || hitsWindow(CGPointMake(v[1],v[2]), front, win));
-      if(p)CFRelease(p); if(s)CFRelease(s);if(win)CFRelease(win);CFRelease(app);
+      if(win)CFRelease(win);CFRelease(app);
       if(!ok)return r;
     }
     napi_create_array_with_length(env,4,&r);int i=0;
@@ -250,6 +334,9 @@ NAPI_MODULE_INIT() {
   napi_create_function(env,"canRegisterTakeover",NAPI_AUTO_LENGTH,canRegisterTakeover,nullptr,&shortcut);
   napi_set_named_property(env,fn,"canRegisterTakeover",shortcut);
   napi_value rectFn,existsFn,focusFn;
+  napi_value identifyFn;
+  napi_create_function(env,"identifyWindow",NAPI_AUTO_LENGTH,identifyWindow,nullptr,&identifyFn);
+  napi_set_named_property(env,fn,"identifyWindow",identifyFn);
   napi_create_function(env,"keyboardTarget",NAPI_AUTO_LENGTH,keyboardTarget,nullptr,&focusFn);
   napi_set_named_property(env,fn,"keyboardTarget",focusFn);
   napi_create_function(env,"bounds",NAPI_AUTO_LENGTH,bounds,nullptr,&rectFn);

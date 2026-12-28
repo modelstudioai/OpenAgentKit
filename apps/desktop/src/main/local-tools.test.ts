@@ -24,7 +24,7 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-test("停止执行和断开桌面委派使用不同的清理范围", async () => {
+test("宿主不猜测取消目标，只转交本代 Worker 核验的票据，断开时全量清理", async () => {
 	const child = new Worker();
 	const stop = vi.fn();
 	const tools = new DesktopTools(
@@ -41,9 +41,11 @@ test("停止执行和断开桌面委派使用不同的清理范围", async () =>
 	const cancel = tools.request({ op: "cancel" });
 	child.emit("message", { id: 1, data: null });
 	await cancel;
+	expect(stop).not.toHaveBeenCalled();
 	child.emit("message", { abort: 2 });
 	await tools.request({ op: "disconnect" });
-	expect(stop.mock.calls).toEqual([["cancel"], ["cancel"], ["disconnect"]]);
+	child.emit("message", { abort: 3 });
+	expect(stop.mock.calls).toEqual([[2], ["disconnect"]]);
 	child.emit("exit");
 });
 

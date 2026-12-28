@@ -395,20 +395,22 @@ test('two Enter presses for different apps are distinct, refocusing the same edi
 // host does. Continue after a verifier check to exercise both duplicate guards.
 function keyboardTask(t) {
   const conversation = new ComputerConversation()
-  const down = [], calls = [], checks = []
+  const down = [], calls = [], checks = [], posted = [], states = []
   let attempt = 0
   async function run(script, { field = 'a', goal = 'send', beforeKey, afterAction } = {}) {
     const errors = [], logs = [], requests = []
     let focus
-    const input = createInput((op, key) => {
+    const input = createInput((op, key, mask, x, y, chunk) => {
       if (op === 0) return true
       if (op === 6) {
         beforeKey?.(agent, key)
         down.push(key)
+        posted.push(chunk ?? key)
       }
     })
     const agent = new SkydiveAgent({
       conversation,
+      publish: state => states.push(state),
       onError: error => errors.push(error),
       logger: { info: (...args) => logs.push(args) },
       infer: async request => {
@@ -436,7 +438,7 @@ function keyboardTask(t) {
     assert.deepEqual(errors, [])
     assert.doesNotMatch(JSON.stringify([requests, logs, conversation]), /local-focus-/)
   }
-  return { run, down, checks, calls, conversation }
+  return { run, down, checks, calls, conversation, posted, states }
 }
 
 const draft = { op: 'text', text: 'hello' }
@@ -472,6 +474,116 @@ test('resume skips the typed draft but permits the first Enter and skips subsequ
 
 const typeText = text => ({ op: 'text', text })
 const pressKey = key => ({ op: 'press', key })
+
+test('全选或双击替换后，连续执行和接管交还都不能重发替换段', async t => {
+  for (const selection of [{ op: 'hotkey', keys: 'command+a' }, { ...click, count: 2 }]) {
+    for (const pause of [true, false]) {
+      const { run, checks, posted } = keyboardTask(t)
+      const first = [typeText('draft'), selection, typeText('final'), submit]
+      const retry = [typeText('final'), submit]
+      if (pause) {
+        await run(first, { afterAction: pauseAfterSend })
+        await run(retry)
+      } else await run([...first, ...retry])
+      assert.deepEqual(posted.filter(value => typeof value === 'string' || value === 36), ['draft', 'final', 36])
+      assert.deepEqual(checks, pause ? [0, 0] : [4, 4])
+    }
+  }
+})
+
+test('替换的新内容可以发送，选词范围不明确时不把替换段当成完整消息', async t => {
+  const { run, posted, states } = keyboardTask(t)
+  await run([draft, { op: 'hotkey', keys: ['meta', 'a'] }, typeText('final'), submit,
+    typeText('other'), submit, typeText('new draft'), { ...click, count: 2 }, typeText('result'), submit,
+    typeText('new result'), submit])
+  assert.deepEqual(posted, ['hello', 55, 0, 'final', 36, 'other', 36, 'new draft', 'result', 36, 'new result'])
+  assert.equal(states.at(-1).reason, 'needs_input')
+})
+
+test('全选后用方向键或单击取消选区，不能把再次输入原文视为替换', async t => {
+  for (const move of [pressKey('ArrowRight'), click]) {
+    const { run, posted } = keyboardTask(t)
+    await run([draft, { op: 'hotkey', keys: 'cmd+a' }, move, draft, submit])
+    assert.deepEqual(posted, ['hello', 55, 0, ...(move === click ? [] : [124]), 36])
+  }
+})
+
+test('交还后重输未提交草稿的前缀、改用单键或扩大原前缀时，在写入前核对', async t => {
+  const he = typeText('he')
+  for (const [first, retry] of [[draft, he], [draft, pressKey('h')], [he, draft]]) {
+    const { run, posted, states } = keyboardTask(t)
+    await run([first], { afterAction: agent => { agent.cancel('paused') } })
+    await run([retry, typeText('llo'), submit])
+    assert.deepEqual(posted, [first.text])
+    assert.equal(states.at(-1).reason, 'needs_input')
+  }
+  const continued = keyboardTask(t)
+  await continued.run([he], { afterAction: agent => { agent.cancel('paused') } })
+  await continued.run([typeText('llo'), submit])
+  assert.deepEqual(continued.posted, ['he', 'llo', 36])
+})
+
+test('重试重复提交并核验后，不追加第二份分段草稿，普通退格也保留提交记录', async t => {
+  const split = [typeText('he'), typeText('llo'), submit]
+  const { run, posted, states } = keyboardTask(t)
+  await run([draft, submit, ...split, ...split])
+  assert.deepEqual(posted, ['hello', 36, 'he', 'llo'])
+  assert.equal(states.at(-1).reason, 'needs_input')
+  const edited = keyboardTask(t)
+  await edited.run([draft, submit, typeText('he'), typeText('llox'), pressKey('backspace'), submit])
+  assert.deepEqual(edited.posted, ['hello', 36, 'he', 'llox', 51])
+})
+
+test('输入中断后拒绝换段、单键和直接提交，不能接受虚假的完成报告；明确调整后可以重新输入', async t => {
+  for (const retry of [[typeText('12345678901234'), typeText('AB'), submit], [pressKey('0'), submit], [submit]]) {
+    const { run, posted, states } = keyboardTask(t)
+    await run([typeText('12345678901234AB')], { beforeKey(agent) {
+      if (!posted.length) return
+      agent.cancel('paused')
+      throw Error('focus changed')
+    } })
+    await run(retry)
+    assert.deepEqual(posted, ['12345678901234'])
+    assert.equal(states.at(-1).reason, 'needs_input')
+    await run([typeText('AB'), submit], { goal: '补上 AB 再提交' })
+    assert.deepEqual(posted, ['12345678901234', 'AB', 36])
+  }
+})
+
+test('文本与单键混输允许重复数字、字母和同前缀的新草稿', async t => {
+  const { run, posted, checks } = keyboardTask(t)
+  await run([typeText('1'), pressKey('0'), typeText('0'), submit,
+    typeText('1'), typeText('0'), typeText('1'), submit,
+    pressKey('l'), typeText('l'), typeText('l'), submit])
+  assert.deepEqual(posted, ['1', 29, '0', 36, '1', '0', '1', 36, 37, 'l', 'l', 36])
+  assert.deepEqual(checks, [12])
+})
+
+test('新消息首段与已提交全文完全相同，不能跳过首段后只发后半句', async t => {
+  const { run, posted, states } = keyboardTask(t)
+  await run([draft, submit, draft, typeText(' world'), submit])
+  assert.deepEqual(posted, ['hello', 36])
+  assert.equal(states.at(-1).reason, 'needs_input')
+})
+
+test('快速交还时旧文本动作仍在执行，交给用户核对，不接受提前完成', async t => {
+  const { run, posted, states } = keyboardTask(t)
+  const started = Promise.withResolvers(), release = Promise.withResolvers()
+  const first = run([draft], { afterAction(agent) {
+    agent.cancel('paused')
+    started.resolve()
+    return release.promise
+  } })
+  await started.promise
+  try {
+    await run([typeText('he'), typeText('llo'), submit])
+    assert.deepEqual(posted, ['hello'])
+    assert.equal(states.at(-1).reason, 'needs_input')
+  } finally {
+    release.resolve()
+    await first
+  }
+})
 
 test('同一控件提交后重新拆分或合并文本，交还时不能重复提交', async t => {
   const split = keyboardTask(t)
