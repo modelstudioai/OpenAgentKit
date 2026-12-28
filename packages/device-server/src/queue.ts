@@ -299,10 +299,26 @@ export class DeviceQueue implements DeviceStore {
 		});
 	}
 
-	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef) {
+	// 与降权一起撤回未开工的写任务，已签发开工许可的任务仍按原租约对账。
+	private restrictToReadOnly(device: DeviceInfo, changed: Set<string>) {
+		if (!device.write) return;
+		const { name, project, agents, defaultAgent, deviceId, owner } = device;
+		this.db
+			.prepare("UPDATE devices SET scope=? WHERE deviceId=?")
+			.run(JSON.stringify({ name, project, agents, defaultAgent, write: false }), deviceId);
+		this.db
+			.prepare(`UPDATE jobs SET state='revoked',leaseUntil=NULL WHERE owner=? AND deviceId=?
+			AND write=1 AND startedAt IS NULL AND state IN ('awaiting_approval','queued','claimed','acked')`)
+			.run(owner, deviceId);
+		changed.add(deviceId);
+	}
+
+	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef, readOnly?: boolean) {
 		const active = checked(DeviceReadySchema, ready);
 		return this.update((now, changed) => {
 			const device = this.device(deviceId);
+			// 设备只能主动收紧配对权限。恢复写入需要新的邀请，暂停或旧心跳不会放大权限。
+			if (readOnly === true) this.restrictToReadOnly(device, changed);
 			if (active.some((agent) => !device.agents.includes(agent)))
 				throw new DeviceError("forbidden", "执行器不在配对范围内");
 			this.db
@@ -540,7 +556,7 @@ export class DeviceQueue implements DeviceStore {
 	enqueue(task: DeviceTask) {
 		const t = checked(taskSchema, task);
 		t.approvalRequired ||= t.write;
-		return this.update((now, changed) => {
+		const job = this.update((now, changed) => {
 			const old = this.existingTask(t);
 			if (old) return old;
 			const turn = this.db
@@ -550,7 +566,11 @@ export class DeviceQueue implements DeviceStore {
 			if (t.expiresAt <= now) conflict();
 			verifyTarget(decodeTurn(turn), t);
 			this.verifyContinuation(t);
-			if (!canRun(this.device(t.deviceId, t.owner), t.agent, t.project, t.write)) conflict();
+			if (!canRun(this.device(t.deviceId, t.owner), t.agent, t.project, t.write)) {
+				// 原轮次允许写入，但设备在请求到达前已降权。先提交取消，再报告冲突，避免反复发现。
+				this.cancelRound(t.round);
+				return null;
+			}
 			const jobId = randomUUID();
 			this.db
 				.prepare(`INSERT INTO jobs(jobId,owner,deviceId,sessionId,turnEventId,threadId,round,target,project,
@@ -578,6 +598,8 @@ export class DeviceQueue implements DeviceStore {
 			if (!t.approvalRequired) changed.add(t.deviceId);
 			return jobInfo(this.lookup(jobId, t.owner));
 		});
+		if (!job) conflict();
+		return job;
 	}
 
 	private lookup(jobId: string, owner?: string) {
@@ -613,6 +635,8 @@ export class DeviceQueue implements DeviceStore {
 		return this.update((_, changed) => {
 			const old = this.lookup(jobId, checked(subject, owner));
 			if (old.state !== "awaiting_approval") conflict();
+			const task = taskOf(old);
+			if (!canRun(this.device(task.deviceId, owner), task.agent, task.project, task.write)) conflict();
 			this.db.prepare("UPDATE jobs SET state='queued',approved=1 WHERE jobId=?").run(jobId);
 			changed.add(String(old.deviceId));
 			return jobInfo(this.lookup(jobId, owner));

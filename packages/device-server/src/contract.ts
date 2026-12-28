@@ -75,7 +75,7 @@ export interface DeviceStore {
 	busyDevices(owner: string): ReadonlySet<string>;
 	waitForWork(deviceId: string, timeoutMs: number, signal: AbortSignal): Promise<void>;
 	revoke(owner: string, deviceId: string): void;
-	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef): { cancelled: boolean };
+	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef, readOnly?: boolean): { cancelled: boolean };
 	stage(intent: DeviceIntent): void;
 	releaseUnsent(intent: DeviceIntent): boolean;
 	pending(round?: string): DeviceIntent[];

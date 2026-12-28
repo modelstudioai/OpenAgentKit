@@ -6,6 +6,7 @@ import { DeviceReadySchema, DeviceRefSchema, DeviceSecretSchema } from "./schema
 const pair = z.strictObject({ code: DeviceSecretSchema });
 const heartbeat = z.strictObject({
 	ready: DeviceReadySchema,
+	readOnly: z.boolean().optional(),
 	ref: DeviceRefSchema.optional(),
 	lookup: z.boolean().optional(),
 	match: z.strictObject({ id: z.uuid(), found: z.boolean() }).optional(),
@@ -56,4 +57,20 @@ export async function dispatchWorkerRequest(
 		default:
 			throw new DeviceError("not_found", "不支持该设备操作");
 	}
+}
+
+/** 由独立宿主显式接入。设备身份只来自服务端，应用自行校验输入和操作范围。
+ * 慢查询返回前再次核验授权，不将已撤销设备的响应交给调用者。 */
+export async function dispatchDeviceExchange<T>(
+	service: DeviceDispatchService,
+	token: string,
+	body: unknown,
+	handle: (device: Readonly<{ owner: string; deviceId: string }>, input: unknown) => Promise<T>,
+) {
+	if (!DeviceSecretSchema.safeParse(token).success) throw new DeviceError("unauthorized", "需要设备授权");
+	const envelope = parse(z.strictObject({ input: z.unknown() }), body);
+	const who = await service.applicationDevice(token);
+	const result = await handle(who, envelope.input);
+	await service.applicationDevice(token);
+	return result;
 }
