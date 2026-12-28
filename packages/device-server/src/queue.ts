@@ -299,10 +299,17 @@ export class DeviceQueue implements DeviceStore {
 		});
 	}
 
-	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef) {
+	heartbeat(deviceId: string, ready: DeviceAgent[], ref?: DeviceRef, readOnly?: boolean) {
 		const active = checked(DeviceReadySchema, ready);
 		return this.update((now, changed) => {
 			const device = this.device(deviceId);
+			// 设备只能主动收紧配对权限。恢复写入需要新的邀请，暂停或旧心跳不会放大权限。
+			if (readOnly === true && device.write) {
+				const { name, project, agents, defaultAgent } = device;
+				this.db
+					.prepare("UPDATE devices SET scope=? WHERE deviceId=?")
+					.run(JSON.stringify({ name, project, agents, defaultAgent, write: false }), deviceId);
+			}
 			if (active.some((agent) => !device.agents.includes(agent)))
 				throw new DeviceError("forbidden", "执行器不在配对范围内");
 			this.db

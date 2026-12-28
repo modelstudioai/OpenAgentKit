@@ -6,4 +6,4 @@ export type * from "./host.js";
 export { DeviceQueue } from "./queue.js";
 export * from "./schemas.js";
 export { acquireScheduler, openDeviceServer } from "./server.js";
-export { dispatchWorkerRequest } from "./worker-request.js";
+export { dispatchDeviceExchange, dispatchWorkerRequest } from "./worker-request.js";
