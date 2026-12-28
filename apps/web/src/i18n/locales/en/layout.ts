@@ -12,6 +12,13 @@ export default {
 	search: "Search",
 	settings: "Settings",
 	language: "Language",
+	processDisplay: {
+		label: "Execution details",
+		detailed: "Detailed (default)",
+		detailedHint: "Expand steps while running",
+		compact: "Compact",
+		compactHint: "Show one line. Open for details.",
+	},
 	downloadPackage: "Download client",
 	visitGithub: "Visit GitHub",
 	collapseSidebar: "Collapse sidebar",

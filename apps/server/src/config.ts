@@ -33,6 +33,11 @@ export type { OidcConfig } from "./login-types.ts";
 export interface ServerConfig {
 	port: number;
 	dataDir: string;
+	/** 显式设置队列目录才启用独立设备通道，不继承员工页面的本机授权。 */
+	deviceWorker?: {
+		directory: string;
+		ttlMs?: number;
+	};
 	database: DatabaseConfig;
 	agentAccessMode?: "prepare" | "enforced";
 	readonly authMode: "member" | "oidc";
@@ -396,6 +401,16 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	return { driver, ...parseDatabaseAddress(value, driver) };
 }
 
+function parseDeviceWorker(env: NodeJS.ProcessEnv): ServerConfig["deviceWorker"] {
+	const path = env.KIT_DEVICE_WORKER_DIR?.trim();
+	if (!path || path === "off") return;
+	const ttl = env.KIT_DEVICE_JOB_TTL_MS?.trim();
+	const ttlMs = ttl ? Number(ttl) : undefined;
+	if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 30000 || ttlMs > 86_400_000))
+		throw new Error("KIT_DEVICE_JOB_TTL_MS 范围为 30000 至 86400000 毫秒");
+	return { directory: resolve(path), ...(ttlMs && { ttlMs }) };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const mode = parseGatewayMode(env);
 	const bailian = parseBailianCredentials(env);
@@ -424,6 +439,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	return {
 		port: Number(env.PORT?.trim() || 8787),
 		dataDir,
+		deviceWorker: parseDeviceWorker(env),
 		database,
 		agentAccessMode,
 		authMode: oidc ? "oidc" : "member",

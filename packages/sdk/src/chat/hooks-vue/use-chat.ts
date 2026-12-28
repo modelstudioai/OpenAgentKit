@@ -154,6 +154,8 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		}
 		await entry!.controller.send(text, {
 			requireConnected: sendOptions?.requireConnected,
+			onAcknowledged: sendOptions?.onAcknowledged,
+			writeTarget: sendOptions?.writeTarget,
 			attachments: sendOptions?.attachments,
 			skills: sendOptions?.skills,
 		});

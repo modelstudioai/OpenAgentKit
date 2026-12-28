@@ -14,7 +14,7 @@
     "deploy-promo": { "file": "src/components/deploy-promo/index.tsx", "deps": ["icons"] },
     "layout": {
       "file": "src/components/layout/index.tsx",
-      "deps": ["kit-i18n"],
+      "deps": ["kit-i18n", "icons"],
       "extraFiles": ["src/components/layout/strings.ts"],
       "npmDependencies": ["@radix-ui/react-dialog", "@openagentkit/sdk"]
     },
@@ -74,8 +74,12 @@
     },
     "execution-group": {
       "file": "src/components/process/execution-group/index.tsx",
-      "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card"],
-      "extraFiles": ["src/components/process/execution-group/strings.ts", "src/components/process/duration.ts"]
+      "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card", "tool-summary"],
+      "extraFiles": [
+        "src/components/process/execution-group/strings.ts",
+        "src/components/process/execution-group/compact.ts",
+        "src/components/process/duration.ts"
+      ]
     },
     "sub-agent-card": {
       "file": "src/components/process/sub-agent-card/index.tsx",
@@ -261,7 +265,7 @@
     "tool-approval-card": {
       "file": "src/components/tool-approval-card/index.tsx",
       "deps": ["kit-i18n", "icons"],
-      "extraFiles": ["src/components/tool-approval-card/strings.ts"]
+      "extraFiles": ["src/components/tool-approval-card/strings.ts", "src/components/tool-approval-card/presentation.ts"]
     },
     "tool-approval-group": {
       "file": "src/components/tool-approval-group/index.tsx",

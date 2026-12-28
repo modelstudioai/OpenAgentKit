@@ -5,3 +5,7 @@ export const KIT_GATEWAY_MODE = Symbol("KitGatewayMode");
 export const KIT_EVENT_BUFFERS = Symbol("KitEventBuffers");
 export const KIT_METRICS = Symbol("KitMetrics");
 export const KIT_RATE_LIMITER = Symbol("KitRateLimiter");
+export const KIT_DEVICE_QUEUE = Symbol("KitDeviceQueue");
+export const KIT_DEVICE_DISPATCH = Symbol("KitDeviceDispatch");
+export const KIT_DEVICE_APP = Symbol("KitDeviceApp");
+export const KIT_DEVICE_HOST = Symbol("KitDeviceHost");

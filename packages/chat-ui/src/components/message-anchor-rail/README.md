@@ -14,6 +14,7 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
+| `firstTurnNumber` | `number` | 否 | 1 | 首个回合显示序号，不改变 onSelect 的数组索引 |
 | `items` | `readonly MessageAnchorItem[]` | 是 | — | 按回合顺序排列的锚点；少于两项时不显示锚点栏。 |
 | `activeIndex` | `number` | 否 | — | 兼容旧用法的单一激活索引；与 `activeIndexes` 同时提供时以集合为准。 |
 | `activeIndexes` | `readonly number[]` | 否 | — | 视口内可见的全部回合索引：一屏显示多条消息时多个锚点同时高亮。 |

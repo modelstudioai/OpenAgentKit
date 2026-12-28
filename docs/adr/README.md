@@ -44,3 +44,4 @@
 | [0037](./0037-account-cookie.md) | 员工与管理员按端准入、分离 Cookie 与凭据迁移 |
 | [0038](./0038-session-message-store.md) | 终态会话消息写入本地 MongoDB；已配置时员工历史读副本，off 时直接读 Provider |
 | [0039](./0039-session-local-tools.md) | 当前会话使用本机工具，Electron 执行进程和同机 CLI 共用运行时 |
+| [0040](./0040-device-worker.md) | 独立授权的后台设备、持久领单、开工许可和渠道回执 |

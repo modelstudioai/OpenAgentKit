@@ -39,6 +39,7 @@ import type {
 	SessionDirectorySection,
 } from "../../lib/use-session-directory.ts";
 import type { MemberAccountProps } from "../auth/member-auth-gate.tsx";
+import { ProcessDisplayMenu } from "./process-display.tsx";
 import { SessionSearchEmpty } from "./session-search-empty.tsx";
 
 // 正文流式更新时，目录数据和回调未变化就复用此前的列表和菜单。
@@ -337,6 +338,7 @@ function SettingsMenuItems({
 					))}
 				</CascadeMenuSubContent>
 			</CascadeMenuSub>
+			<ProcessDisplayMenu />
 			<CascadeMenuSeparator />
 			<CascadeMenuItem icon={SETTINGS_USAGE_ICON} onSelect={onUsage}>
 				{t("views.usage")}

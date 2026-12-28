@@ -13,6 +13,13 @@ export default {
 	search: "搜索",
 	settings: "设置",
 	language: "语言",
+	processDisplay: {
+		label: "执行过程",
+		detailed: "详细（默认）",
+		detailedHint: "运行时展开步骤，完成后收起",
+		compact: "简洁",
+		compactHint: "只显示一行进度，点开查看步骤",
+	},
 	downloadPackage: "下载客户端",
 	visitGithub: "访问 Github",
 	collapseSidebar: "收起侧栏",

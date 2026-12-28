@@ -76,7 +76,7 @@ async function openExperience() {
 		}
 		root.render(
 			<ChatUILocaleBridge>
-				<App controller={controller} branding={brandingFromConfig(config.branding, baseUrl)} />
+				<App baseUrl={baseUrl} controller={controller} branding={brandingFromConfig(config.branding, baseUrl)} />
 			</ChatUILocaleBridge>,
 		);
 	} catch (error) {

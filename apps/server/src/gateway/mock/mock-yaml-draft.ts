@@ -7,6 +7,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { ProjectRuntimeContext, ResourceExecutionResult, ResourcePlanResult } from "@openagentpack/sdk";
 import { digest, sections, type YamlDraftDocument } from "../shared/resource-draft/yaml-draft-document.ts";
+import { type ProtectedTools, plannedProtection } from "../shared/write-protection.ts";
 
 export interface DraftPublishedResource {
 	type: Exclude<DeclarationType, "skill">;
@@ -15,6 +16,7 @@ export interface DraftPublishedResource {
 	name: string;
 	version?: number;
 	localFunctions?: (LocalToolDefinition | ReturnType<typeof clarificationFunction>)[];
+	protectedTools?: ProtectedTools;
 	memory?: { description: string; entries: { key: string; content: string }[] };
 }
 export type MockDraftPublisher = (
@@ -116,8 +118,10 @@ export async function executeMockYamlDraft(
 		});
 		await context.state.save();
 		const resource = publishedResource(reference, remoteId, declaration);
-		if (resource?.type === "agent" && creatingAgents.has(reference.id))
+		if (resource?.type === "agent" && creatingAgents.has(reference.id)) {
 			resource.localFunctions = [...kitLocalFunctions(), clarificationFunction()];
+			resource.protectedTools = plannedProtection(declaration);
+		}
 		if (resource) resources.push(resource);
 	}
 	for (const resource of resources.filter((item) => item.type === "agent")) {

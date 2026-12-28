@@ -13,6 +13,7 @@ import {
 	type ToolApprovalsResponse,
 	threadIdOf,
 } from "../protocol/index.ts";
+import { projectApprovalDisplay } from "./approval-display.ts";
 import {
 	attachmentParts,
 	compareEventUpdates,
@@ -161,13 +162,14 @@ export function createControllerStore(initialSessionId: string | null, options: 
 					? ("submitted" as const)
 					: (approvalStatuses.get(approvalKey(approval)) ?? approval.status ?? "pending"),
 		}));
+		const messages = projectApprovalDisplay(projected.messages, entries, approvals);
 		let phase = approvalState.requires_action ? ("requires_action" as const) : projected.phase;
 		if (state.phase === "stopping" && running(phase)) phase = "stopping";
 		const ids = projected.interruptedLocalRequests;
 		const previous = state.interruptedLocalRequests;
 		const interruptedLocalRequests =
 			ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
-		patch({ ...projected, approvals, phase, interruptedLocalRequests });
+		patch({ ...projected, messages, approvals, phase, interruptedLocalRequests });
 	}
 	function observeEntry(
 		identity: string,

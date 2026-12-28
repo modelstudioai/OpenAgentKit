@@ -120,6 +120,7 @@ describe("上架密钥库的 SDK HTTP 合同", () => {
 	});
 
 	it("建会话把 vault_ids 放在顶层并与环境文件记忆共存，未配置时不发空数组；文件不进创建载荷", async () => {
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools: [] }));
 		const requests: { url: string; method: string | undefined; body: unknown }[] = [];
 		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 			requests.push({ url, method: init.method, body: JSON.parse(String(init.body)) });

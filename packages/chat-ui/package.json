@@ -1,6 +1,6 @@
 {
   "name": "@openagentpack/kit-chat-ui",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "OpenAgentKit Chat 产品 copy-in UI（对话、会话导航、Agent 发现与用量可视化）",
   "license": "Apache-2.0",
@@ -12,6 +12,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./workspace": {
+      "types": "./dist/workspace.d.ts",
+      "import": "./dist/workspace.js",
+      "default": "./dist/workspace.js"
     },
     "./theme.css": "./src/theme.css",
     "./theme-bailian.css": "./src/theme-bailian.css",
@@ -28,7 +33,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsup && pnpm build:css",
+    "build": "tsup && tsup --config tsup.workspace.config.ts && pnpm build:css",
     "build:css": "tailwindcss -i build.css -o dist/index.css --minify",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

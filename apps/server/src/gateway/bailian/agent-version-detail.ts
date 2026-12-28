@@ -1,4 +1,9 @@
-import { isKitLocalToolPair, kitLocalFunctions, type RemoteAgentVersionDetail } from "@openagentkit/sdk/protocol";
+import {
+	isKitLocalToolPair,
+	isKitLocalToolSetShape,
+	kitLocalFunctions,
+	type RemoteAgentVersionDetail,
+} from "@openagentkit/sdk/protocol";
 import type { CloudAgent } from "@openagentpack/sdk";
 import { projectMultiagentConfiguration, remoteAgentMultiagent } from "../shared/agent-multiagent.ts";
 import { redactRemoteDetailText as safeText } from "../shared/remote-detail-redaction.ts";
@@ -50,15 +55,15 @@ export function agentVersionDetail(agent: CloudAgent, agentId: string, version: 
 	};
 	const configuration = (field: RedactedField, value: unknown, model = false) =>
 		sanitize(value, () => redactedFields.add(field), model);
-	// arguments 在普通配置中可能是命令参数。只对契约完整的一对入口重建公开 Schema，
-	// 不从 Provider 透传此字段，也不放宽自定义工具的脱敏。
+	// arguments 在普通配置中可能是命令参数。只有完整的旧版双入口或新版九项才能重建公开 Schema。
+	// 保留原位置和脱敏后的历史说明，管理员能区分旧版本和当前版本。此处不授予运行权限。
 	function projectTools(value: unknown) {
 		if (!Array.isArray(value)) return configuration("tools", value);
 		const known = kitLocalFunctions();
-		const pair = value.filter((tool) => tool?.type === "function" && known.some((item) => item.name === tool.name));
-		if (!isKitLocalToolPair(pair)) return configuration("tools", value);
+		const managed = value.filter((tool) => known.some((item) => item.name === tool?.name));
+		if (!isKitLocalToolPair(managed) && !isKitLocalToolSetShape(managed)) return configuration("tools", value);
 		return value.map((tool) =>
-			pair.includes(tool)
+			managed.includes(tool)
 				? { ...known.find((item) => item.name === tool.name), description: text("tools", tool.description) }
 				: configuration("tools", tool),
 		);

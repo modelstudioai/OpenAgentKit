@@ -69,6 +69,7 @@ export const StepVisited = createContext(false);
 /** 执行过程中的状态行。有详情时默认收起，无详情时只展示状态。 */
 export function ProcessStep({
 	verb,
+	source,
 	preview,
 	status,
 	state,
@@ -78,6 +79,7 @@ export function ProcessStep({
 	children,
 }: {
 	verb: ReactNode;
+	source?: { kind: "local" | "cloud"; label: string };
 	/** 同一行露出的内容预览（如思考正文首行、工具操作对象）；超出截断。 */
 	preview?: ReactNode;
 	status?: string;
@@ -91,7 +93,7 @@ export function ProcessStep({
 }) {
 	const [visited, setVisited] = useState(false);
 	const expandable = children != null;
-	const showStatus = !expandable || state === "running" || state === "failed";
+	const showStatus = !expandable || state !== "done";
 	const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`;
 	// 长工具名可能换行，状态图标、状态文案与展开箭头始终以第一行的行高为准。
 	const rowClass =
@@ -101,13 +103,28 @@ export function ProcessStep({
 			<span className="grid h-[var(--kit-leading-label)] shrink-0 place-items-center">
 				<StepMarker state={state} />
 			</span>
+			{source && (
+				<span
+					data-tool-source={source.kind}
+					className="shrink-0 self-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-1.5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] font-medium text-[var(--kit-fg-muted)] data-[tool-source=local]:bg-[var(--kit-user-bubble)] data-[tool-source=local]:text-[var(--kit-accent)]"
+				>
+					{source.label}
+				</span>
+			)}
 			<span
 				title={typeof verb === "string" ? verb : undefined}
 				className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere] group-open/step:whitespace-normal group-open/step:text-pretty"
 			>
 				{typeof verb === "string" ? withIdentifierBreaks(verb) : verb}
 			</span>
-			{preview ? <span className="min-w-0 flex-1 truncate text-[var(--kit-fg-muted)]">{preview}</span> : null}
+			{preview ? (
+				<span
+					title={typeof preview === "string" ? preview : undefined}
+					className="min-w-0 flex-1 truncate text-[var(--kit-fg-muted)]"
+				>
+					{preview}
+				</span>
+			) : null}
 			{showStatus && status ? (
 				<span
 					className={`ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""}`}

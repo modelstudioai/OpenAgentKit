@@ -7,6 +7,14 @@ import { z } from "./schemas.ts";
 
 export function generateOpenApi(controllers: readonly Type[]): OpenAPIObject {
 	const registry = new OpenAPIRegistry();
+	const contracts = controllerContracts(controllers);
+	if (contracts.some(({ access }) => access.kind === "worker" && access.credential === "device")) {
+		registry.registerComponent("securitySchemes", "DeviceBearer", {
+			type: "http",
+			scheme: "bearer",
+			description: "仅用于独立 Worker。由一次性配对签发，不接受员工 Cookie 或管理凭据。",
+		});
+	}
 	const authUnavailable = registry.registerComponent("responses", "KeycloakAdminAuthorizationUnavailable", {
 		description: "暂时无法复核 Keycloak 管理员权限",
 		content: {
@@ -28,7 +36,8 @@ export function generateOpenApi(controllers: readonly Type[]): OpenAPIObject {
 			}),
 		}),
 	);
-	for (const { access, hide: _hide, ...route } of controllerContracts(controllers)) {
+	for (const { access, hide: _hide, ...route } of contracts) {
+		if (access.kind === "worker" && access.credential === "device") route.security = [{ DeviceBearer: [] }];
 		if (access.kind === "admin" && access.session !== "logout" && !route.responses[502]) {
 			route.responses = { ...route.responses, 502: authUnavailable };
 		}

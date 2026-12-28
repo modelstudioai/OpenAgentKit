@@ -13,6 +13,7 @@ import { FileCard } from "../file-card/index.tsx";
 import { ChevronDownIcon, CircleXIcon, InfoIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale, withIdentifierBreaks } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.tsx";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.tsx";
 import { isThreadRunning, SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
@@ -36,6 +37,8 @@ function displayValue(value: unknown, fallback: string): string {
 }
 
 export type MessageProps = {
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	message: ChatMessage;
 	/** workspace 使用右侧用户气泡与无外框的助手正文；默认保留双气泡。 */
 	variant?: "default" | "workspace";
@@ -52,6 +55,8 @@ export type MessageProps = {
 	mcpServers?: string[];
 	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；省略时助手操作行回落显示时间。 */
 	header?: ReactNode;
+	/** 保留消息外壳，自定义正文。返回 undefined 时沿用内置分片渲染。 */
+	renderMessageContent?: (message: ChatMessage) => ReactNode;
 	/** 重新生成回调；提供时助手操作条出现重新生成按钮（模型体验稿渐进入口）。 */
 	onRegenerate?: () => void;
 	/** 反馈当前值（受控）；配合 onFeedbackChange 使用。 */
@@ -484,6 +489,8 @@ function StreamingStatus({
 
 function MessageContent({
 	message,
+	processDisplay,
+	toolWaits,
 	onArtifactDownload,
 	onArtifactOpen,
 	onCopy,
@@ -508,6 +515,8 @@ function MessageContent({
 					<Fragment key={item.parts[0]?.id ?? `run:${index}`}>
 						<ExecutionGroup
 							parts={item.parts}
+							processDisplay={processDisplay}
+							toolWaits={toolWaits}
 							createdAt={message.createdAt}
 							messageStreaming={streaming}
 							ended={item.ended}
@@ -536,7 +545,9 @@ function MessageContent({
 					</div>
 				),
 			)}
-			{message.role === "assistant" && (streaming || message.status === "pending") ? (
+			{message.role === "assistant" &&
+			(streaming || message.status === "pending") &&
+			!(processDisplay === "compact" && tail && isProcessPart(tail)) ? (
 				<StreamingStatus parts={parts} strings={strings} multiAgent={multiAgent} />
 			) : null}
 			{text.trim() ? (
@@ -593,6 +604,7 @@ export function Message(props: MessageProps) {
 		showsStatus && !statusInSummary(message) ? (
 			<MessageStatus status={state} role={message.role} strings={strings} workspace={variant === "workspace"} />
 		) : null;
+	const customBody = props.renderMessageContent?.(message);
 	const shell = (
 		<MessageShell
 			role={message.role}
@@ -601,7 +613,7 @@ export function Message(props: MessageProps) {
 		>
 			{!user && header}
 			{!workspaceUser && status}
-			<MessageContent {...props} message={body} strings={strings} />
+			{customBody === undefined ? <MessageContent {...props} message={body} strings={strings} /> : customBody}
 		</MessageShell>
 	);
 	if (!workspaceUser || (!attachments.length && !showsStatus)) return shell;

@@ -13,6 +13,7 @@
 | --- | --- | --- | --- | --- |
 | `approvals` | `ChatToolApproval[]` | 是 | — | 待审批列表，来自 hooks |
 | `onDecision` | `(decision: ToolApprovalDecision) => Promise<void>` | 是 | — | 透传给当前卡片 |
+| `onDenyAndDraft` | `(approval: ChatToolApproval) => Promise<void>` | 否 | — | 透传给当前卡片，交由宿主核实云写拒绝并准备本机草稿 |
 | `onRefresh` | `() => Promise<void>` | 是 | — | 透传给当前卡片 |
 | `onStop` | `(() => void)` | 否 | — | 透传给当前卡片 |
 

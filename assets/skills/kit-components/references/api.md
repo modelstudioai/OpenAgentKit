@@ -755,22 +755,29 @@ export function SidebarCollapseHandle({ collapsed, onToggle, hideOnMobile, strin
 - 主回合是否结束以主会话为准，审批也只属于主 Agent。无待审批项时传 null。
 - 默认输入仅在发送成功且草稿仍未改变时清理。
 - 自定义 sender 插槽自行接入发送、停止、生成中和提交禁用状态。
+- workspace 用 renderDockAction 定制底部操作，scrollToApprovals 只定位。firstTurnNumber、historyHeader、historyCursor 与 renderMessageContent 透传列表。
 - 更改 scrollKey 重置列表跟随状态，输入框保持挂载。
 - composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。
 
 ```ts
-export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
+export function Chat({ messages, processDisplay, toolWaits, variant, turnRunning, sending, canSend, composerDisabled, approvals, historyHeader, historyCursor, renderMessageContent, renderDockAction, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, firstTurnNumber, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; processDisplay?: "detailed" | "compact"; toolWaits?: ToolWaits; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; historyHeader?: ReactNode; historyCursor?: string | null; renderMessageContent?: (message: ChatMessage) => ReactNode; renderDockAction?: (state: { atBottom: boolean; scrollToBottom: () => void; scrollToApprovals: () => void; }) => ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; firstTurnNumber?: number; virtualize?: boolean; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `messages` | 是 | `ChatMessage[]` |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `toolWaits` | 否 | `ToolWaits \| undefined` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `turnRunning` | 否 | `boolean \| undefined` |
 | `sending` | 否 | `boolean \| undefined` |
 | `canSend` | 否 | `boolean \| undefined` |
 | `composerDisabled` | 否 | `boolean \| undefined` |
 | `approvals` | 否 | `ReactNode` |
+| `historyHeader` | 否 | `ReactNode` |
+| `historyCursor` | 否 | `string \| null \| undefined` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `renderDockAction` | 否 | `((state: { atBottom: boolean; scrollToBottom: () => void; scrollToApprovals: () => void; }) => ReactNode) \| undefined` |
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `onSend` | 否 | `((text: string, skills?: string[]) => void \| Promise<void>) \| undefined` |
 | `onStop` | 否 | `(() => void \| Promise<void>) \| undefined` |
@@ -789,9 +796,10 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `endorsement` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<ChatStrings> \| undefined` |
 | `anchorRail` | 否 | `boolean \| undefined` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 3ba5b17bc5e8eb01bbde023b7386de329dfe4dcd0be2f24e9f0f33a81dd2f1c1; doc-sha256: 749adf483cf79702ff73b6d03192dda17eef2b77ecb328d470d6b4b62fa3c3bd -->
+<!-- source-sha256: 9bf4e83d98150d5d1baf1164c5c90f5c1a18a9d2e8230b71f426af9f448501f9; doc-sha256: d37e449a7be7a1d229a0150d29e49d1f132848c4cddc9633f455567cbacfad3b -->
 
 ## AgentHeader
 
@@ -1523,6 +1531,7 @@ export function ArtifactCard({ filename, contentType, size, onOpen, onDownload, 
 - 直接消费由核心层提供的 ChatMessage。Provider SSE 在上层解析。
 - 仅组合相邻的文本或推理分片，保留工具及产物的顺序。
 - 包含文本的已完成助手消息支持复制。
+- renderMessageContent 可替换正文。返回 undefined 使用默认分片。
 
 ```ts
 export function Message(props: MessageProps): JSX.Element;
@@ -1530,6 +1539,8 @@ export function Message(props: MessageProps): JSX.Element;
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `toolWaits` | 否 | `ToolWaits \| undefined` |
 | `message` | 是 | `ChatMessage` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `onArtifactDownload` | 否 | `((fileId: string) => void) \| undefined` |
@@ -1539,12 +1550,13 @@ export function Message(props: MessageProps): JSX.Element;
 | `skills` | 否 | `string[] \| undefined` |
 | `mcpServers` | 否 | `string[] \| undefined` |
 | `header` | 否 | `ReactNode` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
 | `onRegenerate` | 否 | `(() => void) \| undefined` |
 | `feedback` | 否 | `ActionsFeedbackValue \| undefined` |
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 4ff563707168e7de19fb7b72ecdf774d46f602611033036260cc0598f0a4dcdd; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 6f64f8961df3a3bd6c0ab1811e3800b67189299b0877c220cc1b97dd46a11949; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1556,6 +1568,7 @@ export function Message(props: MessageProps): JSX.Element;
 [可编译示例](../examples/content.tsx)
 
 - autoScroll 默认 true，父容器需设置有界高度。
+- historyHeader 随首行测量，historyCursor 在翻页完成后更新。列表句柄支持 scrollToApprovals。
 - 浏览较早消息时暂停跟随，回到底部时恢复。
 - 切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。
 
@@ -1565,6 +1578,8 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `toolWaits` | 否 | `ToolWaits \| undefined` |
 | `messages` | 是 | `ChatMessage[]` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `onArtifactDownload` | 否 | `((fileId: string) => void) \| undefined` |
@@ -1580,11 +1595,14 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `pendingLabel` | 否 | `string \| undefined` |
 | `approvals` | 否 | `ReactNode` |
 | `anchorRail` | 否 | `boolean \| undefined` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 | `skills` | 否 | `string[] \| undefined` |
 | `mcpServers` | 否 | `string[] \| undefined` |
 | `renderMessageHeader` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `historyHeader` | 否 | `ReactNode` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
 | `onRegenerate` | 否 | `((message: ChatMessage) => void) \| undefined` |
 | `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
 | `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
@@ -1594,7 +1612,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: c3dd4dbc35310ab2b1e2918f31ca1f312751b3e59272a3df5af7f72767f4d51a; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 7ec01845504cb899d8ee00a926d3e30159362b02ad58adf257403cad0cab6035; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1635,19 +1653,20 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 - MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。
 
 ```ts
-export function MessageAnchorRail({ items, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
+export function MessageAnchorRail({ items, firstTurnNumber, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; firstTurnNumber?: number; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `items` | 是 | `readonly MessageAnchorItem[]` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `activeIndex` | 否 | `number \| undefined` |
 | `activeIndexes` | 否 | `readonly number[] \| undefined` |
 | `onSelect` | 否 | `((index: number) => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<MessageAnchorRailStrings> \| undefined` |
 
-<!-- source-sha256: 17f6c575f7cf8c70f792481a0a51e665b5d0b90d5c76252fd7b95c4f60f82e53; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: c6e1e3ab222b4a594182e5ea6ad149c735a09c55e79ad493b177ef8ebd506ca1; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageListSkeleton
 
@@ -1712,17 +1731,18 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 - 工具执行与审批由相应的业务操作负责。
 
 ```ts
-export function ToolCallCard({ part, className, contentMaxHeight, strings: stringsOverride, }: { part: ToolPart; className?: string; contentMaxHeight?: string; strings?: Partial<ToolCallCardStrings>; }): JSX.Element;
+export function ToolCallCard({ part, waitingLabel, className, contentMaxHeight, strings: stringsOverride, }: { part: ToolPart; waitingLabel?: string; className?: string; contentMaxHeight?: string; strings?: Partial<ToolCallCardStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `part` | 是 | `{ type: "tool"; toolId: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
+| `part` | 是 | `{ type: "tool"; toolId: string; toolRequest?: { kind: "function_call" \| "tool_call" \| "mcp_call"; threadId: string; eventId?: string; }; approvalStatus?: "pending" \| "submitting" \| "submitted" \| "denied" \| "uncertain" \| "stale"; toolSource?: "local" \| "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
+| `waitingLabel` | 否 | `string \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: ce170309d3fe4ac7bc1fb15b42b0a419a9de3d8ad6f3e38f91eb01844071fe43; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: df032ad7919e4e5a60e32e3c5a76e8ab33d7d4a01d5827c205ecf7ec63cab994; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -2593,9 +2613,10 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: ab7c16e3e2dc220350c630594f262dfdc7bef5aa7b3666f84324dca1d304b3aa; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: a8f1417b9efad5f0eee3c280e9ad2f02bab0cf73275f07e90db466c790b967b5; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 
@@ -2636,18 +2657,19 @@ export function ClarificationCard({ call, onResponse, strings: override, }: { ca
 - approvals 为空时不渲染，回调与 ToolApprovalCard 相同。
 
 ```ts
-export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, strings: stringsOverride, }: { approvals: ChatToolApproval[]; onDecision: (decision: ToolApprovalDecision) => Promise<void>; onRefresh: () => Promise<void>; onStop?: () => void; strings?: Partial<ToolApprovalGroupStrings>; }): JSX.Element | null;
+export function ToolApprovalGroup({ approvals, onDecision, onDenyAndDraft, onRefresh, onStop, strings: stringsOverride, }: { approvals: ChatToolApproval[]; onDecision: (decision: ToolApprovalDecision) => Promise<void>; onDenyAndDraft?: (approval: ChatToolApproval) => Promise<void>; onRefresh: () => Promise<void>; onStop?: () => void; strings?: Partial<ToolApprovalGroupStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `approvals` | 是 | `ChatToolApproval[]` |
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
-<!-- source-sha256: 5ee2695567a5d978bee5cf4bc08247499bb7b92a6293597b7e993a0409c80b19; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: b5261961eb532aa18c10717b090cbb28bacb015993154c4ae5675aa190c5c71e; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## PlazaCard
 
@@ -4125,12 +4147,14 @@ import type { ChatStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/chat`。
 
 ```ts
-export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
+export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; write_target?: { location: "local" | "cloud" | "none" | "confirm"; path?: string | undefined; source?: "inferred" | undefined; } | undefined; write_blocked?: boolean | undefined; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `write_target` | 否 | `{ location: "local" \| "cloud" \| "none" \| "confirm"; path?: string \| undefined; source?: "inferred" \| undefined; } \| undefined` |
 | `batch_id` | 是 | `string` |
+| `write_blocked` | 否 | `boolean \| undefined` |
 | `call_id` | 是 | `string` |
 | `request_event_id` | 是 | `string \| null` |
 | `name` | 是 | `string` |
@@ -4316,6 +4340,30 @@ import type { ExecutionGroupStrings } from "@openagentpack/kit-chat-ui";
 | `interrupted` | 是 | `string` |
 | `done` | 是 | `string` |
 | `aria` | 是 | `string` |
+| `thinking` | 否 | `string \| undefined` |
+| `reading` | 否 | `string \| undefined` |
+| `writing` | 否 | `string \| undefined` |
+| `searching` | 否 | `string \| undefined` |
+| `command` | 否 | `string \| undefined` |
+| `processing` | 否 | `string \| undefined` |
+| `answer` | 否 | `string \| undefined` |
+| `confirm` | 否 | `string \| undefined` |
+| `connect` | 否 | `string \| undefined` |
+| `resend` | 否 | `string \| undefined` |
+| `paused` | 否 | `string \| undefined` |
+| `checking` | 否 | `string \| undefined` |
+| `unknown` | 否 | `string \| undefined` |
+| `receipt` | 否 | `string \| undefined` |
+| `verify` | 否 | `string \| undefined` |
+| `submitting` | 否 | `string \| undefined` |
+| `submitted` | 否 | `string \| undefined` |
+| `denied` | 否 | `string \| undefined` |
+| `uncertain` | 否 | `string \| undefined` |
+| `stale` | 否 | `string \| undefined` |
+| `failureCount` | 否 | `string \| undefined` |
+| `stopped` | 否 | `string \| undefined` |
+| `viewProcess` | 否 | `string \| undefined` |
+| `viewThinking` | 否 | `string \| undefined` |
 
 
 ### FileCardProps
@@ -4634,6 +4682,7 @@ import type { MessageListRef } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `scrollToBottom` | 是 | `() => void` |
+| `scrollToApprovals` | 是 | `() => void` |
 | `dockResized` | 是 | `(delta: number) => void` |
 
 
@@ -4670,7 +4719,7 @@ import type { MessageListStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/messages`。
 
 ```ts
-export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
+export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolRequest?: { kind: "function_call" | "tool_call" | "mcp_call"; threadId: string; eventId?: string; }; approvalStatus?: "pending" | "submitting" | "submitted" | "denied" | "uncertain" | "stale"; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -5728,6 +5777,7 @@ import type { ToolApprovalCardProps } from "@openagentpack/kit-chat-ui";
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
 
@@ -5746,6 +5796,11 @@ import type { ToolApprovalCardStrings } from "@openagentpack/kit-chat-ui";
 | `status` | 是 | `{ pending: string; submitting: string; submitted: string; uncertain: string; stale: string; }` |
 | `deny` | 是 | `string` |
 | `allow` | 是 | `string` |
+| `cloudWrite` | 是 | `string` |
+| `pathUnknown` | 是 | `string` |
+| `blocked` | 是 | `string` |
+| `denyAndDraft` | 是 | `string` |
+| `guard` | 是 | `{ local: string; cloud: string; none: string; confirm: string; }` |
 | `submitting` | 是 | `string` |
 | `stop` | 是 | `string` |
 | `refreshing` | 是 | `string` |
@@ -5820,7 +5875,8 @@ import type { ToolSummaryStrings } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `verbs` | 是 | `{ readFile: string; writeFile: string; search: string; runCommand: string; }` |
+| `source` | 是 | `{ local: string; cloud: string; }` |
+| `verbs` | 是 | `{ readFile: string; writeFile: string; editFile: string; list: string; glob: string; grep: string; search: string; runCommand: string; catalog: string; extension: string; mcp: string; skill: string; script: string; }` |
 
 
 ### TooltipSide

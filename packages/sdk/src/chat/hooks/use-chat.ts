@@ -144,6 +144,8 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 			}
 			await entryRef.current.controller.send(text, {
 				requireConnected: options?.requireConnected,
+				onAcknowledged: options?.onAcknowledged,
+				writeTarget: options?.writeTarget,
 				attachments: options?.attachments,
 				skills: options?.skills,
 			});
