@@ -4,7 +4,7 @@ import type { DeviceRoutingPolicy } from "@openagentkit/device-sdk/routing";
 import type { DeviceDispatchService } from "@openagentkit/device-server";
 import type { KitRuntimeServices } from "../app-env.ts";
 import type { ServerConfig } from "../config.ts";
-import type { ProviderGateway } from "../gateway/types.ts";
+import type { ProviderGateway, ProviderRuntimeHandle } from "../gateway/types.ts";
 import { AdminAgentAccessService } from "../service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../service/admin/catalog/catalog.ts";
 import { PresetPackService } from "../service/admin/catalog/preset-packs.ts";
@@ -35,6 +35,7 @@ import { MemberUsageService } from "../service/shared/member-usage.ts";
 import { OidcAdminAuthorizationService } from "../service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import { OperationService } from "../service/shared/operations.ts";
+import { ProviderSettingsService } from "../service/shared/provider-settings.ts";
 import { FileService } from "../service/shared/session/files.ts";
 import { SessionHistoryService } from "../service/shared/session/session-history.ts";
 import { SessionIndexService } from "../service/shared/session/session-index.ts";
@@ -59,12 +60,13 @@ import {
 	KIT_GATEWAY_MODE,
 	KIT_METRICS,
 	KIT_PROVIDER_GATEWAY,
+	KIT_PROVIDER_RUNTIME,
 	KIT_RATE_LIMITER,
 	KIT_SERVICES,
 } from "../utils/injection-tokens.ts";
 import { loadDeviceModule } from "./device-host.ts";
 import type { openDevices } from "./device-runtime.ts";
-import { createGateway } from "./gateways.ts";
+import { createProviderRuntime } from "./gateways.ts";
 import { connectDatabase, createInfrastructure, type Infrastructure } from "./infrastructure.ts";
 
 const sharedServices = [
@@ -76,6 +78,7 @@ const sharedServices = [
 	CatalogService,
 	MemberDirectoryService,
 	OperationService,
+	ProviderSettingsService,
 	SessionIndexService,
 	SessionUsageSnapshotService,
 	ConfirmGate,
@@ -92,11 +95,20 @@ function infrastructureModule(core: Infrastructure): DynamicModule {
 		{ provide: KIT_EVENT_BUFFERS, useValue: core.buffers },
 		{ provide: KIT_RATE_LIMITER, useValue: core.limiter },
 		{ provide: KIT_METRICS, useValue: core.metrics },
-		{ provide: KIT_PROVIDER_GATEWAY, inject: [KIT_CONFIG, SessionUsageSnapshotService], useFactory: createGateway },
+		{
+			provide: KIT_PROVIDER_RUNTIME,
+			inject: [KIT_CONFIG, SessionUsageSnapshotService],
+			useFactory: createProviderRuntime,
+		},
+		{
+			provide: KIT_PROVIDER_GATEWAY,
+			inject: [KIT_PROVIDER_RUNTIME],
+			useFactory: (runtime: ProviderRuntimeHandle) => runtime.gateway,
+		},
 		{
 			provide: KIT_GATEWAY_MODE,
-			inject: [KIT_PROVIDER_GATEWAY],
-			useFactory: (gateway: ProviderGateway) => gateway.mode,
+			inject: [KIT_PROVIDER_RUNTIME],
+			useFactory: (runtime: ProviderRuntimeHandle) => runtime.mode,
 		},
 	];
 	return { module: InfrastructureModule, providers, exports: providers.map(({ provide }) => provide) };
@@ -218,6 +230,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			KitSessionService,
 			{ token: KIT_DEVICE_DISPATCH, optional: true },
 			ProviderAdminService,
+			ProviderSettingsService,
 			TemplateUsageService,
 		],
 		useFactory: (
@@ -252,6 +265,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			kitSessions: KitSessionService,
 			deviceDispatch: DeviceDispatchService | undefined,
 			providerAdmin: ProviderAdminService,
+			providerSettings: ProviderSettingsService,
 			templateUsage: TemplateUsageService,
 		) => ({
 			config: core.config,
@@ -294,6 +308,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			kitSessions,
 			...(deviceDispatch && { deviceDispatch }),
 			providerAdmin,
+			providerSettings,
 			templateUsage,
 		}),
 	};

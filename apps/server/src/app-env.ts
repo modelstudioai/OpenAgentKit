@@ -24,6 +24,7 @@ import type { MemberAuthService } from "./service/shared/member-auth.ts";
 import type { MemberUsageService } from "./service/shared/member-usage.ts";
 import type { OidcAuthService } from "./service/shared/oidc-auth.ts";
 import type { OperationService } from "./service/shared/operations.ts";
+import type { ProviderSettingsService } from "./service/shared/provider-settings.ts";
 import type { FileService } from "./service/shared/session/files.ts";
 import type { SessionIndexService } from "./service/shared/session/session-index.ts";
 import type { SessionMessageSyncService } from "./service/shared/session/session-message-sync.ts";
@@ -231,5 +232,6 @@ export type KitRuntimeServices = KitServices & {
 	deviceDispatch?: DeviceDispatchService;
 	kitSessions: KitSessionService;
 	providerAdmin: ProviderAdminService;
+	providerSettings: ProviderSettingsService;
 	templateUsage: TemplateUsageService;
 };

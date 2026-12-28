@@ -14,6 +14,7 @@ import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { adminApi, getAdminClient, type WebhookSettingsView } from "../../lib/api.ts";
 import { InnerLayout } from "../navigation/inner-layout.tsx";
+import { ProviderSettingsSection } from "./provider-settings.tsx";
 import { WebhookFields } from "./webhook-settings.tsx";
 
 type LogoMode = "upload" | "url";
@@ -416,22 +417,24 @@ function SettingsForm({
 	);
 }
 
-/** 管理端配置：品牌与回调端点分块展示，页底统一保存。 */
+/** 管理端配置：百炼接入、品牌与回调端点分块展示。 */
 export function BrandingPage() {
 	const { t } = useTranslation("branding");
 	const brand = useAdminQuery("branding:config", (signal) => adminApi.branding.get(signal));
 	const webhook = useAdminQuery("webhook:settings", (signal) => adminApi.webhook.get(signal));
+	const provider = useAdminQuery("provider:settings", (signal) => adminApi.providerSettings.get(signal));
 	const identity = useAdminQuery("branding:identity", (signal) => getAdminClient().identity(signal));
 	const reload = () => {
 		void brand.refresh();
 		void webhook.refresh();
+		void provider.refresh();
 	};
-	if (brand.error || webhook.error)
+	if (brand.error || webhook.error || provider.error)
 		return (
 			<Result
 				status="error"
 				title={t("settingsLoadFailed")}
-				subTitle={brand.error || webhook.error}
+				subTitle={brand.error || webhook.error || provider.error}
 				extra={
 					<Button aria-label={t("retry")} onClick={reload}>
 						{t("retry")}
@@ -439,14 +442,23 @@ export function BrandingPage() {
 				}
 			/>
 		);
-	if (!brand.data || !webhook.data) return <Skeleton active paragraph={{ rows: 8 }} />;
+	if (!brand.data || !webhook.data || !provider.data) return <Skeleton active paragraph={{ rows: 8 }} />;
+	const canWrite = identity.data?.role === "admin";
 	return (
-		<section aria-label={t("settingsAria")} className="space-y-6">
+		<section aria-label={t("settingsAria")} className="space-y-8">
 			<InnerLayout title={t("settingsTitle")} description={t("settingsDescription")} />
+			<ProviderSettingsSection
+				initial={provider.data}
+				canWrite={canWrite}
+				onSaved={() => {
+					void provider.refresh();
+					void webhook.refresh();
+				}}
+			/>
 			<SettingsForm
 				brand={brand.data}
 				webhook={webhook.data}
-				canWrite={identity.data?.role === "admin"}
+				canWrite={canWrite}
 				onBrandSaved={() => void brand.refresh()}
 				onWebhookSaved={() => void webhook.refresh()}
 			/>

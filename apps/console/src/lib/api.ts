@@ -44,6 +44,29 @@ export interface WebhookSettingsView {
 	checkedAt?: string;
 }
 
+export interface ProviderSettingsView {
+	gateway: "sdk" | "mock";
+	source: "override" | "env" | "none";
+	baseUrl?: string;
+	workspaceId?: string;
+	hasApiKey: boolean;
+	apiKeyMasked?: string;
+	updatedAt?: string;
+	updatedBy?: string;
+}
+
+export interface ProviderSettingsUpdateInput {
+	baseUrl?: string | null;
+	workspaceId?: string | null;
+	apiKey?: string;
+}
+
+export interface ProviderSettingsTestResult {
+	ok: boolean;
+	message: string;
+	agentCount?: number;
+}
+
 /** 与管理请求共用已解析的后端地址及动态管理员身份。 */
 export function getAdminClient() {
 	return createAdminClient({ request: adminRequest() });
@@ -109,6 +132,24 @@ export const adminApi = {
 			request<{ data: WebhookSettingsView }>("/api/admin/webhook/test", { method: "POST" }).then(
 				(result) => result.data,
 			),
+	},
+	providerSettings: {
+		get: (signal?: AbortSignal) =>
+			request<{ data: ProviderSettingsView }>("/api/admin/provider/settings", { signal }).then((result) => result.data),
+		update: (input: ProviderSettingsUpdateInput) =>
+			request<{ data: ProviderSettingsView }>("/api/admin/provider/settings", {
+				method: "PUT",
+				body: JSON.stringify(input),
+			}).then((result) => result.data),
+		reset: () =>
+			request<{ data: ProviderSettingsView }>("/api/admin/provider/settings", {
+				method: "DELETE",
+			}).then((result) => result.data),
+		test: (input: ProviderSettingsUpdateInput) =>
+			request<{ data: ProviderSettingsTestResult }>("/api/admin/provider/settings/test", {
+				method: "POST",
+				body: JSON.stringify(input),
+			}).then((result) => result.data),
 	},
 	branding: {
 		get: (signal?: AbortSignal) =>

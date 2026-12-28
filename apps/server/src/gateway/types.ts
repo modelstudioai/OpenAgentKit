@@ -312,6 +312,15 @@ export interface ResourceDraftGateway {
 	clearSecrets(): void;
 }
 
+import type { BailianCredentials } from "../config.ts";
 import type { ResourceDraftPublishedBinding } from "../resource-draft-types.ts";
+
+export interface ProviderRuntimeHandle {
+	readonly gateway: ProviderGateway;
+	readonly mode: "sdk" | "mock";
+	readonly credentials?: BailianCredentials;
+	applyCredentials(credentials: BailianCredentials | undefined): void;
+	testCredentials(credentials: BailianCredentials): Promise<{ agentCount: number }>;
+}
 
 export type { ResourceDraftPublishedBinding } from "../resource-draft-types.ts";

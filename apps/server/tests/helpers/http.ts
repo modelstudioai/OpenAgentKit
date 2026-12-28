@@ -23,6 +23,7 @@ import { ConfidentialOidcService } from "../../src/service/shared/confidential-o
 import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
+import { ProviderSettingsService } from "../../src/service/shared/provider-settings.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
 import { SessionMessageSyncService } from "../../src/service/shared/session/session-message-sync.ts";
 import { SessionService } from "../../src/service/shared/session/sessions.ts";
@@ -66,6 +67,7 @@ async function listen(services: KitRuntimeServices) {
 		[MemberService, services.members],
 		[PresetPackService, services.presetPacks],
 		[ProviderAdminService, services.providerAdmin],
+		[ProviderSettingsService, services.providerSettings],
 		[QuotaService, services.quota],
 		[ResourceDraftService, services.resourceDrafts],
 		[SessionService, services.sessions],

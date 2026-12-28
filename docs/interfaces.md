@@ -419,6 +419,10 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.webhook.get` | `GET /api/admin/webhook` | 返回环境变量 `KIT_WEBHOOK_PUBLIC_URL` 生效后的入口 `{publicUrl?, callbackUrl?, status, probeStatus?, detail?, checkedAt?}`。未配置或尚未登记时 `status` 为 `unconfigured`。不返回签名密钥。仅管理员可读 | ✅ |
 | `admin.webhook.update` | `PUT /api/admin/webhook` | 拒绝写入，409，说明地址只由 `KIT_WEBHOOK_PUBLIC_URL` 配置 | ✅ |
 | `admin.webhook.test` | `POST /api/admin/webhook/test` | 对已登记地址再测一次连通，结果写入 `probeStatus` 与 `detail`，不改变登记状态 `status`。尚未登记或没有百炼凭据时 409。不返回签名密钥 | ✅ |
+| `admin.providerSettings.get` | `GET /api/admin/provider/settings` | 返回当前生效的百炼接入配置 `{gateway, source, baseUrl?, workspaceId?, hasApiKey, apiKeyMasked?, updatedAt?, updatedBy?}`；API Key 仅返回脱敏掩码，绝不返回明文；仅管理员可读 | ✅ |
+| `admin.providerSettings.update` | `PUT /api/admin/provider/settings` | 保存 `{baseUrl?, workspaceId?, apiKey?}` 至服务端数据目录（`0600`）并热切换当前 Provider 网关，不改写进程环境变量；`baseUrl` 与 `workspaceId` 至少一项非空，省略 `apiKey` 时沿用当前有效密钥；写入脱敏审计并立即反映到 `/healthz` 与 `/api/config` | ✅ |
+| `admin.providerSettings.reset` | `DELETE /api/admin/provider/settings` | 清除管理端保存的百炼覆盖配置，回退到启动环境变量配置（无凭据时回退 `mock`），并写入审计 | ✅ |
+| `admin.providerSettings.test` | `POST /api/admin/provider/settings/test` | 使用提交参数（省略 `apiKey` 时沿用当前有效密钥）构造临时 SDK 网关测试连通性，返回 `{ok, message, agentCount?}`，失败错误经脱敏处理；不改动当前生效配置 | ✅ |
 
 ### 管理员认证与旧主体迁移
 
