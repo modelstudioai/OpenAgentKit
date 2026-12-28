@@ -27,6 +27,26 @@ export interface ProviderSettingsTestResult {
 	agentCount?: number;
 }
 
+function parseCandidateFields(input: ProviderSettingsUpdateInput, current: BailianCredentials | undefined) {
+	try {
+		return {
+			baseUrl: input.baseUrl === undefined ? current?.baseUrl : normalizeProviderBaseUrl(input.baseUrl),
+			workspaceId:
+				input.workspaceId === undefined ? current?.workspaceId : normalizeProviderWorkspaceId(input.workspaceId),
+			incomingApiKey: normalizeProviderApiKey(input.apiKey),
+		};
+	} catch (error) {
+		throw new KitError("invalid_request", error instanceof Error ? error.message : "百炼服务配置参数无效");
+	}
+}
+
+function endpointChanged(
+	next: { baseUrl?: string; workspaceId?: string },
+	current: BailianCredentials | undefined,
+): boolean {
+	return next.baseUrl !== current?.baseUrl || next.workspaceId !== current?.workspaceId;
+}
+
 @Injectable()
 export class ProviderSettingsService {
 	private source: "override" | "env" | "none";
@@ -73,19 +93,15 @@ export class ProviderSettingsService {
 		apiKeyUpdated: boolean;
 	} {
 		const current = this.runtime.credentials;
-		let baseUrl: string | undefined;
-		let workspaceId: string | undefined;
-		let incomingApiKey: string | undefined;
-		try {
-			baseUrl = input.baseUrl === undefined ? current?.baseUrl : normalizeProviderBaseUrl(input.baseUrl);
-			workspaceId =
-				input.workspaceId === undefined ? current?.workspaceId : normalizeProviderWorkspaceId(input.workspaceId);
-			incomingApiKey = normalizeProviderApiKey(input.apiKey);
-		} catch (error) {
-			throw new KitError("invalid_request", error instanceof Error ? error.message : "百炼服务配置参数无效");
-		}
+		const { baseUrl, workspaceId, incomingApiKey } = parseCandidateFields(input, current);
 		if (!baseUrl && !workspaceId) {
 			throw new KitError("invalid_request", "请至少填写 Base URL 或 Workspace ID 中的一项");
+		}
+		if (baseUrl && workspaceId) {
+			throw new KitError("invalid_request", "Base URL 与 Workspace ID 请二选一，不要同时填写");
+		}
+		if (endpointChanged({ baseUrl, workspaceId }, current) && !incomingApiKey) {
+			throw new KitError("invalid_request", "修改接入地址或 Workspace ID 时请重新填写 API Key");
 		}
 		const apiKey = incomingApiKey ?? current?.apiKey;
 		if (!apiKey) {

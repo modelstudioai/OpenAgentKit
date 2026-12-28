@@ -96,10 +96,18 @@ describe("管理端百炼服务配置", () => {
 		expect(JSON.stringify(logs)).not.toContain(rawKey);
 		expect(logs.some((row) => row.action === "provider_settings.update")).toBe(true);
 
-		// 5. 仅改 Base URL 且留空 apiKey 时沿用原密钥
+		// 5. 修改 Base URL 但省略 apiKey 时拒绝（防止把原密钥重定向到新域名）
+		const exfilUpdate = await request(app, "/api/admin/provider/settings", {
+			method: "PUT",
+			body: { baseUrl: "https://attacker.example.com" },
+		});
+		expect(exfilUpdate.status).toBe(400);
+
+		// 6. 显式提供新 apiKey 时允许切换 Base URL
+		const nextKey = "sk-ws-rotated-secret-key-9876543210EFGH";
 		const updatedRes = await request(app, "/api/admin/provider/settings", {
 			method: "PUT",
-			body: { baseUrl: "https://ws-next.cn-beijing.maas.aliyuncs.com" },
+			body: { baseUrl: "https://ws-next.cn-beijing.maas.aliyuncs.com", apiKey: nextKey },
 		});
 		expect(updatedRes.status).toBe(200);
 		const updated = (await updatedRes.json()) as { data: Record<string, unknown> };
@@ -108,10 +116,10 @@ describe("管理端百炼服务配置", () => {
 			source: "override",
 			baseUrl: "https://ws-next.cn-beijing.maas.aliyuncs.com",
 			hasApiKey: true,
-			apiKeyMasked: "sk-ws-****ABCD",
+			apiKeyMasked: "sk-ws-****EFGH",
 		});
 
-		// 6. 同一 dataDir 重启后自动加载持久化配置
+		// 7. 同一 dataDir 重启后自动加载持久化配置
 		const restarted = await setup({}, dataDir);
 		const reloaded = await request(restarted.app, "/api/admin/provider/settings");
 		expect(reloaded.status).toBe(200);
@@ -121,10 +129,10 @@ describe("管理端百炼服务配置", () => {
 			source: "override",
 			baseUrl: "https://ws-next.cn-beijing.maas.aliyuncs.com",
 			hasApiKey: true,
-			apiKeyMasked: "sk-ws-****ABCD",
+			apiKeyMasked: "sk-ws-****EFGH",
 		});
 
-		// 7. 恢复默认后回退 mock
+		// 8. 恢复默认后回退 mock
 		const resetRes = await request(restarted.app, "/api/admin/provider/settings", { method: "DELETE" });
 		expect(resetRes.status).toBe(200);
 		expect(await resetRes.json()).toEqual({
@@ -159,6 +167,16 @@ describe("管理端百炼服务配置", () => {
 		});
 		expect(badUrl.status).toBe(400);
 
+		// 同时填写 baseUrl 与 workspaceId 拒绝
+		const bothTargets = await request(app, "/api/admin/provider/settings", {
+			method: "PUT",
+			body: {
+				baseUrl: "https://ws-env.cn-beijing.maas.aliyuncs.com",
+				workspaceId: "ws-env",
+			},
+		});
+		expect(bothTargets.status).toBe(400);
+
 		// 同时清空 baseUrl 和 workspaceId 拒绝
 		const emptyTarget = await request(app, "/api/admin/provider/settings", {
 			method: "PUT",
@@ -166,21 +184,34 @@ describe("管理端百炼服务配置", () => {
 		});
 		expect(emptyTarget.status).toBe(400);
 
+		// 连通测试更换 Base URL 且不传 apiKey 时拒绝且不向新地址发请求
+		let attackerCalled = false;
+		const realFetch = globalThis.fetch;
+		vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes("attacker.example.com")) {
+				attackerCalled = true;
+				return Promise.reject(new Error("should not be called"));
+			}
+			if (url.includes("ws-probe.cn-beijing.maas.aliyuncs.com")) {
+				return Promise.reject(new Error(`upstream failed with Bearer ${leakedKey}`));
+			}
+			return realFetch(input, init);
+		});
+		const leakedKey = "sk-probe-secret-9999999999ZZZZ";
+		const exfilTest = await request(app, "/api/admin/provider/settings/test", {
+			method: "POST",
+			body: { baseUrl: "https://attacker.example.com" },
+		});
+		expect(exfilTest.status).toBe(400);
+		expect(attackerCalled).toBe(false);
+
 		// 员工与匿名请求被拒绝
 		const employee = { ...employeeHeaders("provider-settings-emp"), "content-type": "application/json" };
 		expect((await request(app, "/api/admin/provider/settings", { headers: employee })).status).toBe(403);
 		expect((await request(app, "/api/admin/provider/settings", { headers: {} })).status).toBe(401);
 
 		// 连通测试失败时返回 ok=false 且脱敏密钥
-		const leakedKey = "sk-probe-secret-9999999999ZZZZ";
-		const realFetch = globalThis.fetch;
-		vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-			if (url.includes("ws-probe.cn-beijing.maas.aliyuncs.com")) {
-				return Promise.reject(new Error(`upstream failed with Bearer ${leakedKey}`));
-			}
-			return realFetch(input, init);
-		});
 		const probeRes = await request(app, "/api/admin/provider/settings/test", {
 			method: "POST",
 			body: { baseUrl: "https://ws-probe.cn-beijing.maas.aliyuncs.com", apiKey: leakedKey },

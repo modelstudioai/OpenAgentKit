@@ -150,7 +150,7 @@ function ProviderActions({
 	resetting: boolean;
 	tone: ProbeTone;
 	probe?: ProviderSettingsTestResult;
-	error?: string;
+	error?: { title: string; detail: string };
 	notice?: string;
 	onSave: () => void;
 	onTest: () => void;
@@ -177,7 +177,7 @@ function ProviderActions({
 				</span>
 			</div>
 			{probe ? <Alert type={probe.ok ? "success" : "error"} showIcon title={probe.message} /> : null}
-			{error ? <Alert type="error" showIcon title={t("providerSaveFailed")} description={error} /> : null}
+			{error ? <Alert type="error" showIcon title={error.title} description={error.detail} /> : null}
 			{notice ? <Alert type="success" showIcon title={notice} /> : null}
 		</>
 	);
@@ -200,13 +200,11 @@ export function ProviderSettingsSection({
 	const [workspaceId, setWorkspaceId] = useState(initial.workspaceId ?? "");
 	const [apiKey, setApiKey] = useState("");
 	const [notice, setNotice] = useState<string>();
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<{ title: string; detail: string }>();
 	const [probe, setProbe] = useState<ProviderSettingsTestResult>();
 
 	useEffect(() => {
 		setSaved(initial);
-		setBaseUrl(initial.baseUrl ?? "");
-		setWorkspaceId(initial.workspaceId ?? "");
 	}, [initial]);
 
 	const saveMutation = useAdminMutation((input: ProviderSettingsUpdateInput) =>
@@ -248,7 +246,7 @@ export function ProviderSettingsSection({
 		try {
 			applySaved(await saveMutation.run(payload()), t("providerSaved"));
 		} catch (err) {
-			setError(errorMessage(err, t("providerSaveFailed")));
+			setError({ title: t("providerSaveFailed"), detail: errorMessage(err, t("providerSaveFailed")) });
 		}
 	};
 
@@ -259,7 +257,7 @@ export function ProviderSettingsSection({
 			setProbe(await testMutation.run(payload()));
 		} catch (err) {
 			setProbe(undefined);
-			setError(errorMessage(err, t("providerTestFailed")));
+			setError({ title: t("providerTestFailed"), detail: errorMessage(err, t("providerTestFailed")) });
 		}
 	};
 
@@ -276,13 +274,13 @@ export function ProviderSettingsSection({
 				try {
 					applySaved(await resetMutation.run(), t("providerResetDone"));
 				} catch (err) {
-					setError(errorMessage(err, t("providerSaveFailed")));
+					setError({ title: t("providerSaveFailed"), detail: errorMessage(err, t("providerSaveFailed")) });
 				}
 			},
 		});
 	};
 
-	const tone = probeTone(testMutation.pending, probe, error);
+	const tone = probeTone(testMutation.pending, probe, error?.detail);
 
 	return (
 		<div className="max-w-2xl space-y-5 rounded-lg border border-neutral-200 p-5">

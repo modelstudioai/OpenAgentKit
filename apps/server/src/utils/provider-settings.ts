@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BailianCredentials } from "../config.ts";
 
@@ -94,12 +95,20 @@ export function readStoredProviderSettings(dataDir: string): StoredProviderSetti
 
 export function writeStoredProviderSettings(dataDir: string, stored: StoredProviderSettings): void {
 	const file = storePath(dataDir);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600 });
+	const dir = dirname(file);
+	mkdirSync(dir, { recursive: true });
+	const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
 	try {
-		chmodSync(file, 0o600);
-	} catch {
-		/* 非 POSIX 文件系统忽略 chmod 失败 */
+		writeFileSync(tmp, `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600 });
+		try {
+			chmodSync(tmp, 0o600);
+		} catch {
+			/* 非 POSIX 文件系统忽略 chmod 失败 */
+		}
+		renameSync(tmp, file);
+	} catch (error) {
+		rmSync(tmp, { force: true });
+		throw error;
 	}
 }
 
