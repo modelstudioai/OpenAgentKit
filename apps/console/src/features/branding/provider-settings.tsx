@@ -200,7 +200,7 @@ export function ProviderSettingsSection({
 	const [workspaceId, setWorkspaceId] = useState(initial.workspaceId ?? "");
 	const [apiKey, setApiKey] = useState("");
 	const [notice, setNotice] = useState<string>();
-	const [error, setError] = useState<{ title: string; detail: string }>();
+	const [error, setError] = useState<{ kind: "save" | "test"; title: string; detail: string }>();
 	const [probe, setProbe] = useState<ProviderSettingsTestResult>();
 
 	useEffect(() => {
@@ -246,7 +246,7 @@ export function ProviderSettingsSection({
 		try {
 			applySaved(await saveMutation.run(payload()), t("providerSaved"));
 		} catch (err) {
-			setError({ title: t("providerSaveFailed"), detail: errorMessage(err, t("providerSaveFailed")) });
+			setError({ kind: "save", title: t("providerSaveFailed"), detail: errorMessage(err, t("providerSaveFailed")) });
 		}
 	};
 
@@ -257,7 +257,7 @@ export function ProviderSettingsSection({
 			setProbe(await testMutation.run(payload()));
 		} catch (err) {
 			setProbe(undefined);
-			setError({ title: t("providerTestFailed"), detail: errorMessage(err, t("providerTestFailed")) });
+			setError({ kind: "test", title: t("providerTestFailed"), detail: errorMessage(err, t("providerTestFailed")) });
 		}
 	};
 
@@ -274,13 +274,17 @@ export function ProviderSettingsSection({
 				try {
 					applySaved(await resetMutation.run(), t("providerResetDone"));
 				} catch (err) {
-					setError({ title: t("providerSaveFailed"), detail: errorMessage(err, t("providerSaveFailed")) });
+					setError({
+						kind: "save",
+						title: t("providerSaveFailed"),
+						detail: errorMessage(err, t("providerSaveFailed")),
+					});
 				}
 			},
 		});
 	};
 
-	const tone = probeTone(testMutation.pending, probe, error?.detail);
+	const tone = probeTone(testMutation.pending, probe, error?.kind === "test" ? error.detail : undefined);
 
 	return (
 		<div className="max-w-2xl space-y-5 rounded-lg border border-neutral-200 p-5">

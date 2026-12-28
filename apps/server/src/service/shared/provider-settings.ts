@@ -44,7 +44,9 @@ function endpointChanged(
 	next: { baseUrl?: string; workspaceId?: string },
 	current: BailianCredentials | undefined,
 ): boolean {
-	return next.baseUrl !== current?.baseUrl || next.workspaceId !== current?.workspaceId;
+	const currentBaseUrl = current?.baseUrl?.trim().replace(/\/+$/, "") || undefined;
+	const currentWorkspaceId = current?.workspaceId?.trim() || undefined;
+	return next.baseUrl !== currentBaseUrl || next.workspaceId !== currentWorkspaceId;
 }
 
 @Injectable()

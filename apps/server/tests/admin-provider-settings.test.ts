@@ -144,7 +144,7 @@ describe("管理端百炼服务配置", () => {
 	it("校验非法参数、拒绝非管理员访问，并在连通测试失败时脱敏错误信息", async () => {
 		const { app } = await setup({
 			BAILIAN_API_KEY: "sk-env-secret-1234567890WXYZ",
-			BAILIAN_BASE_URL: "https://ws-env.cn-beijing.maas.aliyuncs.com",
+			BAILIAN_BASE_URL: "https://ws-env.cn-beijing.maas.aliyuncs.com/",
 		});
 
 		// 环境变量来源可见脱敏状态
@@ -154,11 +154,28 @@ describe("管理端百炼服务配置", () => {
 			data: {
 				gateway: "sdk",
 				source: "env",
-				baseUrl: "https://ws-env.cn-beijing.maas.aliyuncs.com",
+				baseUrl: "https://ws-env.cn-beijing.maas.aliyuncs.com/",
 				hasApiKey: true,
 				apiKeyMasked: "sk-env****WXYZ",
 			},
 		});
+
+		// 同一地址（即使环境变量带尾部斜杠）省略 apiKey 仍允许连通测试
+		const sameEndpointRealFetch = globalThis.fetch;
+		const sameEndpointSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes("ws-env.cn-beijing.maas.aliyuncs.com")) {
+				return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+			}
+			return sameEndpointRealFetch(input, init);
+		});
+		const sameEndpointTest = await request(app, "/api/admin/provider/settings/test", {
+			method: "POST",
+			body: { baseUrl: "https://ws-env.cn-beijing.maas.aliyuncs.com" },
+		});
+		sameEndpointSpy.mockRestore();
+		expect(sameEndpointTest.status).toBe(200);
+		expect(((await sameEndpointTest.json()) as { data: { ok: boolean } }).data.ok).toBe(true);
 
 		// 非法 Base URL（非 https 且非回环）拒绝
 		const badUrl = await request(app, "/api/admin/provider/settings", {

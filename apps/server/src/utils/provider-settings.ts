@@ -79,7 +79,7 @@ export function readStoredProviderSettings(dataDir: string): StoredProviderSetti
 		const apiKey = typeof raw.apiKey === "string" ? normalizeProviderApiKey(raw.apiKey) : undefined;
 		const baseUrl = typeof raw.baseUrl === "string" ? normalizeProviderBaseUrl(raw.baseUrl) : undefined;
 		const workspaceId = typeof raw.workspaceId === "string" ? normalizeProviderWorkspaceId(raw.workspaceId) : undefined;
-		if (!apiKey || (!baseUrl && !workspaceId)) return undefined;
+		if (!apiKey || (!baseUrl && !workspaceId) || (baseUrl && workspaceId)) return undefined;
 		return {
 			version: 1,
 			...(baseUrl ? { baseUrl } : {}),
