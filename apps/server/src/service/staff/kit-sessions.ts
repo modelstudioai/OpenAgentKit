@@ -5,12 +5,15 @@ import {
 	type AttachmentRef,
 	type ClarificationResponse,
 	type CreateSessionRequest,
+	type InboxAction,
 	KitError,
 	type LocalToolOutput,
 	type SendMessageRequest,
+	type SkydiveInput,
+	type SkydiveResult,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
-import type { ProviderGateway } from "../../gateway/types.ts";
+import type { GatewaySkydiveInput, ProviderGateway } from "../../gateway/types.ts";
 import { KIT_PROVIDER_GATEWAY } from "../../utils/injection-tokens.ts";
 import { AgentAccessService } from "../shared/agent-access.ts";
 import { AuditService } from "../shared/audit.ts";
@@ -24,6 +27,7 @@ import { SessionService } from "../shared/session/sessions.ts";
 import { QuotaService } from "../shared/usage/quota.ts";
 import { UsageLimitService } from "../shared/usage/usage-limits.ts";
 import { StaffCatalogService } from "./catalog.ts";
+import { SkydiveShares } from "./skydive-shares.ts";
 
 type SessionAction = "archive" | "delete";
 
@@ -34,6 +38,8 @@ function sessionPlanPrefix(sessionId: string, action: SessionAction) {
 /** 员工端会话用例，复用共享运行时并约束体验会话归属。 */
 @Injectable()
 export class KitSessionService {
+	private readonly shares = new SkydiveShares();
+
 	constructor(
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(AgentAccessService) private readonly access: AgentAccessService,
@@ -55,7 +61,7 @@ export class KitSessionService {
 
 	async events(subject: string, sessionId: string, options: Parameters<SessionService["events"]>[1]) {
 		const row = await this.requireSession(subject, sessionId);
-		return this.sessions.events(row.session_id, options);
+		return this.sessions.events(row.session_id, options, row.status === "running" && row.access.permission === "use");
 	}
 
 	async threads(subject: string, sessionId: string, options: Parameters<SessionService["threads"]>[1]) {
@@ -156,6 +162,7 @@ export class KitSessionService {
 		const remote = await this.gateway.getSession(row.session_id);
 		return {
 			...row.summary,
+			text_steer_enabled: row.textSteerEnabled,
 			...(this.access.mode === "enforced" ? row.access : {}),
 			...(remote?.status ? { remote_status: remote.status } : {}),
 			...(remote?.usage ? { usage: remote.usage } : {}),
@@ -176,7 +183,20 @@ export class KitSessionService {
 		await sessionIndex.setTitle(row.session_id, title);
 		const updated = await sessionIndex.get(row.session_id);
 		if (!updated) throw new KitError("not_found", "会话不存在");
-		return { ...updated.summary, ...(this.access.mode === "enforced" ? row.access : {}) };
+		return {
+			...updated.summary,
+			text_steer_enabled: updated.textSteerEnabled,
+			...(this.access.mode === "enforced" ? row.access : {}),
+		};
+	}
+
+	async setTextSteer(subject: string, sessionId: string, enabled: boolean) {
+		await this.requireWritableSession(subject, sessionId);
+		return this.sessions.writeInbox(sessionId, async () => {
+			const row = await this.requireWritableSession(subject, sessionId);
+			await this.sessionIndex.setTextSteer(row, enabled);
+			return { ...row.summary, text_steer_enabled: enabled, ...(this.access.mode === "enforced" ? row.access : {}) };
+		});
 	}
 
 	async listPage(subject: string, query: Omit<SessionDirectoryQuery, "catalogEntryIds">) {
@@ -186,17 +206,115 @@ export class KitSessionService {
 		return this.sessions.listPage(subject, { ...query, catalogEntryIds });
 	}
 
+	onModuleDestroy() {
+		this.shares.clear();
+		this.gateway.closeSkydive?.();
+	}
+
+	async skydive(subject: string, id: string, input: SkydiveInput, signal?: AbortSignal): Promise<SkydiveResult> {
+		const authorize = () => this.requireWritableSession(subject, id);
+		const forward = (command: GatewaySkydiveInput) => {
+			if (!this.gateway.skydive) throw new KitError("provider_error", "尚未配置实时协作");
+			return this.gateway.skydive(subject, id, command, signal);
+		};
+		if (input.op === "share_open" || input.op === "open")
+			return this.shares.openLatest(
+				subject,
+				input.op,
+				authorize,
+				() => (input.op === "share_open" ? this.shares.open(subject, id, input.defer_activation) : forward(input)),
+				signal,
+			);
+		await authorize();
+		switch (input.op) {
+			case "share_renew":
+				this.shares.renew(subject, id, input.channel);
+				return {};
+			case "share_close":
+				this.shares.close(subject, id, input.channel);
+				return {};
+		}
+		return forward(input);
+	}
+
+	private async authorizeInbox(subject: string, id: string, steer: boolean) {
+		const row = await this.requireWritableSession(subject, id);
+		if (!steer) return;
+		const latest = await this.sessionIndex.steerAccess(id, subject);
+		if (latest.status === "archived" || latest.catalog_entry_id !== row.catalog_entry_id)
+			throw new KitError("conflict", "会话状态已变化，请刷新后重试");
+		if (!latest.textSteerEnabled && !this.shares.active(subject, id) && !this.gateway.hasActiveVoice?.(subject, id))
+			throw new KitError("forbidden", "当前会话未开启引导");
+	}
+
+	async inbox(subject: string, id: string, action?: InboxAction) {
+		const origin =
+			action?.action === "steer"
+				? this.sessions.watchTurn(
+						id,
+						action.expected_turn_id,
+						action.expected_turn_boundary,
+						action.expected_turn_input_id,
+					)
+				: undefined;
+		const authorize = () => this.authorizeInbox(subject, id, action?.action === "steer");
+		await authorize();
+		const update = this.gateway.updateInbox?.bind(this.gateway);
+		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
+		if (!action) return this.sessions.readInbox(id);
+		const unconfirmed = await this.sessions.writeInbox(
+			id,
+			async () => {
+				const guard =
+					action.action === "steer" ? await this.usageLimits.verifyQueuedSteer(id, authorize, origin) : undefined;
+				if (!guard) await authorize();
+				const change = action.action === "steer" ? { action: action.action, event_id: action.event_id } : action;
+				guard?.assertCurrent();
+				await update(id, change, authorize);
+				if (guard && !(await guard.confirmed([action.event_id]))) return true;
+				if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
+				if (action.action !== "edit")
+					await this.usageLimits.confirmInboxAction(subject, id, action.event_id, action.action);
+				return false;
+			},
+			origin,
+		);
+		return { items: [], ...(unconfirmed && { turn_unconfirmed: true }) };
+	}
+
 	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
 		const { files, quota, sessions, usageLimits } = this;
+		const origin =
+			input.delivery === "steer"
+				? sessions.watchTurn(
+						sessionId,
+						input.expected_turn_id,
+						input.expected_turn_boundary,
+						input.expected_turn_input_id,
+					)
+				: undefined;
+		if (
+			!origin &&
+			(input.expected_turn_id ||
+				input.expected_turn_boundary !== undefined ||
+				input.expected_turn_input_id !== undefined)
+		)
+			throw new KitError("invalid_request", "仅引导消息可以指定原轮次");
 		const row = await this.requireSession(subject, sessionId);
-		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
+		// 排队等候或加载附件期间，用户可能已结束协作或撤回文本偏好。
+		const authorize = () =>
+			input.delivery
+				? this.authorizeInbox(subject, sessionId, input.delivery === "steer")
+				: this.requireUse(subject, row.catalog_entry_id);
 		await authorize();
+		if (input.delivery && input.write_target) throw new KitError("conflict", "写入范围只在普通新轮次设置");
 		// 附件归属在挂载前校验，挂载、发送与失败回滚由共享会话服务完成。
 		if (input.attachments?.length) await files.requireUploads(subject, input.attachments);
 		const result = await sessions.send(
 			row.session_id,
 			{
 				text: input.text,
+				...(input.delivery ? { delivery: input.delivery } : {}),
 				...(input.write_target ? { writeTarget: input.write_target } : {}),
 				...(input.client_message_id ? { clientMessageId: input.client_message_id } : {}),
 				...(input.skills?.length ? { skills: input.skills } : {}),
@@ -214,8 +332,14 @@ export class KitSessionService {
 			},
 			authorize,
 			onProviderSend,
+			origin,
 		);
-		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
+		return {
+			session_id: row.session_id,
+			accepted: true,
+			event_ids: result.event_ids,
+			...(result.turn_unconfirmed && { turn_unconfirmed: true }),
+		};
 	}
 
 	async interrupt(subject: string, sessionId: string) {
@@ -257,10 +381,15 @@ export class KitSessionService {
 		return action === "archive" ? { archived: true } : { deleted: true };
 	}
 
-	private async functionAccess(subject: string, sessionId: string) {
+	private async requireWritableSession(subject: string, sessionId: string) {
 		const row = await this.requireSession(subject, sessionId);
-		if (row.status === "archived") throw new KitError("conflict", "已归档的会话不能回填 Function");
+		if (row.status === "archived") throw new KitError("conflict", "已归档的会话不可写入");
 		if (row.access.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
+		return row;
+	}
+
+	private async functionAccess(subject: string, sessionId: string) {
+		await this.requireWritableSession(subject, sessionId);
 	}
 
 	async localTools(subject: string, sessionId: string) {

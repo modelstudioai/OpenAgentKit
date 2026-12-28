@@ -21,6 +21,18 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 						ready,
 						supportsAccountLink: true,
 						supportsLoginSources: true,
+						...(process.platform === "darwin" && process.arch === "arm64"
+							? {
+									skydive: (session: string, request: unknown) => ipcRenderer.invoke("kit:sky", session, request),
+									onSkydive: (listener: (message: unknown) => void) => {
+										const receive = (_: Electron.IpcRendererEvent, message: unknown) => listener(message);
+										ipcRenderer.on("kit:sky-event", receive);
+										return () => {
+											ipcRenderer.off("kit:sky-event", receive);
+										};
+									},
+								}
+							: {}),
 						localTools: (request: unknown) => ipcRenderer.invoke("kit:local-tools", request),
 						openLogin: (provider: unknown, sessionId?: string) => ipcRenderer.invoke("kit:login", provider, sessionId),
 						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),

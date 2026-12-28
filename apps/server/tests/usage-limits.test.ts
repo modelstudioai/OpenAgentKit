@@ -1,174 +1,195 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { SessionEvent, UsageLimitConfig } from "@openagentkit/sdk/protocol";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { describe, expect, it, vi } from "vitest";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
-import { createMockGateway } from "../src/module/gateways.ts";
-import { AuditService } from "../src/service/shared/audit.ts";
-import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
-import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
-import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
-import { TemplateCatalogService } from "../src/service/shared/templates.ts";
-import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
-import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
-import { UsageLimitService } from "../src/service/shared/usage/usage-limits.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createSqliteDatabase } from "../src/store/sqlite.ts";
-import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
-import { createCatalogFixture, createSessionIndexFixture } from "./helpers/agent-access.ts";
-import { seedUsageMember } from "./helpers/usage-member.ts";
-
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-	for (const close of cleanup.splice(0).reverse()) close();
-});
-const unlimited: UsageLimitConfig = {
-	monthly_tokens: null,
-	monthly_active_seconds: null,
-	daily_tokens: null,
-	daily_active_seconds: null,
-};
-/** 模版条目 fixture：catalog slug 与 setup 的会话 agentSlug 同名，限额外部数据最少。 */
-function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
-	const row = db.prepare("SELECT id FROM catalog_agents WHERE slug = 'agent' AND deleted_at IS NULL").get();
-	return typeof row?.id === "string" ? row.id : undefined;
-}
-async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
-	const catalog = createCatalogFixture(createSqliteDatabase(db));
-	const templates = new TemplateCatalogService(createSqliteDatabase(db));
-	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
-	const created = await templates.createInitialVersion({
-		name: "客服模版",
-		remote_agent_id: "remote-x",
-		remote_agent_name: "xktest",
-		remote_environment_id: "env-x",
-		remote_environment_name: "default",
-		description: "",
-		opening_remarks: "",
-		suggested_prompts: [],
-		files: [],
-		memory_stores: [],
-		vault_ids: [],
-		category: "general",
-	});
-	await templates.linkCatalog(created.template_id, entry.id);
-	db.prepare("UPDATE kit_sessions SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
-	db.prepare("UPDATE kit_session_usage SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
-	return created.template_id;
-}
-function detail(id: string, input = 0, output = 0, seconds = 0): GatewaySessionInfo {
-	return {
-		session_id: id,
-		status: "idle",
-		usage: { input_tokens: input, output_tokens: output },
-		stats: { active_seconds: seconds },
-	};
-}
-async function setup() {
-	const dataDir = mkdtempSync(join(tmpdir(), "kit-usage-limits-"));
-	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = await openDatabase(dataDir);
-	cleanup.push(() => db.close());
-	const index = createSessionIndexFixture(createSqliteDatabase(db));
-	const snapshots = new SessionUsageSnapshotService(createSqliteDatabase(db));
-	const store = new UsageAccountingService(createSqliteDatabase(db));
-	const gateway = createMockGateway();
-	const details = new Map<string, GatewaySessionInfo>();
-	const events = new Map<string, SessionEvent[]>();
-	let current = new Date("2026-10-31T23:59:00.000Z");
-	let sequence = 0;
-	const get = vi.spyOn(gateway, "getSession").mockImplementation(async (id) => details.get(id) ?? null);
-	vi.spyOn(gateway, "listEvents").mockImplementation(async (id) => ({
-		events: events.get(id) ?? [],
-		next_page_token: null,
-	}));
-	async function member(id = "member_a") {
-		await seedUsageMember(
-			db,
-			{
-				member_id: id,
-				username: id,
-				display_name: id,
-				has_password: true,
-				status: "active",
-				created_at: current.toISOString(),
-				updated_at: current.toISOString(),
-			},
-			"unused",
-		);
-	}
-	async function session(id = "s", owner = "member_a") {
-		await index.create({ sessionId: id, subjectId: owner, agentSlug: "agent", catalogEntryId: entryId(db) });
-		details.set(id, detail(id));
-		events.set(id, []);
-	}
-	const send = vi.fn(async (id = "s") => {
-		const eventId = `sent-${++sequence}`;
-		events.get(id)?.push(
-			{ event_id: eventId, type: "message", role: "user", content: [] },
-			{
-				event_id: `running-${sequence}`,
-				type: "session_status",
-				content: [],
-				metadata: { status: "running" },
-			},
-		);
-		const previous = details.get(id)!;
-		details.set(id, { ...previous, status: "running" });
-		return { event_ids: [eventId] };
-	});
-	function complete(id = "s", input = 120, output = 80, seconds = 2) {
-		details.set(id, detail(id, input, output, seconds));
-		events.get(id)?.push({
-			event_id: `idle-${++sequence}`,
-			type: "session_status",
-			content: [],
-			metadata: { status: "idle", stop_reason: { type: "completed" } },
-		});
-	}
-	const make = (database = db, timeoutMs = 50) =>
-		new UsageLimitService(
-			new UsageAccountingService(createSqliteDatabase(database)),
-			new MemberDirectoryService(createSqliteDatabase(database)),
-			createSessionIndexFixture(createSqliteDatabase(database)),
-			new SessionUsageSnapshotService(createSqliteDatabase(database)),
-			gateway,
-			new SessionHistoryService(gateway),
-			new AuditService(createSqliteDatabase(database)),
-			createEventBufferRegistry(),
-			{ usageLimitTiming: { now: () => current, timeoutMs } },
-			createSqliteDatabase(database),
-			new SessionRuntimeService(),
-		);
-	await member();
-	await session();
-	const service = make();
-	return {
-		db,
-		dataDir,
-		index,
-		snapshots,
-		store,
-		gateway,
-		details,
-		events,
-		get,
-		member,
-		session,
-		send,
-		complete,
-		service,
-		make,
-		time: (iso: string) => {
-			current = new Date(iso);
-		},
-		run: (key: string, id = "s") =>
-			service.runSend(id, { text: "hello", clientMessageId: key }, undefined, () => send(id)),
-	};
-}
+import { cleanup, detail, entryId, listing, setup, unlimited } from "./helpers/usage-limits.ts";
 
 describe("成员月度 Session 用量准入", () => {
+	it.each(["撤回", "同轮引导"])("跨月排队后%s不替换活动轮账期，旧月达限仍拦截引导", async (action) => {
+		const f = await setup();
+		await f.run("october");
+		f.time("2026-11-01T00:01:00.000Z");
+		const message = { text: "下一项", delivery: "next_turn" as const, clientMessageId: "queued" };
+		const reserve = vi.fn();
+		const post = vi.fn(async (_startsTurn: boolean) => ({ event_ids: ["queued"] }));
+		await f.service.runSend("s", message, reserve, post);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+		f.events.get("s")!.push({
+			event_id: "queued",
+			type: "message",
+			role: "user",
+			metadata: {
+				kit_delivery: "next_turn",
+				event_status: "completed",
+				...(action === "撤回" ? { ma_delivery: "canceled" } : {}),
+			},
+		});
+		f.details.set("s", { ...detail("s", 120, 80, 2), status: "running" });
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 200 }, "admin");
+		const recovered = f.make();
+		await recovered.runSend("s", message, reserve, post);
+		await expect(recovered.runSend("s", { text: "补充", delivery: "steer" }, reserve, post)).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { month: "2026-10", used: 200 },
+		});
+		expect(reserve).toHaveBeenCalledOnce();
+		expect(post).toHaveBeenCalledExactlyOnceWith(false);
+		expect((await f.store.totals("member_a", "2026-11")).tokens).toBe(0);
+	});
+
+	it.each(["消息在前", "状态在前", "未采样", "缺少时长"])(
+		"跨月排队只按旧轮终态的有效采样拆分成员及模版增量（%s）",
+		async (mode) => {
+			const f = await setup();
+			const template = await listing(f.db);
+			await f.run("october");
+			f.time("2026-11-01T00:01:00.000Z");
+			await f.service.runSend("s", { text: "下一项", delivery: "next_turn" }, undefined, async () => ({
+				event_ids: ["queued"],
+			}));
+			f.complete();
+			const tokensKnown = mode !== "未采样";
+			const secondsKnown = tokensKnown && mode !== "缺少时长";
+			if (mode === "缺少时长") f.details.set("s", { ...detail("s", 120, 80), stats: {} });
+			if (tokensKnown) expect((await f.service.member("member_a")).tokens.used).toBe(0);
+			const next: SessionEvent[] = [
+				{ type: "message", role: "user", event_id: "queued", metadata: { kit_delivery: "next_turn" } },
+				{ type: "session_status", event_id: "next", metadata: { status: "running" } },
+			];
+			f.events.get("s")!.push(...(mode === "状态在前" ? next.reverse() : next));
+			f.complete("s", 300, 200, 5);
+			if (secondsKnown) f.time("2026-12-01T00:00:00.000Z");
+			const view = await f.make().member("member_a");
+			expect((await f.store.session("s"))?.admission_month).toBe("2026-11");
+			const totals = (tokens: number, seconds: number) => ({
+				tokens: tokensKnown ? tokens : 0,
+				active_seconds: secondsKnown ? seconds : 0,
+				tokens_unknown: Number(!tokensKnown),
+				active_seconds_unknown: Number(!secondsKnown),
+			});
+			for (const [month, expected] of [
+				["2026-10", totals(200, 2)],
+				["2026-11", totals(300, 3)],
+			] as const) {
+				expect(await f.store.totals("member_a", month)).toEqual(expected);
+				expect(await f.store.agentTotals(entryId(f.db)!, month)).toEqual(expected);
+			}
+			if (mode === "未采样") {
+				expect(view.tokens.status).toBe("unavailable");
+				expect((await f.service.template(template)).active_seconds.status).toBe("unavailable");
+				await f.make().member("member_a");
+				expect(await f.store.memberDayTotals("member_a", "2026-11-01")).toEqual({ tokens: 500, active_seconds: 5 });
+				await f.service.setPolicy({ ...unlimited, monthly_tokens: 1000 }, "admin");
+				await expect(f.run("third")).rejects.toMatchObject({ details: { usage_unavailable: true } });
+			}
+		},
+	);
+
+	it("排队回显仍为 pending 时，启用限额后不能用旧轮 idle 放行第三条消息", async () => {
+		const f = await setup();
+		await f.run("first");
+		const message = { text: "下一项", delivery: "next_turn" as const, clientMessageId: "queued" };
+		await f.service.runSend("s", message, undefined, async () => ({ event_ids: ["queued"] }));
+		f.events.get("s")!.push({
+			type: "message",
+			role: "user",
+			event_id: "queued",
+			metadata: { kit_delivery: "next_turn", ma_delivery: "pending", event_status: "completed" },
+		});
+		f.complete();
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 1000 }, "admin");
+		await expect(f.run("third")).rejects.toMatchObject({ code: "conflict" });
+		expect((await f.store.request("s", "inbox:queued"))?.status).toBe("accepted");
+		expect(f.send).toHaveBeenCalledOnce();
+	});
+
+	it.each(["换轮", "审批恢复"])("最终授权复核期间%s，前后详情均为 running", async (change) => {
+		const f = await setup();
+		await f.run("first");
+		const post = vi.fn(async () => ({ event_ids: ["guide"] }));
+		const authorize = vi
+			.fn(async () => {
+				if (change === "换轮") f.complete();
+				else
+					f.events.get("s")!.push({
+						type: "session_status",
+						event_id: "wait",
+						metadata: { status: "idle", stop_reason: { type: "requires_action" } },
+					});
+				f.events.get("s")!.push({ type: "session_status", event_id: "new", metadata: { status: "running" } });
+				f.details.set("s", { ...detail("s"), status: "running" });
+			})
+			.mockResolvedValueOnce(undefined);
+		const message = { text: "补充", clientMessageId: "guide", delivery: "steer" as const };
+		const result = f.service.runSend("s", message, undefined, post, authorize);
+		if (change === "换轮") {
+			await expect(result).rejects.toMatchObject({ code: "conflict" });
+			expect(post).not.toHaveBeenCalled();
+			expect(await f.store.request("s", "inbox:guide")).toBeUndefined();
+		} else {
+			await expect(result).resolves.toMatchObject({ event_ids: ["guide"] });
+			expect(post).toHaveBeenCalledExactlyOnceWith(false);
+		}
+	});
+
+	it("跨月引导只在活动轮沿用旧月，空闲引导按新轮记账且同 ID 重放不重复登记", async () => {
+		const f = await setup();
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 200 }, "admin");
+		await f.run("october");
+		f.time("2026-11-01T00:01:00.000Z");
+		const reserve = vi.fn();
+		const dispatch = vi.fn((_startsTurn: boolean) => f.send());
+		const steer = (clientMessageId: string) =>
+			f.service.runSend("s", { text: "补充", delivery: "steer", clientMessageId }, reserve, dispatch);
+
+		const accepted = await steer("supplement");
+		expect(reserve).not.toHaveBeenCalled();
+		expect(dispatch).toHaveBeenCalledExactlyOnceWith(false);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+		f.complete();
+		// 旧轮用尽十月额度。即使现在已空闲，重放仍只返回原回执。
+		await expect(steer("supplement")).resolves.toEqual(accepted);
+		expect(dispatch).toHaveBeenCalledOnce();
+		expect(reserve).not.toHaveBeenCalled();
+
+		await steer("november");
+		expect(reserve).toHaveBeenCalledOnce();
+		expect(dispatch).toHaveBeenLastCalledWith(true);
+		expect((await f.store.session("s"))?.admission_month).toBe("2026-11");
+		expect((await f.store.totals("member_a", "2026-10")).tokens).toBe(200);
+	});
+
+	it("准入后活动轮已结束则不发送引导，回滚这笔受理后可由用户显式重试", async () => {
+		const f = await setup();
+		await f.run("first");
+		const reserve = vi.fn();
+		const message = { text: "补充", clientMessageId: "guide", delivery: "steer" as const };
+		f.get.mockResolvedValueOnce({ ...detail("s"), status: "running" }).mockResolvedValueOnce(detail("s"));
+		await expect(f.service.runSend("s", message, reserve, () => f.send())).rejects.toMatchObject({ code: "conflict" });
+		expect(f.send).toHaveBeenCalledOnce();
+		expect(await f.store.request("s", "inbox:guide")).toBeUndefined();
+		expect(reserve).not.toHaveBeenCalled();
+		f.complete();
+		await f.service.runSend("s", message, reserve, () => f.send());
+		expect(f.send).toHaveBeenCalledTimes(2);
+		expect(reserve).toHaveBeenCalledOnce();
+	});
+
+	it("有限额时空闲引导仍须核对同一会话旧轮结束证据", async () => {
+		const f = await setup();
+		await f.service.setPolicy({ ...unlimited, daily_tokens: 1000 }, "admin");
+		await f.run("first");
+		f.details.set("s", detail("s")); // 主状态仍在运行，不能只按详情认定已结束。
+		const message = { text: "请补充", delivery: "steer" as const };
+		await expect(f.service.runSend("s", message, undefined, () => f.send())).rejects.toMatchObject({
+			code: "conflict",
+		});
+		expect(f.send).toHaveBeenCalledOnce();
+		f.complete();
+		await f.service.runSend("s", message, undefined, () => f.send());
+		expect(f.send).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		{ monthly_tokens: 200, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
 		{ monthly_tokens: null, monthly_active_seconds: 2, daily_tokens: null, daily_active_seconds: null },
@@ -405,6 +426,29 @@ describe("成员月度 Session 用量准入", () => {
 			details: { scope: "template", period: "day", used: 200 },
 		});
 		expect(f.get).not.toHaveBeenCalledWith("s");
+	});
+
+	it.each([true, false])("跨轮复用审批批次和调用 ID 仍只提交一次（携带请求事件 %s）", async (withEvent) => {
+		const f = await setup();
+		await f.run("first");
+		const post = vi
+			.fn()
+			.mockResolvedValueOnce({ event_ids: ["reply-a"] })
+			.mockResolvedValueOnce({ event_ids: ["reply-b"] });
+		const allow = (requestId: string) =>
+			f.service.runApproval(
+				"s",
+				{ batch_id: "batch", call_id: "call", result: "allow" },
+				post,
+				undefined,
+				withEvent ? requestId : undefined,
+			);
+		expect(await allow("req-a")).toEqual({ event_ids: ["reply-a"] });
+		f.complete();
+		await f.run("second");
+		expect(await allow("req-b")).toEqual({ event_ids: ["reply-b"] });
+		expect(await allow("req-b")).toEqual({ event_ids: ["reply-b"] });
+		expect(post).toHaveBeenCalledTimes(2);
 	});
 
 	it("审批允许继续执行也检查限额，拒绝不受额度阻挡", async () => {

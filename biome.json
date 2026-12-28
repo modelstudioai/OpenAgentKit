@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/src/**/generated", "!**/*.json"]
+    "includes": ["**", "!**/src/**/generated", "!**/*.json", "!apps/desktop/vendor/skydive"]
   },
   "formatter": {
     "enabled": true,

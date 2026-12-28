@@ -78,4 +78,8 @@ export class KitSessionsEntity {
 
 	@Column("text", { nullable: true })
 	declare catalog_entry_id: string | null;
+
+	/** 最近一次已结束主轮的输入 ID 摘要。只能用来拒绝旧引导。 */
+	@Column("varchar", { length: 64, nullable: true })
+	declare last_ended_input_hash: string | null;
 }

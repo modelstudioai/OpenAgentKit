@@ -87,6 +87,12 @@
 - [IconStack](#iconstack)
 - [FileTypeIcon](#filetypeicon)
 - [fileIconType](#fileicontype)
+- [Badge](#badge)
+- [Button](#button)
+- [ButtonGroup](#buttongroup)
+- [Card](#card)
+- [Input](#input)
+- [Textarea](#textarea)
 - [PillButton](#pillbutton)
 - [MenuSubContent](#menusubcontent)
 - [MenuSubTrigger](#menusubtrigger)
@@ -2266,6 +2272,116 @@ export function fileIconType(name: string, type?: string): FileTypeIconName | un
 
 <!-- source-sha256: 2a9de5ad9ba1fbabf40641bdb59159714379a7ddb5f6813d79364b85f8a44fea; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
+## Badge
+
+显示等待消息数量或当前共享目标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Badge`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function Badge({ className, variant, ...props }: ComponentPropsWithoutRef<"span"> & VariantProps<typeof badgeVariants>): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `variant` | 否 | `"default" \| "outline" \| "secondary" \| null \| undefined` |
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
+## Button
+
+组合带图标的按钮，支持操作层级、紧凑尺寸和 Radix 插槽。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Button`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function Button(props: Omit<DetailedHTMLProps<ButtonHTMLAttributes<HTMLButtonElement>, HTMLButtonElement>, "ref"> & VariantProps<(props?: ({ variant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | null | undefined; size?: "default" | "icon" | "sm" | "xs" | "icon-sm" | "icon-xs" | null | undefined; } & ClassProp) | undefined) => string> & { asChild?: boolean; } & RefAttributes<HTMLButtonElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `size` | 否 | `"default" \| "icon" \| "sm" \| "xs" \| "icon-sm" \| "icon-xs" \| null \| undefined` |
+| `variant` | 否 | `"default" \| "destructive" \| "outline" \| "secondary" \| "ghost" \| null \| undefined` |
+| `asChild` | 否 | `boolean \| undefined` |
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
+## ButtonGroup
+
+将相关按钮横向组合，保留独立的键盘焦点。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ButtonGroup`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function ButtonGroup({ className, ...props }: ComponentPropsWithoutRef<"fieldset">): JSX.Element;
+```
+
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
+## Card
+
+在输入框上方承载可折叠的队列或实时协作控件。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Card`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function Card(props: Omit<DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
+## Input
+
+输入单行桌面任务，支持受控草稿。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Input`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function Input(props: Omit<DetailedHTMLProps<InputHTMLAttributes<HTMLInputElement>, HTMLInputElement>, "ref"> & RefAttributes<HTMLInputElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
+## Textarea
+
+编辑多行排队消息，支持保留草稿及错误标记。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Textarea`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/composer-controls/index.tsx`。
+说明来自 `packages/chat-ui/src/components/composer-controls/README.md`。
+[可编译示例](../examples/composer-controls.tsx)
+
+
+```ts
+export function Textarea(props: Omit<DetailedHTMLProps<TextareaHTMLAttributes<HTMLTextAreaElement>, HTMLTextAreaElement>, "ref"> & RefAttributes<HTMLTextAreaElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 06805aafaa438ee93b5011d80793e03f8faa1905af795816b4bc0a26aa749d36; doc-sha256: 3a97846152a3dc680e83f852925bd2f5d97f15b494b90b9db4e62b30b713b130 -->
+
 ## PillButton
 
 渲染胶囊形触发按钮，常配计数徽标与图标。
@@ -2611,7 +2727,7 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: a8f1417b9efad5f0eee3c280e9ad2f02bab0cf73275f07e90db466c790b967b5; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: 9fd781893ba0bc0fd179605ca5a866618b66bd39076963be2c4bac164d6051bf; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 
@@ -4312,7 +4428,7 @@ import type { FileCardStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentpack/kit-chat-ui`。
 
 ```ts
-export type FileTypeIconName = "file" | "url" | "key" | "img" | "audio" | "video" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
+export type FileTypeIconName = "file" | "url" | "key" | "audio" | "img" | "video" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
 ```
 
 
@@ -5723,7 +5839,7 @@ import type { ToolApprovalCardStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/protocol`。
 
 ```ts
-export type ToolApprovalDecision = { batch_id: string; call_id: string; result: "allow" | "deny"; deny_message?: string | undefined; };
+export type ToolApprovalDecision = { batch_id: string; call_id: string; result: "allow" | "deny"; request_event_id?: string | undefined; deny_message?: string | undefined; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -5731,6 +5847,7 @@ export type ToolApprovalDecision = { batch_id: string; call_id: string; result: 
 | `batch_id` | 是 | `string` |
 | `call_id` | 是 | `string` |
 | `result` | 是 | `"allow" \| "deny"` |
+| `request_event_id` | 否 | `string \| undefined` |
 | `deny_message` | 否 | `string \| undefined` |
 
 

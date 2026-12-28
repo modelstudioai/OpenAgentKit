@@ -5,12 +5,15 @@ import {
 	type ClarificationResponse,
 	clarificationFunctionName,
 	clarificationResult,
+	createMainTurnTracker,
 	eventDataOf,
 	functionEventCompleted,
 	functionThreadOf,
 	interruptThreadOf,
+	isInboxOnly,
 	isLocalExtension,
 	isLocalReadTool,
+	isTerminalSessionStatus,
 	KitError,
 	kitLocalFunctions,
 	type LocalToolCall,
@@ -64,6 +67,7 @@ type FunctionSnapshot = {
 	turn_event_id?: string;
 	pendingIds?: string[];
 	scope?: ReturnType<typeof writeScope>;
+	turnUnconfirmed?: boolean;
 	transient?: "buffer_changed" | "detail_changed" | "history_behind";
 	interrupted?: boolean;
 };
@@ -138,7 +142,11 @@ function parseCall(event: SessionEvent): FunctionCall | undefined {
 
 const boundary = (event: SessionEvent) =>
 	(event.type === "interrupt" && !interruptThreadOf(event)) ||
-	(event.type === "message" && event.role === "user" && !threadIdOf(event));
+	(event.type === "message" &&
+		event.role === "user" &&
+		!isInboxOnly(event) &&
+		event.metadata?.kit_delivery !== "steer" &&
+		!threadIdOf(event));
 
 /** 实时已收到新用户轮、停止或回填，历史还未追上时不投递旧请求。 */
 function consistent(history: SessionEvent[], live: SessionEvent[]) {
@@ -169,20 +177,76 @@ function snapshotChange(
 	if (!consistent(events, live)) return "history_behind";
 }
 
-function currentCalls(events: SessionEvent[], status: SessionEvent | undefined, current: GatewayLocalTools) {
+/** 转引导可能仍带 next_turn。原请求用于定位待办，只有同轮直接读取可恢复，写入仍须单独核对。 */
+function originalCalls(events: SessionEvent[], pending: Set<string>) {
+	const start = events.findLastIndex((event) => boundary(event) && event.metadata?.kit_delivery !== "next_turn");
+	const turn = events[start];
+	if (!turn?.event_id || turn.type !== "message" || !completed(turn)) return;
+	const owner = functionThreadOf(turn);
+	if (!owner) return;
+	const tail = events.slice(start + 1);
+	const tracker = createMainTurnTracker();
+	if (tail.some((event) => tracker.observe(event))) return;
+	const calls = selectCalls(tail, pending, owner);
+	if (!calls.length) return;
+	const first = tail.findIndex((event) => boundary(event) && event.metadata?.kit_delivery === "next_turn");
+	const before = tail.slice(0, first);
+	if (
+		!before.some(
+			(event) => sessionStatusOf(event) === "running" || calls.some((call) => call.request_event_id === event.event_id),
+		)
+	)
+		return;
+	const readsOnly = !writeScope([turn]) && calls.every((call) => isLocalReadTool(call.name));
+	return { turn_event_id: turn.event_id, pending: calls, readsOnly };
+}
+
+/** 澄清不使用本机授权。新轮的 running 可以先于用户回显和问题，旧轮的中断和回填不得跨越终态。 */
+function clarificationCalls(events: SessionEvent[], pending: Set<string>) {
+	const end = events.findLastIndex(
+		(event) => isTerminalSessionStatus(sessionStatusOf(event)) && stopReasonOf(event)?.type !== "requires_action",
+	);
+	const current = events.slice(end + 1);
+	const mainInput = (event: SessionEvent) =>
+		event.type === "message" && event.role === "user" && !threadIdOf(event) && !isInboxOnly(event);
+	const ordinary = current.findLastIndex((event) => mainInput(event) && !event.metadata?.kit_delivery);
+	const start = ordinary >= 0 ? ordinary : current.findIndex(mainInput);
+	const turn = current[start];
+	if (!turn?.event_id || !completed(turn)) return;
+	const owner = functionThreadOf(turn);
+	if (!owner) return;
+	const running = current.findIndex((event) => sessionStatusOf(event) === "running");
+	const first = ordinary < 0 && running >= 0 ? Math.min(start, running) : start;
+	const tail = current.slice(first + 1);
+	if (tail.some((event) => event.type === "interrupt" && !interruptThreadOf(event))) return;
+	return { turn_event_id: turn.event_id, pending: selectCalls(tail, pending, owner), readsOnly: false };
+}
+
+function currentCalls(
+	events: SessionEvent[],
+	status: SessionEvent | undefined,
+	current: GatewayLocalTools,
+	kind: Target["kind"],
+) {
 	if (!status || sessionStatusOf(status) !== "idle" || !current.requiresAction || current.status !== "idle") return;
 	const reason = stopReasonOf(status);
 	if (reason?.type !== "requires_action" || !Array.isArray(reason.pending_function_call_ids)) return;
 	const ids = new Set(reason.pending_function_call_ids);
 	const pending = new Set(current.pendingIds.filter((id) => ids.has(id)));
+	if (kind === "clarification") return clarificationCalls(events, pending);
 	const start = events.findLastIndex(boundary);
 	const turn = events[start];
 	if (!turn?.event_id || turn.type !== "message" || !completed(turn)) return;
 	const owner = functionThreadOf(turn);
 	if (!owner) return;
+	if (turn.metadata?.kit_delivery === "next_turn") {
+		const original = originalCalls(events, pending);
+		if (original) return original;
+	}
 	return {
 		turn_event_id: turn.event_id,
 		pending: selectCalls(events.slice(start + 1), pending, owner),
+		readsOnly: false,
 	};
 }
 
@@ -347,6 +411,7 @@ export class LocalToolService {
 		}
 		const protection = {
 			...(state.protection && { write_protection: state.protection }),
+			...(state.turnUnconfirmed && { turn_unconfirmed: true as const }),
 		};
 		if (!pending.length) return { mode: state.mode, pending, ...protection };
 		const catalogs = catalogSources(state.events, pending);
@@ -407,15 +472,15 @@ export class LocalToolService {
 					buffer_sequence_before: before,
 					buffer_sequence_after: this.buffers.get(id)?.sequence,
 				};
-			state.interrupted = events.findLast(boundary)?.type === "interrupt";
 			state.events = events;
 			state.pendingIds = detail.pendingIds;
-			const current = currentCalls(events, latestStatus, detail);
-			if (kind === "local" && current?.pending.length)
-				await this.readScope(id, current.turn_event_id, state, buffer?.events);
+			const current = currentCalls(events, latestStatus, detail, kind);
+			if (kind === "local" && current?.pending.some((call) => !("questions" in call)))
+				await this.readScope(id, current, state, buffer?.events, attempt);
 			const changed = buffer !== this.buffers.get(id) || epoch !== buffer?.epoch || before !== buffer?.sequence;
 			state.transient = snapshotChange(changed, initial, detail, events, buffer?.events ?? []) ?? state.transient;
 			if (!current) {
+				state.interrupted = events.findLast(boundary)?.type === "interrupt";
 				state.transient ??= "history_behind";
 				return state;
 			}
@@ -426,10 +491,25 @@ export class LocalToolService {
 		});
 	}
 
-	private async readScope(id: string, turn: string, state: FunctionSnapshot, live?: SessionEvent[]) {
+	private async readScope(
+		id: string,
+		current: NonNullable<ReturnType<typeof currentCalls>>,
+		state: FunctionSnapshot,
+		live?: SessionEvent[],
+		attempt?: FunctionSubmission,
+	) {
+		const turn = current.turn_event_id;
+		const original = live?.findLast((event) => event.event_id === turn);
+		if (current.readsOnly && (!original || !writeScope([original]))) return;
+		// 未投递和已撤回的消息不改变当前轮。已投递但无法核对归属时，明确提示停止后重新发起。
+		if (this.proof.ambiguousInbox(state.events) || this.proof.ambiguousInbox(live ?? [])) {
+			attempt?.stop("target_changed");
+			state.turnUnconfirmed = true;
+			state.transient = "history_behind";
+			return;
+		}
 		state.scope = writeScope(state.events);
 		// SSE 可能只回放了尾部状态。只比对同一轮已收到的主消息，旧轮不能阻止新任务。
-		const original = live?.findLast((event) => event.event_id === turn);
 		if (state.scope?.target.source === "inferred") {
 			if (!(await this.proof.verifiedLocal(id, state.events, original))) state.transient = "history_behind";
 		} else if (original && writeScope([original])?.target.source === "inferred") state.transient = "history_behind";

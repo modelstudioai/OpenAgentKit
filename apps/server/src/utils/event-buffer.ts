@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mergeEventSnapshots, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
+import { isInboxOnly, mergeEventSnapshots, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
 
 export interface EventChange {
 	event: SessionEvent;
@@ -18,6 +18,20 @@ export interface EventBuffer {
 	latestStatus?: SessionEvent;
 }
 
+/** 只有等待项首次投递时移动到实际投递位置。被移位事件的更新游标不能随之改变。 */
+function eventPosition(buffer: EventBuffer, event: SessionEvent, position?: number) {
+	if (position === undefined) return buffer.events.length;
+	const previous = buffer.events[position]!;
+	if (previous.metadata?.ma_delivery !== "pending" || !isInboxOnly(previous) || isInboxOnly(event)) return position;
+	for (let i = position; i < buffer.events.length - 1; i++) {
+		const next = buffer.events[i + 1]!;
+		buffer.events[i] = next;
+		if (next.event_id) buffer.positions.set(next.event_id, i);
+		buffer.latest.set(i, buffer.latest.get(i + 1)!);
+	}
+	return buffer.events.length - 1;
+}
+
 /** 运行状态索引和变更证据仅供服务端业务校验。 */
 export function createEventBufferRegistry(options: { maxChanges?: number } = {}) {
 	const buffers = new Map<string, EventBuffer>();
@@ -27,7 +41,7 @@ export function createEventBufferRegistry(options: { maxChanges?: number } = {})
 		const previous = buffer.events[position ?? -1];
 		const event = mergeEventSnapshots(previous, incoming);
 		if (previous === event) return;
-		const index = position ?? buffer.events.length;
+		const index = eventPosition(buffer, event, position);
 		buffer.events[index] = event;
 		if (event.type === "session_status" && !threadIdOf(event)) buffer.latestStatus = event;
 		if (event.event_id) buffer.positions.set(event.event_id, index);

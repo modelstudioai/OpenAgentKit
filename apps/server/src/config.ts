@@ -3,7 +3,13 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { UPLOAD_MAX_BYTES } from "@openagentkit/sdk/protocol";
 
+export interface SkydiveConfig {
+	apiKey: string;
+	visionModel: string;
+	realtimeModel: string;
+}
 export interface BailianCredentials {
+	skydive?: SkydiveConfig;
 	apiKey: string;
 	baseUrl?: string;
 	workspaceId?: string;
@@ -253,7 +259,15 @@ function parseBailianCredentials(env: NodeJS.ProcessEnv): BailianCredentials | u
 	if (!apiKey) return undefined;
 	const baseUrl = env.BAILIAN_BASE_URL?.trim() || undefined;
 	const workspaceId = env.BAILIAN_WORKSPACE_ID?.trim() || undefined;
-	return { apiKey, ...(baseUrl ? { baseUrl } : {}), ...(workspaceId ? { workspaceId } : {}) };
+	const key = env.KIT_SKYDIVE_API_KEY?.trim();
+	const visionModel = env.KIT_SKYDIVE_VISION_MODEL?.trim();
+	const realtimeModel = env.KIT_SKYDIVE_REALTIME_MODEL?.trim() || "qwen3.5-omni-flash-realtime";
+	return {
+		apiKey,
+		...(key && visionModel ? { skydive: { apiKey: key, visionModel, realtimeModel } } : {}),
+		...(baseUrl ? { baseUrl } : {}),
+		...(workspaceId ? { workspaceId } : {}),
+	};
 }
 
 function resolveGateway(mode: ServerConfig["gatewayMode"], bailian: BailianCredentials | undefined): "mock" | "sdk" {
@@ -411,21 +425,29 @@ function parseDeviceWorker(env: NodeJS.ProcessEnv): ServerConfig["deviceWorker"]
 	return { directory: resolve(path), ...(ttlMs && { ttlMs }) };
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-	const mode = parseGatewayMode(env);
-	const bailian = parseBailianCredentials(env);
-	const resolvedGateway = resolveGateway(mode, bailian);
-	const database = parseDatabase(env);
+function parseAccessMode(env: NodeJS.ProcessEnv) {
 	const agentAccessMode = env.KIT_AGENT_ACCESS_MODE?.trim() || "enforced";
 	if (agentAccessMode !== "prepare" && agentAccessMode !== "enforced")
 		throw new Error("KIT_AGENT_ACCESS_MODE 只能是 prepare 或 enforced");
-	const corsOrigins = parseCorsOrigins(env);
+
+	return agentAccessMode;
+}
+function resolveOidc(env: NodeJS.ProcessEnv) {
 	const legacyMode = env.KIT_AUTH_MODE?.trim();
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
 		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
 	}
 	const ssoEnabled = (env.KIT_SSO_ENABLED?.trim() || env.KIT_KEYCLOAK_ENABLED?.trim()) !== "false";
-	const oidc = ssoEnabled ? parseOidc(env) : undefined;
+	return ssoEnabled ? parseOidc(env) : undefined;
+}
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+	const mode = parseGatewayMode(env);
+	const bailian = parseBailianCredentials(env);
+	const resolvedGateway = resolveGateway(mode, bailian);
+	const database = parseDatabase(env);
+	const agentAccessMode = parseAccessMode(env);
+	const corsOrigins = parseCorsOrigins(env);
+	const oidc = resolveOidc(env);
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 	const publicBaseUrl = (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");

@@ -29,6 +29,8 @@ import type {
 	SessionStats,
 	SessionThreadsResponse,
 	SessionUsage,
+	SkydiveInput,
+	SkydiveResult,
 } from "@openagentkit/sdk/protocol";
 import type {
 	UsageSummaryRequest,
@@ -71,6 +73,7 @@ export interface GatewayCreateSessionInput {
 }
 
 export interface GatewaySendInput {
+	delivery?: "next_turn" | "steer";
 	text: string;
 	clientMessageId?: string;
 }
@@ -163,12 +166,24 @@ export interface YamlDraftStorage {
 	writeState(state: string): Promise<void>;
 }
 
+/** 共享画面的存活通知只由 Kit 处理，不发送给模型。 */
+export type GatewaySkydiveInput = Extract<SkydiveInput, { op: "open" | "exchange" | "close" | "infer" }>;
+
 export interface ProviderGateway {
+	skydive?(owner: string, session: string, input: GatewaySkydiveInput, signal?: AbortSignal): Promise<SkydiveResult>;
+	hasActiveVoice?(owner: string, session: string): boolean;
+	closeSkydive?(): void;
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
 	readonly mode: "sdk" | "mock";
 	createSession(input: GatewayCreateSessionInput): Promise<GatewaySessionInfo>;
 	/** 明确 404 时返回 null，其他读取错误抛出。 */
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
+	inbox?(id: string): Promise<import("@openagentkit/sdk/protocol").Inbox>;
+	updateInbox?(
+		id: string,
+		action: import("@openagentkit/sdk/protocol").InboxAction,
+		authorize?: () => Promise<void>,
+	): Promise<void>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	getLocalTools(sessionId: string): Promise<GatewayLocalTools>;
 	sendFunctionOutput(sessionId: string, output: LocalToolOutput): Promise<{ event_ids: string[] }>;

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { KitError, sessionStatusOf } from "@openagentkit/sdk/protocol";
 import { Not } from "typeorm";
 import { KitSessionDeletionsEntity } from "../../../entity/tables/kit-session-deletions.entity.ts";
@@ -5,6 +6,7 @@ import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types
 import type { StoreDatabase } from "../../../store/database.ts";
 import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { MemberUsageService } from "../member-usage.ts";
+import type { UsageLimitService } from "../usage/usage-limits.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import type { SessionIndexService } from "./session-index.ts";
 
@@ -18,6 +20,7 @@ interface SessionDeletion {
 
 class DeadlineError extends Error {}
 class MessageSyncError extends Error {}
+class QueueChangedError extends Error {}
 
 async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,6 +46,7 @@ export interface SessionDeletionDeps {
 	buffers: EventBufferRegistry;
 	sessionIndex: SessionIndexService;
 	memberUsage: MemberUsageService;
+	usageLimits: UsageLimitService;
 	db: StoreDatabase;
 	/** 先逻辑删除 MongoDB 正文，再删关系库会话行。 */
 	messages: { deleteSession(sessionId: string): Promise<void> };
@@ -64,6 +68,7 @@ interface Attempt {
 }
 function failureMessage(attempt: Attempt, error: unknown) {
 	if (attempt.confirmedDeleted) return "远端会话已不存在，本地删除状态待恢复，请重试";
+	if (error instanceof QueueChangedError) return "等待队列非空或执行状态已变化，请在任务结束后重新确认删除";
 	if (error instanceof MessageSyncError) return "会话消息同步失败，远端会话未删除，请重试";
 	if (!attempt.member) {
 		if (attempt.remoteStarted) return "删除结果尚未确认，请重试";
@@ -79,6 +84,7 @@ function failureMessage(attempt: Attempt, error: unknown) {
 export class SessionDeletionService {
 	private readonly sessionIndex;
 	private readonly memberUsage;
+	private readonly usageLimits;
 	private readonly timeoutMs;
 	private readonly gateway;
 	private readonly history;
@@ -92,6 +98,7 @@ export class SessionDeletionService {
 		const { gateway, buffers, sessionIndex, memberUsage, db } = deps;
 		this.sessionIndex = sessionIndex;
 		this.memberUsage = memberUsage;
+		this.usageLimits = deps.usageLimits;
 		this.gateway = gateway;
 		this.history = deps.history;
 		this.db = db;
@@ -173,26 +180,53 @@ export class SessionDeletionService {
 		}
 	}
 
+	private async checkQueue(attempt: Attempt) {
+		if (!this.gateway.inbox) return;
+		const queue = await beforeDeadline(this.gateway.inbox(attempt.sessionId), attempt.deadline);
+		if (queue.items.length) throw new QueueChangedError();
+	}
+
 	private async capture(attempt: Attempt, info: GatewaySessionInfo) {
 		attempt.stage = "stop";
-		if (!(await this.waitUntilStopped(attempt, info))) return false;
+		// interrupt 也可能调度下一轮。先检查队列，允许用户在未发出中断时撤回等待项。
+		await this.checkQueue(attempt);
+		if (!(await this.waitUntilStopped(attempt, info))) return null;
 		attempt.executionStopped = true;
 		attempt.stage = "capture";
 		// 与状态确认分开重新读取；不用中断前或后台刷新缓存代替本次快照。
 		const final = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
-		if (final === null) return false;
+		if (final === null) return null;
 		if (!(await this.stopped(final, attempt.deadline))) throw new KitError("conflict", "会话状态发生变化");
 		await this.memberUsage.captureFinal(attempt.sessionId, final);
+		await beforeDeadline(this.usageLimits.captureQueuedUsage(final, attempt.deadline), attempt.deadline);
 		// 封存新快照不能覆盖旧请求的不确定性，否则重启会丢失迟到 DELETE / interrupt 的保护。
 		if (!attempt.remoteStarted && !attempt.keepWriteProtection)
 			await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "captured");
+		return final;
+	}
+
+	private async verifyFinal(attempt: Attempt, captured: GatewaySessionInfo) {
+		// 补同步期间下一轮可能已经启动，甚至再次回到 idle。旧快照不能用于这次删除。
+		await this.checkQueue(attempt);
+		const latest = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
+		if (!latest) return false;
+		attempt.executionStopped = await this.stopped(latest, attempt.deadline);
+		if (
+			!attempt.executionStopped ||
+			captured.status !== latest.status ||
+			captured.stop_reason?.type !== latest.stop_reason?.type ||
+			!isDeepStrictEqual(captured.usage, latest.usage) ||
+			captured.stats?.active_seconds !== latest.stats?.active_seconds
+		)
+			throw new QueueChangedError();
 		return true;
 	}
 
-	private async removeRemote(attempt: Attempt) {
+	private async removeRemote(attempt: Attempt, captured: GatewaySessionInfo) {
 		attempt.stage = "delete";
 		// 上一次 DELETE 已发出时，写保护会阻止补同步。重试仅在重新核对详情后继续删除。
 		if (!attempt.remoteStarted) await this.syncBeforeDelete(attempt.sessionId, attempt.deadline);
+		if (attempt.member && !(await this.verifyFinal(attempt, captured))) return false;
 		if (Date.now() >= attempt.deadline) throw new DeadlineError();
 		await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "deleting");
 		if (Date.now() >= attempt.deadline) {
@@ -209,10 +243,11 @@ export class SessionDeletionService {
 			// 超时请求可能仍执行，保持封存与写保护直到下一次确认。
 			if (error instanceof DeadlineError) throw error;
 			const remaining = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
-			if (remaining === null) return;
+			if (remaining === null) return true;
 			// GET 仍存在不代表 DELETE 已失败：连接错误后的远端请求可能稍后才执行。
 			throw error;
 		}
+		return true;
 	}
 
 	private async fail(attempt: Attempt, error: unknown): Promise<never> {
@@ -243,8 +278,8 @@ export class SessionDeletionService {
 		await beforeDeadline(drain, attempt.deadline);
 		const info = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
 		// 详情明确返回 404 时，保留已知用量并完成本地收尾。
-		const remotePresent = info !== null && (!attempt.member || (await this.capture(attempt, info)));
-		if (remotePresent) await this.removeRemote(attempt);
+		const captured = info && attempt.member ? await this.capture(attempt, info) : info;
+		const remotePresent = captured !== null && (await this.removeRemote(attempt, captured));
 		attempt.confirmedDeleted = true;
 		attempt.executionStopped = true;
 		attempt.stage = "finalize";

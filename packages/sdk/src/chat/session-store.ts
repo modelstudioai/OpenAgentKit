@@ -1,6 +1,7 @@
 import { transformSessionEvent } from "../messages/merge.ts";
 import type { ChatMessage, MessageStatus, MessageTransformer } from "../messages/types.ts";
-import { snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { advancesDelivery, snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { isInboxOnly, isMainTurnEnd } from "../protocol/events.ts";
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
@@ -24,7 +25,7 @@ import {
 	type TurnPhase,
 	transportPosition,
 } from "./projection.ts";
-import type { ProviderTurn } from "./provider-turn.ts";
+import { createTurnInputTracker, type ProviderTurn } from "./provider-turn.ts";
 
 export type { TurnPhase } from "./projection.ts";
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
@@ -101,8 +102,41 @@ export interface SessionStore {
 }
 
 const running = (phase: TurnPhase) => phase === "running" || phase === "requires_action" || phase === "stopping";
-const approvalKey = (approval: Pick<ToolApproval, "batch_id" | "call_id">) =>
-	JSON.stringify([approval.batch_id, approval.call_id]);
+const approvalKey = (approval: Pick<ToolApproval, "batch_id" | "call_id" | "request_event_id">) =>
+	JSON.stringify([approval.batch_id, approval.call_id, approval.request_event_id]);
+
+function placeEntry(target: Entry[], index: Map<string, number>, entry: Entry, position?: number) {
+	if (position !== undefined) {
+		const previous = target[position]!.event;
+		// pending 只占等待队列的位置。投递后按本帧落位，后续同 ID 更新仍在原位合并。
+		if (!advancesDelivery(previous, entry.event) || isInboxOnly(entry.event)) {
+			target[position] = entry;
+			return;
+		}
+		target.splice(position, 1);
+		for (let i = position; i < target.length; i++) index.set(target[i]!.identity, i);
+	}
+	index.set(entry.identity, target.length);
+	target.push(entry);
+}
+
+/** 重放只拿到旧 pending 时，保留已观察的实际投递及其相对位置，不能让它插到前轮回复中。 */
+function restoreDelivered(entries: Entry[], replay: Entry[], index: Map<string, number>) {
+	let after = -1;
+	for (const known of entries) {
+		const at = index.get(known.identity);
+		if (at === undefined) continue;
+		if (!advancesDelivery(replay[at]!.event, known.event)) {
+			after = at;
+			continue;
+		}
+		replay.splice(at, 1);
+		const position = Math.max(at, after);
+		replay.splice(position, 0, known);
+		for (let i = at; i <= position; i++) index.set(replay[i]!.identity, i);
+		after = position;
+	}
+}
 
 /** 私有有序 ledger 持有 SDK 快照；UI 是可重建投影，乐观消息保存在独立 overlay。 */
 export function createSessionStore(
@@ -113,10 +147,13 @@ export function createSessionStore(
 	let state = empty(initialSessionId);
 	let generation = 0;
 	let sequence = 0;
+	let stopping: { sequence: number; startEventId?: string } | undefined;
 	let entries: Entry[] = [];
 	let index = new Map<string, number>();
 	let replay: Entry[] | null = null;
 	let replayIndex = new Map<string, number>();
+	let inputs = createTurnInputTracker();
+	let replayInputs = createTurnInputTracker();
 	let overlays: Overlay[] = [];
 	let messageFiles = new Map<string, AttachmentRef[]>();
 	let approvalOverride: ToolApprovalsResponse | null = null;
@@ -135,8 +172,25 @@ export function createSessionStore(
 		emit();
 	};
 
+	function stoppedTurnEnded(providerTurn: ProviderTurn | null | undefined) {
+		if (!stopping) return false;
+		const { startEventId, sequence: requested } = stopping;
+		const sameId = startEventId && providerTurn?.status === "active" && providerTurn.startEventId === startEventId;
+		// 部分 Provider 用原 ID 更新运行快照。终态后才观察到的再次启动属于新轮。
+		const start = sameId ? entries[index.get(startEventId) ?? -1] : undefined;
+		return entries.some(
+			(entry) =>
+				entry.updated > requested && isMainTurnEnd(entry.event) && (!start || compareEventUpdates(start, entry) > 0),
+		);
+	}
 	function project() {
-		const projected = projectEvents(entries, overlays, transformMessage, messageFiles);
+		const { turnStart, ...projected } = projectEvents(
+			entries,
+			overlays,
+			transformMessage,
+			messageFiles,
+			inputs.current().inputEventId,
+		);
 		const latestStatus = entries
 			.filter((entry) => entry.event.type === "session_status" && !threadIdOf(entry.event))
 			.sort((a, b) => compareEventUpdates(b, a))[0]?.event;
@@ -153,9 +207,12 @@ export function createSessionStore(
 					? ("submitted" as const)
 					: (approvalStatuses.get(approvalKey(approval)) ?? approval.status ?? "pending"),
 		}));
-		const messages = projectApprovalDisplay(projected.messages, entries, approvals);
+		const messages = projectApprovalDisplay(projected.messages, entries, approvals, turnStart);
 		let phase = approvalState.requires_action ? ("requires_action" as const) : projected.phase;
-		if (state.phase === "stopping" && running(phase)) phase = "stopping";
+		if (stopping) {
+			if (!running(phase) || stoppedTurnEnded(projected.providerTurn)) stopping = undefined;
+			else phase = "stopping";
+		}
 		const ids = projected.interruptedLocalRequests;
 		const previous = state.interruptedLocalRequests;
 		const interruptedLocalRequests =
@@ -184,17 +241,17 @@ export function createSessionStore(
 		const position = targetIndex.get(identity);
 		const previousEntry = position === undefined ? undefined : target[position];
 		const previous = previousEntry?.event;
+		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
 		const next = mergeEventSnapshots(previous, structuredClone(event));
 		if (previous === next) return false;
 		const transport = transportPosition(cursor) ?? previousEntry?.transport;
 		// reset 只重建 Provider 集合，不把已观察的历史提升为乐观发送之后的新状态。
 		// 正文仍使用本次回放的权威快照；这里只继承相同身份的首次位置与未变化快照的观察次序。
-		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
+		// 同 ID 终态可能被新 running 原位覆盖，先按实际观察顺序记录输入归属。
+		if (target === replay) replayInputs.observe(next);
+		else inputs.observe(next, true);
 		const entry = observeEntry(identity, next, known, transport);
-		if (position === undefined) {
-			targetIndex.set(identity, target.length);
-			target.push(entry);
-		} else target[position] = entry;
+		placeEntry(target, targetIndex, entry, position);
 		return true;
 	}
 
@@ -206,10 +263,13 @@ export function createSessionStore(
 		getSnapshot: () => state,
 		reset(sessionId) {
 			generation++;
+			stopping = undefined;
 			entries = [];
 			index.clear();
 			replay = null;
 			replayIndex.clear();
+			inputs = createTurnInputTracker();
+			replayInputs = createTurnInputTracker();
 			overlays = [];
 			messageFiles = new Map();
 			approvalOverride = null;
@@ -270,11 +330,14 @@ export function createSessionStore(
 			return "applied";
 		},
 		beginReplay() {
+			replayInputs = createTurnInputTracker();
 			replay = [];
 			replayIndex = new Map();
 		},
 		finishReplay(cursor) {
 			if (replay) {
+				restoreDelivered(entries, replay, replayIndex);
+				inputs = replayInputs;
 				entries = replay;
 				index = replayIndex;
 				replay = null;
@@ -292,14 +355,20 @@ export function createSessionStore(
 			project();
 		},
 		setApprovalStatus(batchId, callId, status) {
-			approvalStatuses.set(approvalKey({ batch_id: batchId, call_id: callId }), status);
+			const current = state.approvals.find((approval) => approval.batch_id === batchId && approval.call_id === callId);
+			if (!current) return;
+			approvalStatuses.set(approvalKey(current), status);
 			project();
 		},
 		markStopping() {
+			stopping = {
+				sequence,
+				startEventId: state.providerTurn?.status === "active" ? state.providerTurn.startEventId : undefined,
+			};
 			patch({ phase: "stopping" });
 		},
 		clearStopping() {
-			state = { ...state, phase: "running" };
+			stopping = undefined;
 			project();
 		},
 		onStreamDone() {

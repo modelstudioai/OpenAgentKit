@@ -1,10 +1,15 @@
 import {
+	createMainTurnTracker,
 	eventDataOf,
 	functionEventCompleted,
 	functionThreadOf,
 	interruptThreadOf,
+	isInboxOnly,
+	isMainTurnMessage,
+	isProviderRunning,
 	normalizeFunctionThread,
 	type SessionEvent,
+	sessionStatusOf,
 	threadIdOf,
 	toolIdentityConflict,
 } from "../protocol/events.ts";
@@ -45,7 +50,6 @@ function matchesRequest(event: SessionEvent, call: LocalToolCall) {
 }
 
 function interrupted(event: SessionEvent, owner: string) {
-	if (event.type === "message") return event.role === "user" && !threadIdOf(event);
 	if (event.type !== "interrupt") return false;
 	const target = interruptThreadOf(event);
 	return !target || target === owner;
@@ -83,14 +87,7 @@ function complete(event: SessionEvent) {
 	);
 }
 function isTurnStart(event: SessionEvent) {
-	return (
-		event.type === "message" &&
-		event.role === "user" &&
-		!threadIdOf(event) &&
-		!event.is_error &&
-		!event.metadata?.is_error &&
-		functionEventCompleted(event)
-	);
+	return isMainTurnMessage(event) && !event.is_error && !event.metadata?.is_error && functionEventCompleted(event);
 }
 
 function conflictingCall(event: SessionEvent, call: LocalToolCall) {
@@ -99,10 +96,21 @@ function conflictingCall(event: SessionEvent, call: LocalToolCall) {
 		(eventDataOf(event)?.call_id === call.call_id || event.metadata?.call_id === call.call_id)
 	);
 }
+function queuedInput(event: SessionEvent) {
+	return (
+		event.type === "message" &&
+		event.role === "user" &&
+		!threadIdOf(event) &&
+		event.metadata?.kit_delivery === "next_turn" &&
+		!isInboxOnly(event)
+	);
+}
 function receiptCheck(saved: SavedResult) {
 	const { call } = saved;
+	const turns = createMainTurnTracker();
 	const owner = normalizeFunctionThread(call.session_thread_id);
 	let anchored = false;
+	let running = false;
 	let requested = false;
 	let received: string | undefined;
 	function accept(event: SessionEvent) {
@@ -112,10 +120,13 @@ function receiptCheck(saved: SavedResult) {
 			anchored = isTurnStart(event);
 			return anchored;
 		}
+		if (turns.observe(event) || interrupted(event, owner) || conflictingCall(event, call)) return false;
+		running ||= isProviderRunning(sessionStatusOf(event));
+		// 请求之前既无活动轮证据也无原请求身份，不能仅凭 next_turn 推断它是同轮引导。
+		if (!running && !requested && queuedInput(event)) return false;
 		return acceptAction(event);
 	}
 	function acceptAction(event: SessionEvent) {
-		if (interrupted(event, owner) || conflictingCall(event, call)) return false;
 		if (!related(event, call, owner)) return true;
 		if (!complete(event)) return false;
 		if (event.type === "function_call") {

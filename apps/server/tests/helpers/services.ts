@@ -181,6 +181,7 @@ export function createKitServices(
 		operations,
 		async close() {
 			try {
+				kitSessions.onModuleDestroy();
 				await options.devices?.close();
 				await sessions.closeStreams();
 				await sessionMessageSync.onModuleDestroy();

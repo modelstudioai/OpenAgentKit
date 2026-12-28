@@ -3,6 +3,8 @@ import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protoc
 import {
 	type AttachmentItem,
 	Attachments,
+	Button,
+	ButtonGroup,
 	Sender,
 	type SenderMcpServer,
 	type SenderRef,
@@ -13,9 +15,10 @@ import {
 	Tooltip,
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
+import { ArrowUpToLine, ListPlus } from "lucide-react";
 import { forwardRef, type ReactNode, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ExperienceAddMenu } from "./experience-add-menu";
+import { ExperienceAddMenu, type SteerControl } from "./experience-add-menu";
 
 /** MCP 候选项图标：扳手（与 Sender chip / 添加菜单的 MCP icon 同形）。 */
 const WrenchIcon = () => (
@@ -68,14 +71,62 @@ function AttachmentPanel({
 	);
 }
 
+function DeliveryActions({
+	steerEnabled,
+	disabled,
+	queueDisabled,
+	onQueue,
+}: {
+	steerEnabled: boolean;
+	disabled: boolean;
+	queueDisabled: boolean;
+	onQueue: () => void;
+}) {
+	const { t } = useTranslation("chat");
+	const PrimaryIcon = steerEnabled ? ArrowUpToLine : ListPlus;
+	return (
+		<ButtonGroup aria-label={t("inbox.delivery")}>
+			{steerEnabled && (
+				<Button
+					variant="outline"
+					size="sm"
+					type="button"
+					disabled={queueDisabled}
+					onClick={onQueue}
+					title={t("inbox.queueHint")}
+				>
+					<ListPlus className="size-3.5 @max-sm/composer:hidden" aria-hidden="true" />
+					{t("inbox.queue")}
+				</Button>
+			)}
+			<Button
+				size="sm"
+				type="submit"
+				disabled={disabled}
+				title={t(steerEnabled ? "inbox.steerEnterHint" : "inbox.queueEnterHint")}
+			>
+				<PrimaryIcon className="size-3.5 @max-sm/composer:hidden" aria-hidden="true" />
+				{t(steerEnabled ? "inbox.steer" : "inbox.queue")}
+			</Button>
+		</ButtonGroup>
+	);
+}
+
 interface ExperienceSenderProps {
 	localTools?: ReactNode;
+	steer?: SteerControl;
 	items: AttachmentItem[];
 	/** 当前 Agent 已绑定技能；"/" 触发选择器，选中的标记随正文派生 skills 载荷上送。 */
 	skills?: SenderSkill[];
 	/** 当前 Agent 可用的 MCP 服务；"/" 候选里选中插 `@name ` 意图标记，保留在正文提示模型（ADR-0016）。 */
 	mcpServers?: SenderMcpServer[];
 	turnRunning: boolean;
+	delivery?: {
+		busy: boolean;
+		queueBlocked?: boolean;
+		steerReady?: boolean;
+		send: (text: string, mode: "next_turn" | "steer", skills?: string[]) => void;
+	};
 	sending?: boolean;
 	canSend: boolean;
 	/** 禁发原因（如「暂无可用 Agent」）：发送键置灰时悬停/聚焦提示，缺省不出气泡。 */
@@ -92,13 +143,37 @@ interface ExperienceSenderProps {
 	onValueChange: (value: string) => void;
 }
 
+/** 引导暂不可用时，不能把 Enter 悄悄改成排队。显式排队只受自身准入和提交锁限制。 */
+function deliveryControls(
+	delivery: ExperienceSenderProps["delivery"],
+	steer: SteerControl | undefined,
+	sending: boolean,
+	canSend: boolean,
+) {
+	const busy = sending || !!delivery?.busy;
+	const queueDisabled = busy || !!delivery?.queueBlocked;
+	const steerDisabled = busy || !!steer?.unavailable || delivery?.steerReady === false;
+	const submitDisabled = delivery
+		? !!steer?.pending || (steer?.enabled ? steerDisabled : queueDisabled)
+		: busy || !canSend;
+	return { queueDisabled, submitDisabled };
+}
+
+function deliveryPrompt(steer?: SteerControl, ready?: boolean) {
+	if (!steer?.enabled) return "inbox.placeholder";
+	if (steer.unavailable) return "inbox.steerUnavailable";
+	return ready === false ? "inbox.steerWaiting" : "inbox.steerPlaceholder";
+}
+
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
 	{
 		localTools,
+		steer,
 		items,
 		skills,
 		mcpServers,
 		turnRunning,
+		delivery,
 		sending = false,
 		canSend,
 		submitBlockedHint,
@@ -120,6 +195,17 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	const scrollScaleRequest = useSenderScaleRequest();
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
 	const senderRef = useRef<SenderRef>(null);
+	const hasDeliveryActions = !!delivery && !!value.trim();
+	const steerEnabled = steer?.enabled === true;
+	const { queueDisabled, submitDisabled } = deliveryControls(delivery, steer, sending || processing, canSend);
+	const placeholder = delivery
+		? t(deliveryPrompt(steer, delivery.steerReady))
+		: compactPlaceholder
+			? t("sender.placeholderMobile")
+			: undefined;
+	const prefix = hasDeliveryActions
+		? "flex-wrap! [&>button:first-child]:shrink-0"
+		: "flex-nowrap! [&>button:first-child]:shrink-0";
 	// 外部 ref（新任务页选中助手/功能胶囊后聚焦输入）转发到内部 Sender 句柄。
 	useImperativeHandle(ref, () => senderRef.current!);
 	const skillNames = useMemo(() => skills?.map((skill) => skill.name) ?? [], [skills]);
@@ -193,7 +279,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					variant="workspace"
 					autoSize={{ minRows: 2, maxRows: 6 }}
 					classNames={{
-						prefix: "flex-nowrap! [&>button:first-child]:shrink-0",
+						prefix,
 						// 附件区与编辑区各占至多 1/5 可视高度，给工具栏和审批中的停止按钮留出空间。
 						input: items.length
 							? "max-h-[min(calc(6lh+var(--kit-space-4)),calc(var(--kit-viewport-height,100dvh)/5))]!"
@@ -203,21 +289,37 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					value={value}
 					skills={skills}
 					mcpServers={mcpServers}
-					placeholder={compactPlaceholder ? t("sender.placeholderMobile") : undefined}
+					placeholder={placeholder}
 					onChange={onValueChange}
 					onSelectionChange={setSelection}
 					onKeyDown={onKeyDown}
 					inputProps={inputProps}
 					onPasteFile={onDrop}
-					onSubmit={onSend}
+					onSubmit={
+						delivery ? (text, skills) => delivery.send(text, steerEnabled ? "steer" : "next_turn", skills) : onSend
+					}
 					onCancel={onStop}
-					loading={turnRunning}
-					submitDisabled={!canSend || sending || processing}
+					loading={turnRunning && !delivery}
+					submitDisabled={submitDisabled}
 					disabled={disabled}
 					// 提交请求在途时发送按钮换成加载环：还不是可停止的回合，不能用 loading 的停止形态。
-					suffix={(origin) => (
+					suffix={(origin, { components: { LoadingButton } }) => (
 						<>
-							{sending ? (
+							{delivery ? (
+								<>
+									{hasDeliveryActions && (
+										<DeliveryActions
+											steerEnabled={steerEnabled}
+											disabled={disabled || submitDisabled}
+											queueDisabled={disabled || queueDisabled}
+											onQueue={() => delivery.send(value, "next_turn", draftSkills)}
+										/>
+									)}
+									<Tooltip className="inline-flex" content={t("inbox.stop")}>
+										<LoadingButton />
+									</Tooltip>
+								</>
+							) : sending ? (
 								<span className="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
 									<span className="sr-only">{t("sender.sendingSr")}</span>
 									<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="size-5 motion-safe:animate-spin">
@@ -243,6 +345,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					prefix={
 						<>
 							<ExperienceAddMenu
+								steer={steer}
 								skills={skills ?? []}
 								mcpServers={mcpServers ?? []}
 								draftSkills={draftSkills}

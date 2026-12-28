@@ -48,6 +48,8 @@ export interface MessageTransformInput {
 	event: SessionEvent;
 	/** Store 为事件分配的稳定身份；优先使用 Provider event_id，其次传输 cursor。 */
 	identity: string;
+	/** 主轮起点的稳定身份。null 表示尚未观察到起点，省略时兼容独立消息转换。 */
+	turnId?: string | null;
 }
 
 export interface MessageTransformResult {

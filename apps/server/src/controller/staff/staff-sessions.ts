@@ -80,10 +80,19 @@ const patchSessionsBySessionIdRoute = defineRoute({
 	tags: ["kit"],
 	request: {
 		params: z.object({ sessionId: z.string() }),
-		body: { content: { "application/json": { schema: z.object({ title: z.string().min(1).max(120) }) } } },
+		body: {
+			content: {
+				"application/json": {
+					schema: z.union([
+						z.strictObject({ title: z.string().min(1).max(120) }),
+						z.strictObject({ text_steer_enabled: z.boolean() }),
+					]),
+				},
+			},
+		},
 	},
 	responses: {
-		200: { description: "已改名", content: { "application/json": { schema: data(SessionDetailSchema) } } },
+		200: { description: "会话设置已更新", content: { "application/json": { schema: data(SessionDetailSchema) } } },
 		...errors,
 	},
 });
@@ -270,18 +279,19 @@ export class StaffSessionsController {
 	}
 
 	/**
-	 * 更新本人会话的标题。
+	 * 更新本人会话的标题或文本引导偏好。
 	 *
-	 * @param request - 路径参数 `sessionId` 指定本人会话，请求体中的 `title` 为 1 至 120 个字符的新标题。
-	 * @return 200，`data` 为更新标题后的会话摘要。
+	 * @param request - 路径参数 `sessionId` 指定本人会话，请求体传 `title` 或 `text_steer_enabled`。
+	 * @return 200，`data` 为更新后的会话摘要。
 	 */
 	@KitRoute(patchSessionsBySessionIdRoute)
 	async patchSessionsBySessionId(@KitInput() request: KitRequest<typeof patchSessionsBySessionIdRoute>) {
-		const data = await this.kitSessions.rename(
-			request.identity.subjectId,
-			request.pathParam("sessionId"),
-			request.input.title,
-		);
+		const subject = request.identity.subjectId;
+		const id = request.pathParam("sessionId");
+		const data =
+			"title" in request.input
+				? await this.kitSessions.rename(subject, id, request.input.title)
+				: await this.kitSessions.setTextSteer(subject, id, request.input.text_steer_enabled);
 		return request.json({ data }, 200);
 	}
 

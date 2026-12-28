@@ -44,13 +44,18 @@ describe("ToolApprovalCard（Vue）", () => {
 		expect(onDenyAndDraft).toHaveBeenCalledExactlyOnceWith(request);
 		expect(onDecision).not.toHaveBeenCalled();
 	});
-	it("点击允许提交 allow 决策", async () => {
+	it.each([null, "current"])("允许操作只提交当前请求的审批身份（%s）", async (request_event_id) => {
 		const onDecision = vi.fn(async () => undefined);
 		const wrapper = mount(ToolApprovalCard, {
-			props: { approval, onDecision, onRefresh: async () => undefined },
+			props: { approval: { ...approval, request_event_id }, onDecision, onRefresh: async () => undefined },
 		});
 		await wrapper.get("button:last-of-type").trigger("click");
-		expect(onDecision).toHaveBeenCalledWith({ batch_id: "b1", call_id: "c1", result: "allow" });
+		expect(onDecision).toHaveBeenCalledWith({
+			batch_id: "b1",
+			call_id: "c1",
+			result: "allow",
+			...(request_event_id ? { request_event_id } : {}),
+		});
 	});
 
 	it("展示工具名与参数摘要", () => {

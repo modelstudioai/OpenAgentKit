@@ -155,6 +155,18 @@ test("packed Skills are reproducible and preserve source modification times", ()
 	}
 });
 
+test("Skill 校验允许引用 TODO.md 文件，但仍拒绝同一文件中的未完成标记", () => {
+	const entries = new Map([["SKILL.md", "---\nname: example\ndescription: 接入示例\n---\n"]]);
+	const source = "assets/kit/sdk/src/protocol/infer-write-target.ts";
+	const example = '// 区分“本周 TODO.md”和路径 "docs/TODO.md"。';
+	entries.set(source, example);
+	assert.doesNotThrow(() => validateSkillMap("example", entries));
+	for (const marker of ["TODO: 补充示例", "TODO.", "TBD", "FIXME"]) {
+		entries.set(source, `${example} ${marker}`);
+		assert.throws(() => validateSkillMap("example", entries), { message: `Unfinished scaffold: ${source}` });
+	}
+});
+
 test("Chinese content and anchors are accepted while invalid references and unfinished text are rejected", () => {
 	const valid = new Map([
 		["SKILL.md", "---\nname: example\ndescription: 接入示例\n---\n\n# 接入示例\n\n[公开接口](api.md#公开接口)\n"],

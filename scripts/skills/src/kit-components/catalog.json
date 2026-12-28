@@ -905,6 +905,48 @@
 		]
 	},
 	{
+		"name": "Badge",
+		"export": "Badge",
+		"description": "显示等待消息数量或当前共享目标。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
+		"name": "Button",
+		"export": "Button",
+		"description": "组合带图标的按钮，支持操作层级、紧凑尺寸和 Radix 插槽。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
+		"name": "ButtonGroup",
+		"export": "ButtonGroup",
+		"description": "将相关按钮横向组合，保留独立的键盘焦点。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
+		"name": "Card",
+		"export": "Card",
+		"description": "在输入框上方承载可折叠的队列或实时协作控件。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
+		"name": "Input",
+		"export": "Input",
+		"description": "输入单行桌面任务，支持受控草稿。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
+		"name": "Textarea",
+		"export": "Textarea",
+		"description": "编辑多行排队消息，支持保留草稿及错误标记。",
+		"doc": "packages/chat-ui/src/components/composer-controls/README.md",
+		"example": "examples/composer-controls.tsx"
+	},
+	{
 		"name": "PillButton",
 		"export": "PillButton",
 		"description": "渲染胶囊形触发按钮，常配计数徽标与图标。",

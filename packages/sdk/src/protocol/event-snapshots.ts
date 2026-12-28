@@ -1,9 +1,25 @@
 import { KitError } from "./errors.ts";
 import type { SessionEvent } from "./events.ts";
 
+// 等待项通常沿用同一个 event_id。投递后可能只剩 kit_delivery，普通元数据补丁不能据此清除 pending。
+function deliveryState(event: SessionEvent) {
+	if (event.type !== "message" || event.role !== "user") return;
+	const delivery = event.metadata?.ma_delivery;
+	if (delivery === "pending" || delivery === "canceled" || delivery === "delivered") return delivery;
+	const kind = event.metadata?.kit_delivery;
+	if ((kind === "next_turn" || kind === "steer") && (event.content || event.metadata?.event_status === "completed"))
+		return "delivered";
+}
+
+export function advancesDelivery(previous: SessionEvent, incoming: SessionEvent) {
+	const after = deliveryState(incoming);
+	return deliveryState(previous) === "pending" && (after === "canceled" || after === "delivered");
+}
+
 /** 合并 SDK 的累计快照，不再把正文作为 delta 追加。缺失字段保留，显式空值替换。 */
 export function mergeEventSnapshots(previous: SessionEvent | undefined, incoming: SessionEvent): SessionEvent {
 	if (!previous) return incoming;
+	if (advancesDelivery(incoming, previous)) return previous;
 	if (previous.metadata?.event_status === "completed" && incoming.metadata?.event_status === "in_progress")
 		return previous;
 	const defined = Object.fromEntries(Object.entries(incoming).filter(([, value]) => value !== undefined));
@@ -12,6 +28,8 @@ export function mergeEventSnapshots(previous: SessionEvent | undefined, incoming
 		...defined,
 		...(incoming.metadata ? { metadata: { ...previous.metadata, ...incoming.metadata } } : {}),
 	} as SessionEvent;
+	if (advancesDelivery(previous, incoming) && incoming.metadata?.ma_delivery === undefined && merged.metadata)
+		delete merged.metadata.ma_delivery;
 	return JSON.stringify(merged) === JSON.stringify(previous) ? previous : merged;
 }
 
@@ -38,7 +56,10 @@ export function sameSnapshot(previous: SessionEvent, incoming: SessionEvent): bo
 export function reconcileUnorderedSnapshot(previous: SessionEvent, incoming: SessionEvent): SessionEvent {
 	const merged = mergeEventSnapshots(previous, incoming);
 	if (previous === merged || snapshotFingerprint(previous) === snapshotFingerprint(merged)) return previous;
-	if (previous.metadata?.event_status === "in_progress" && incoming.metadata?.event_status === "completed")
+	if (
+		advancesDelivery(previous, incoming) ||
+		(previous.metadata?.event_status === "in_progress" && incoming.metadata?.event_status === "completed")
+	)
 		return merged;
 	throw snapshotConflict();
 }

@@ -410,6 +410,11 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
+## Apple Silicon Mac 实时协作
+
+可信员工主窗通过受限 IPC 请求共享与执行。无脚本的悬浮控制条没有 preload、业务分区或工具调用接口。主进程持有用户选定的目标、显式接管状态与执行生命周期。普通键鼠活动不会自动暂停。输入前按决策帧核对本机辅助功能焦点，原生控件引用不进入模型消息。专用工具清单仍由 local-worker 的授权账本核验，不扫描工作区。远程委派和实时指令共用一个桌面执行器。主进程统一持有逐任务或当前目标自动执行的授权，Skydive 目录不提供通用本机工具的会话自动执行开关。固定版本的 Qwen 视觉循环及其测试隔离在 `apps/desktop/vendor/skydive`。
+服务端按成员与会话校验视觉推理、音频交换和工具结果。语音连接和共享状态仅保留在当前进程内，部署多副本时需要粘性路由。体验会话索引的 `runtime_json` 仅记录用户手动选择的 `text_steer_enabled` 布尔偏好。协作期间临时开启引导，结束后恢复该会话的选择。密钥只在服务端使用。音频、屏幕帧不写入数据库和日志。见[桌面部署](desktop-deployment.md)。
+
 ## Server 内部结构
 
 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
@@ -434,7 +439,7 @@ apps/server/src/
   store/            异步数据库接口、SQLite / MySQL / PostgreSQL 驱动、共享结构与迁移生成
   gateway/
     types.ts        ProviderGateway 和批次资源接口
-    bailian/        百炼 SDK 与建会话的 REST 适配
+    bailian/        百炼 SDK 与建会话、消息 delivery 及 Inbox 查询、编辑、引导、撤回的 REST 适配
     mock/           离线会话、目录与模拟发布
     shared/         共用的结果转换、错误及 YAML 声明与计划适配
   module/           Nest 应用与 Controller 注册、数据库初始化与应用级实例管理
@@ -562,6 +567,7 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 `service/shared/usage/usage-limits.ts` 在既有订阅就绪、工具审批与删除保护之后、Gateway 消息发送或
 允许工具执行之前检查真实本地成员的月度状态。限额服务维护默认和个人配置，共享计量服务 `service/shared/usage/usage-accounting.ts` 保存
 首次计量时间、逐会话累计基线、执行受理月、每月增量及请求指纹/结果 ID，不保存事件正文。
+体验会话的 `kit_sessions.last_ended_input_hash` 保存最近一次观察到的已结束主输入 ID 摘要。迁移 `051_session_ended_input` 对旧会话留空，不从运行状态反推输入。会话事件流按原值条件更新，水合前等待同一会话的在途写入。摘要仅用于拒绝过期引导，删除索引时一起清理。
 `service/shared/usage/quota.ts` 对本地成员仅记录 Turn 运营索引，匿名和外部 JWT 保留兼容 Credits 行为。
 
 读状态与发送共享成员级串行锁，未删除会话读取最新 Provider 数值后再判定。已删除会话使用本地快照；

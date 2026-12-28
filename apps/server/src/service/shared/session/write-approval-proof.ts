@@ -2,11 +2,16 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
 	functionEventCompleted as completed,
+	createMainTurnTracker,
 	eventDataOf,
 	functionThreadOf as evidenceThread,
 	interruptThreadOf,
+	isCloudRead,
+	isInboxOnly,
 	isLocalReadTool,
+	isTerminalSessionStatus,
 	type SessionEvent,
+	sessionStatusOf,
 	stopReasonOf,
 	type ToolApprovalsResponse,
 	threadIdOf,
@@ -22,7 +27,8 @@ type Receipt = { hash: string; ids?: string[] };
 
 const protectedFunctions = new Set<unknown>(["kit_local_catalog", "kit_ask_user"]);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-const mainUser = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
+const userMessage = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e) && !isInboxOnly(e);
+const mainUser = (e: SessionEvent) => userMessage(e) && e.metadata?.kit_delivery !== "steer";
 const textOf = (e: SessionEvent) => e.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
 
 function failed(event: SessionEvent) {
@@ -117,6 +123,55 @@ function completeBatch(state: ToolApprovalsResponse, status?: SessionEvent) {
 	return pending == null || (Array.isArray(pending) && !pending.length);
 }
 
+/** 以主轮终态和 running 划界。排队转引导可保留 next_turn，用户回显也可能晚于工具请求。 */
+function inboxTurn(events: SessionEvent[]) {
+	const end = events.findLastIndex(
+		(event) => isTerminalSessionStatus(sessionStatusOf(event)) && stopReasonOf(event)?.type !== "requires_action",
+	);
+	const current = events.slice(end + 1);
+	const inputs = current.filter(userMessage);
+	const user = inputs[0];
+	if (!user?.event_id || !completed(user) || failed(user)) return;
+	const inbox = user.metadata?.kit_delivery ? inputs : inputs.slice(1);
+	for (const event of inbox) {
+		const delivery = event.metadata?.kit_delivery;
+		if (!event.event_id || !completed(event) || failed(event) || (delivery !== "next_turn" && delivery !== "steer"))
+			return;
+	}
+	if (!user.metadata?.kit_delivery && !inbox.some((event) => event.metadata?.kit_delivery === "next_turn")) return;
+	const running = current.find((event) => sessionStatusOf(event) === "running");
+	if (!running?.event_id || current.some((event) => event.type === "interrupt")) return;
+	return {
+		user: user.event_id,
+		inbox: inbox.map((event) => [event.event_id, event.metadata?.kit_delivery]),
+		running: running.event_id,
+		events: current.slice(current.indexOf(running) + 1),
+	};
+}
+
+function inboxRequests(turn: ReturnType<typeof inboxTurn>, state: ToolApprovalsResponse) {
+	if (!turn) return;
+	const requests = turn.events.filter(
+		(event) => event.type === "tool_approval_request" && eventDataOf(event)?.batch_id === state.batch_id,
+	);
+	for (const request of state.requests) {
+		const matches = requests.filter((event) => eventDataOf(event)?.call_id === request.call_id);
+		const event = matches[0];
+		if (matches.length !== 1 || !event?.event_id || event.event_id !== request.request_event_id) return;
+		if (!completed(event) || failed(event) || evidenceThread(event) === null) return;
+	}
+	return {
+		user: turn.user,
+		inbox: turn.inbox,
+		running: turn.running,
+		requests: requests.map((event) => ({
+			id: event.event_id,
+			thread: evidenceThread(event),
+			data: eventDataOf(event),
+		})),
+	};
+}
+
 function interruptedOtherThread(thread: Action["thread"], state: ToolApprovalsResponse) {
 	return !!thread && !state.requests.some((r) => r.session_thread_id === thread);
 }
@@ -153,6 +208,25 @@ export class WriteApprovalProof {
 	private readonly receipts = new Map<string, Receipt>();
 
 	constructor(private readonly db?: StoreDatabase) {}
+
+	/** 只有同轮直接引导可保留原授权。排队项可能已撤回、转为引导或进入新轮。 */
+	ambiguousInbox(events: SessionEvent[]) {
+		const last = events.findLastIndex(userMessage);
+		const delivery = events[last]?.metadata?.kit_delivery;
+		const start = events.findLastIndex(mainUser);
+		// 新一轮 running 可能先于用户回显，不能把新的待办挂到旧用户的授权上。
+		const turns = createMainTurnTracker();
+		if (start >= 0 && events.slice(start + 1).some((event) => turns.observe(event))) return true;
+		if (!delivery) return false;
+		if (delivery !== "steer" || start < 0 || events[start]?.metadata?.kit_delivery) return true;
+		return events
+			.slice(start + 1, last)
+			.some(
+				(e) =>
+					(e.type === "interrupt" && !interruptThreadOf(e)) ||
+					(isTerminalSessionStatus(sessionStatusOf(e)) && stopReasonOf(e)?.type !== "requires_action"),
+			);
+	}
 
 	async send(id: string, text: string, track: boolean, send: () => Promise<{ event_ids: string[] }>) {
 		const previous = this.receipts.get(id);
@@ -221,6 +295,15 @@ export class WriteApprovalProof {
 		return !!user && matchesReceipt(await this.latest(id), user, original ?? user, true);
 	}
 
+	/** 新轮不继承写入目标。只允许本批已核实的内置只读工具进入人工确认。 */
+	verifiedInboxRead(state: ToolApprovalsResponse, events: SessionEvent[], live: SessionEvent[], status?: SessionEvent) {
+		if ((state.write_target && state.write_target.location !== "none") || !completeBatch(state, status)) return false;
+		if (!state.requests.every((request) => request.write_blocked || isCloudRead(request.tool_type, request.name)))
+			return false;
+		const history = inboxRequests(inboxTurn(events), state);
+		return !!history && isDeepStrictEqual(history, inboxRequests(inboxTurn(live), state));
+	}
+
 	/** 仅依据本轮消息、同一批次和一致的实时/历史事实决定能否继续人工审批。 */
 	async verifiedApproval(
 		id: string,
@@ -230,6 +313,7 @@ export class WriteApprovalProof {
 		status: SessionEvent | undefined,
 		verifyDirectTools: () => Promise<boolean>,
 	): Promise<boolean> {
+		if (this.ambiguousInbox(events) || this.ambiguousInbox(live)) return false;
 		const receipt = await this.latest(id);
 		const user = events.findLast(mainUser);
 		const original = live.findLast(mainUser);

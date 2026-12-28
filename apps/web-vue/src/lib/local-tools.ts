@@ -85,7 +85,7 @@ export function createLocalToolsHost() {
 	let configured: number | undefined;
 	let choosing = false;
 
-	async function prepare(port: string, code: string, picker: DesktopPicker = "configure") {
+	async function prepare(port: string, code: string, picker: DesktopPicker | "skydive" = "configure") {
 		const turn = ++generation;
 		if (desktop) {
 			choosing = true;
@@ -220,7 +220,7 @@ export function createLocalWorkspace(client: KitClient) {
 			if (!received) acknowledge([]);
 		}
 	}
-	async function connect(port: string, code: string, picker?: DesktopPicker) {
+	async function connect(port: string, code: string, picker?: DesktopPicker | "skydive") {
 		const attempt = Symbol();
 		connecting = attempt;
 		try {
@@ -406,6 +406,7 @@ export async function denyAndDraft(approval: ChatToolApproval, review: LocalDraf
 		await review.submit({
 			batch_id: approval.batch_id,
 			call_id: approval.call_id,
+			...(approval.request_event_id ? { request_event_id: approval.request_event_id } : {}),
 			result: "deny",
 			deny_message: t("writeTarget.deny"),
 		});
@@ -589,6 +590,11 @@ export function localWorkspaceName(state: Pick<LocalToolsState, "workspace">) {
 		.at(-1)
 		?.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "");
 	return name && !/^(?:\.{1,2}|[a-z]:)$/iu.test(name) ? name : "";
+}
+
+/** 独立桌面目录由主进程按会话和共享目标授权，不接受普通工作区的自动执行设置。 */
+export function isSkydiveWorkspace(state: Pick<LocalToolsState, "tools">) {
+	return state.tools.some((t) => t.id === "skydive_task");
 }
 
 export function localToolsActive(state: LocalToolsState) {

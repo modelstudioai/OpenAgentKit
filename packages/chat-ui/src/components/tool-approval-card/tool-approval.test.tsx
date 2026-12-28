@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ToolApprovalCard, ToolApprovalGroup } from "../tool-approval/index.ts";
 
 const request: ChatToolApproval = {
@@ -16,6 +19,31 @@ const request: ChatToolApproval = {
 const callbacks = { onDecision: async () => undefined, onRefresh: async () => undefined, onStop: () => undefined };
 
 describe("工具审批展示", () => {
+	it("跨轮复用批次和调用时，点击允许传递用户看到的请求身份", async () => {
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		const element = document.createElement("div");
+		const root = createRoot(element);
+		const onDecision = vi.fn(async () => undefined);
+		try {
+			for (const request_event_id of ["first", "second"]) {
+				await act(async () =>
+					root.render(
+						<ToolApprovalCard approval={{ ...request, request_event_id }} {...callbacks} onDecision={onDecision} />,
+					),
+				);
+				await act(async () => element.querySelector<HTMLButtonElement>(".kit-approval-primary")!.click());
+				expect(onDecision).toHaveBeenLastCalledWith({
+					batch_id: "batch",
+					call_id: "call",
+					request_event_id,
+					result: "allow",
+				});
+			}
+		} finally {
+			await act(async () => root.unmount());
+			vi.unstubAllGlobals();
+		}
+	});
 	it.each([true, false])("云写直接展示真实完整路径和纯文本内容，冲突时禁止批准（%s）", (blocked) => {
 		const args = { file_path: "/mnt/session/outputs/TODO.md", content: "<script>check()</script>\nline 2" };
 		const approval = {

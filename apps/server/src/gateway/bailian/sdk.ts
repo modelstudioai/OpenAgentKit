@@ -45,6 +45,7 @@ import { withSendRejection } from "../shared/send-error.ts";
 import { sessionEventError } from "../shared/session-event-error.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../types.ts";
 import { createBailianRest, filesFromResources, workspaceBaseUrl } from "./bailian-rest.ts";
+import { createInbox } from "./inbox.ts";
 import { executeKitPublication } from "./sdk-agent-publication.ts";
 import { withAgentSkillDisplayMeta } from "./sdk-agent-skill-names.ts";
 import { createSdkAgentVersionGateway } from "./sdk-agent-versions.ts";
@@ -57,6 +58,7 @@ import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
+import { skydiveGateway } from "./skydive.ts";
 
 interface LooseSessionInfo extends ProviderSessionInfo {
 	session_id?: string;
@@ -438,7 +440,10 @@ export function createSdkGateway(
 				throw new KitError("provider_error", "获取会话详情失败，请稍后重试");
 			}
 		},
+		...createInbox(credentials),
+		...skydiveGateway(credentials),
 		async sendMessage(sessionId, input: GatewaySendInput) {
+			if (input.delivery) return createInbox(credentials).deliver(sessionId, input);
 			const result = await withSendRejection(async () =>
 				sendRemoteSessionEvents(await ctx(), sessionId, [
 					{ type: "message", role: "user", content: [{ type: "text", text: input.text }] },

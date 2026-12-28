@@ -8,6 +8,7 @@
 | [aside-panel](aside-panel/README.md) | AsidePanel 资源面板内容 |
 | [chat](chat/README.md) | Chat 对话组合 |
 | [sender](sender/README.md) | Sender 输入框 |
+| [composer-controls](composer-controls/README.md) | 输入区按钮、按钮组、徽标、卡片和文本控件 |
 | [attachments](attachments/README.md) | Attachments 附件 |
 | [suggestion](suggestion/README.md) | Suggestion 快捷指令 |
 | [tooltip](tooltip/README.md) | Tooltip 提示 |

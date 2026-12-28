@@ -94,6 +94,27 @@ describe("本机固定工具直调", () => {
 		vi.useRealTimers();
 	});
 
+	it("待办归属不明时暂停并提示停止后重发，空列表不能维持自动授权", async () => {
+		const f = setup();
+		await f.start(true);
+		f.state.turn_unconfirmed = true;
+		f.state.turn_event_id = undefined;
+		f.controller.refresh(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.controller.getSnapshot()).toMatchObject({
+			errorCode: "targetChanged",
+			permission: "ask",
+			automatic: false,
+			error: expect.stringContaining("停止本轮"),
+		});
+		delete f.state.turn_unconfirmed;
+		f.state.turn_event_id = "turn";
+		await f.dispatch(read());
+		expect(f.execute).not.toHaveBeenCalled();
+		expect(f.submit).not.toHaveBeenCalled();
+		f.controller.dispose();
+	});
+
 	it.each([
 		["读文件", [read()]],
 		["终端", [action("kit_local_shell", { command: "pwd" })]],
@@ -609,6 +630,60 @@ describe("短暂查询和提交故障的恢复边界", () => {
 		expect(f.controller.getSnapshot().errorCode).toBe("receipt");
 		return f;
 	}
+	it.each(["同轮引导", "新一轮", "新轮无用户回显"])("分页核对回执时仅沿用同轮原请求身份：%s", async (scenario) => {
+		const f = await lost();
+		const hint = { ...user, event_id: "hint", metadata: { kit_delivery: "next_turn", event_status: "completed" } };
+		const next =
+			scenario === "同轮引导"
+				? [hint]
+				: [
+						{ type: "session_status", event_id: "end", metadata: { status: "idle", stop_reason: "end_turn" } },
+						...(scenario === "新一轮" ? [hint] : []),
+						{ type: "session_status", event_id: "start", metadata: { status: "running" } },
+					];
+		f.client.listEvents
+			.mockResolvedValueOnce({
+				data: [user, { ...request, content: [...request.content] }, next[0]!],
+				next_page_token: "p2",
+			})
+			.mockResolvedValueOnce({
+				data: [...next.slice(1), { ...reply, content: [...reply.content] }],
+				next_page_token: null,
+			});
+		await f.controller.retry();
+		await vi.advanceTimersByTimeAsync(501);
+		const same = scenario === "同轮引导";
+		expect(f.controller.getSnapshot().errorCode).toBe(same ? undefined : "receipt");
+		expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual(same ? [a.call_id, b.call_id] : [a.call_id]);
+		expect(f.execute).toHaveBeenCalledTimes(same ? 2 : 1);
+		f.controller.dispose();
+	});
+	it.each(["steer", "next_turn", "pending", "canceled"])(
+		"HTTP 回执丢失，%s 不把未投递项误判为新轮",
+		async (delivery) => {
+			const metadata =
+				delivery === "steer" || delivery === "next_turn"
+					? { kit_delivery: delivery }
+					: { kit_delivery: "next_turn", ma_delivery: delivery };
+			const f = await lost();
+			f.client.listEvents.mockResolvedValue({
+				data: [
+					user,
+					{ ...user, event_id: "additional", metadata },
+					{ ...request, content: [...request.content] },
+					{ ...reply, content: [...reply.content] },
+				],
+				next_page_token: null,
+			});
+			await f.controller.retry();
+			await vi.advanceTimersByTimeAsync(501);
+			const sameTurn = delivery !== "next_turn";
+			expect(f.controller.getSnapshot().errorCode).toBe(sameTurn ? undefined : "receipt");
+			expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual(sameTurn ? [a.call_id, b.call_id] : [a.call_id]);
+			expect(f.execute).toHaveBeenCalledTimes(sameTurn ? 2 : 1);
+			f.controller.dispose();
+		},
+	);
 	it("A 的 HTTP 回包丢失但原输出已入历史，人工核对分页后只执行 B", async () => {
 		const f = await lost();
 		f.client.listEvents

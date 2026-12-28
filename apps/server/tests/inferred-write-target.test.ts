@@ -80,6 +80,144 @@ async function setup(member = false) {
 	};
 }
 
+it.each([true, false])("直接引导保留原轮授权并按原受理 ID 派发（成员 %s）", async (member) => {
+	const f = await setup(member);
+	await f.message(localText, local);
+	f.send.mockImplementationOnce(async () => {
+		f.events.push({
+			type: "message",
+			event_id: "hint",
+			role: "user",
+			metadata: { kit_delivery: "steer", event_status: "completed" },
+			content: [{ type: "text", text: "仅第一章" }],
+		});
+		return { event_ids: ["hint"] };
+	});
+	const input = { delivery: "steer", text: "仅第一章", clientMessageId: "hint-id" } as const;
+	await f.services.sessions.send(f.id, input);
+	if (member) {
+		await expect(f.services.sessions.send(f.id, input)).resolves.toEqual({ event_ids: ["hint"] });
+		await expect(f.services.sessions.send(f.id, { ...input, delivery: undefined })).rejects.toMatchObject({
+			code: "conflict",
+		});
+	}
+	expect(f.send).toHaveBeenCalledTimes(2);
+	f.pending("kit_local_write");
+	expect(await f.list()).toMatchObject({
+		turn_event_id: "turn",
+		write_target: local,
+		pending: [{ name: "kit_local_write" }],
+	});
+});
+
+it.each(["pending", "canceled"])("排队项为 %s 时仍能核对原主轮的本机读取", async (ma_delivery) => {
+	const f = await setup(true);
+	await f.message("请读取 notes.md");
+	f.events.push({
+		type: "message",
+		event_id: "queued",
+		role: "user",
+		metadata: { kit_delivery: "next_turn", ma_delivery, event_status: "completed" },
+		content: [{ type: "text", text: "下一项" }],
+	});
+	f.pending("kit_local_read", "notes.md");
+	expect(await f.list()).toMatchObject({ turn_event_id: "turn", pending: [{ name: "kit_local_read" }] });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
+it.each(["request", "running", "new_turn", "unknown"])(
+	"保留 next_turn 的补充只在有同轮证据时恢复读取（%s）",
+	async (evidence) => {
+		const f = await setup(true);
+		await f.message("读取 notes.md");
+		if (evidence === "request") f.pending("kit_local_read", "notes.md");
+		if (evidence === "running")
+			f.events.push({ event_id: "active", type: "session_status", metadata: { status: "running" } });
+		if (evidence === "new_turn")
+			f.events.push({ event_id: "end", type: "session_status", metadata: { status: "idle" } });
+		f.events.push({
+			type: "message",
+			event_id: "queued",
+			role: "user",
+			metadata: { kit_delivery: "next_turn", event_status: "completed" },
+			content: [{ type: "text", text: "只读前两行" }],
+		});
+		if (evidence !== "request") f.pending("kit_local_read", "notes.md");
+		if (evidence === "unknown" || evidence === "new_turn") {
+			expect(await f.list()).toMatchObject({ pending: [], turn_unconfirmed: true });
+			expect(f.post).not.toHaveBeenCalled();
+		} else {
+			expect(await f.list()).toMatchObject({ turn_event_id: "turn", pending: [{ name: "kit_local_read" }] });
+			await f.submit();
+			expect(f.post).toHaveBeenCalledOnce();
+		}
+	},
+);
+
+it("新轮 running 已到、用户回显仍在等待时，不将新轮读取派给上一轮的绑定", async () => {
+	const f = await setup(true);
+	await f.message("读取 notes.md");
+	f.events.push(
+		{ event_id: "end", type: "session_status", metadata: { status: "idle" } },
+		{
+			event_id: "next",
+			type: "message",
+			role: "user",
+			metadata: { kit_delivery: "next_turn", ma_delivery: "pending" },
+		},
+		{ event_id: "start", type: "session_status", metadata: { status: "running" } },
+	);
+	f.pending("kit_local_read", "notes.md");
+	expect(await f.list()).toMatchObject({ pending: [], turn_unconfirmed: true });
+	await expect(f.submit()).rejects.toMatchObject({ code: "conflict" });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
+it("排队转引导落在原写请求后也不会放宽写入授权", async () => {
+	const f = await setup(true);
+	await f.message(localText, local);
+	f.pending("kit_local_write");
+	f.events.push({
+		event_id: "queued",
+		type: "message",
+		role: "user",
+		metadata: { kit_delivery: "next_turn" },
+		content: [{ type: "text", text: "补充" }],
+	});
+	expect(await f.list()).toMatchObject({ pending: [], turn_unconfirmed: true });
+	await expect(f.submit()).rejects.toMatchObject({ code: "conflict" });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
+it("新排队轮只有澄清请求时不提示本机授权变化", async () => {
+	const f = await setup(true);
+	await f.message("读取 notes.md");
+	f.events.push(
+		{ event_id: "end", type: "session_status", metadata: { status: "idle" } },
+		{ event_id: "next", type: "message", role: "user", metadata: { kit_delivery: "next_turn" } },
+	);
+	f.pending("kit_ask_user");
+	const result = await f.list();
+	expect(result.pending).toEqual([]);
+	expect(result.turn_unconfirmed).toBeUndefined();
+});
+
+it.each(["next_turn", "steer"])("归属不明的 %s 历史消息不能继承本机权限", async (delivery) => {
+	const f = await setup();
+	await f.message(localText, local);
+	if (delivery === "steer") f.events.push({ event_id: "end", type: "session_status", metadata: { status: "idle" } });
+	f.events.push({
+		type: "message",
+		event_id: "queued",
+		role: "user",
+		metadata: { kit_delivery: delivery, event_status: "completed" },
+		content: [{ type: "text", text: "下一项" }],
+	});
+	f.pending("kit_local_write");
+	expect(await f.list()).toMatchObject({ pending: [], turn_unconfirmed: true });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
 it("只派发已核验版本的主线程独立工具，旧版忽略同名待办", async () => {
 	const f = await setup(true);
 	await f.message(cloudText, cloud);

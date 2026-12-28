@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, In, MoreThanOrEqual, Not } from "typeorm";
+import { type EntityManager, In, LessThan, Like, MoreThanOrEqual, Not, Or } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -14,6 +14,8 @@ import { KitUsageLimitMonthsEntity } from "../../../entity/tables/kit-usage-limi
 import { KitUsageLimitRequestsEntity } from "../../../entity/tables/kit-usage-limit-requests.entity.ts";
 import { KitUsageLimitSessionsEntity } from "../../../entity/tables/kit-usage-limit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
+import { resetAtFor } from "../../../utils/utc-dates.ts";
+import { QueueObservation, type SampledBoundary } from "./queue-accounting.ts";
 
 export interface UsageLimitSession {
 	session_id: string;
@@ -48,7 +50,7 @@ function counterChange(previous: number | null, current: number | undefined) {
 	return { known: true, value: current, delta: previous === null ? 0 : current - previous };
 }
 
-function observation(row: UsageLimitSession, values: UsageObservation) {
+export function observation(row: UsageLimitSession, values: UsageObservation) {
 	const input = counterChange(row.input_tokens, values.input_tokens);
 	const output = counterChange(row.output_tokens, values.output_tokens);
 	const seconds = counterChange(row.active_seconds, values.active_seconds);
@@ -441,13 +443,18 @@ export class UsageAccountingService {
 	}
 
 	/** 一次采集观测的全部记账：月账、条目月账、成员与条目逐日账（同事务），再由调用方推进会话基线。 */
-	private async applyObservation(row: UsageLimitSession, next: ReturnType<typeof observation>, now: string) {
+	private async applyObservation(
+		row: UsageLimitSession,
+		next: ReturnType<typeof observation>,
+		now: string,
+		monthly = next,
+	) {
 		const entryId = await this.catalogEntryOf(row.session_id);
-		await this.addMonthly(row, next.tokenDelta, next.secondsDelta);
+		await this.addMonthly(row, monthly.tokenDelta, monthly.secondsDelta);
 		// 模版月账与成员账同月同增量；会话条目缺失（不可归属）时不写模版账。
 		if (entryId && row.admission_month)
-			await this.addAgentMonthly(entryId, row.admission_month, next.tokenDelta, next.secondsDelta);
-		// 逐日账与成员月账同规则（无受理月不计），归因到采集确认日；条目日账同步双写。
+			await this.addAgentMonthly(entryId, row.admission_month, monthly.tokenDelta, monthly.secondsDelta);
+		// 无受理月不计。逐日账归因到采集确认日，不受跨月差额能否拆分影响。
 		if (row.admission_month)
 			await this.addMemberDaily(row.member_id, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
 		if (entryId && row.admission_month)
@@ -513,27 +520,57 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 模版准入的跨成员只读清单：该条目当月入账的全部会话（含其他成员，归属反查与 catalogEntryOf 同口径）。 */
-	templateSessions(entryId: string, month: string) {
-		return this.db.read((manager) =>
-			manager
+	/** 日账按采集日。模版启用日限时，尚未切月的等待项可能早于本月受理。 */
+	admissionSessions(month: string, scope: { memberId: string } | { entryId: string; daily: boolean }) {
+		return this.db.read(async (manager) => {
+			const window =
+				"entryId" in scope && scope.daily
+					? "(r.created_at >= :start OR (r.request_key LIKE 'inbox:%' AND SUBSTR(r.created_at, 1, 7) > s.admission_month))"
+					: "r.created_at >= :start";
+			const query = manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
-				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
-				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
-				.where({ admission_month: month })
-				.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId })
-				.orderBy("s.session_id")
-				.getMany(),
-		) as Promise<UsageLimitSession[]>;
+				.leftJoinAndMapMany(
+					"s.receipts",
+					KitUsageLimitRequestsEntity,
+					"r",
+					"s.admission_month < :month AND r.session_id = s.session_id " +
+						"AND (r.request_key LIKE 'inbox:%' OR r.request_key LIKE 'message:%') " +
+						`AND r.status IN ('accepted', 'settled') AND ${window} AND r.created_at < :end`,
+					{ month, start: `${month}-01T00:00:00.000Z`, end: resetAtFor(month) },
+				)
+				.select(["s", "r.session_id", "r.request_key", "r.previous_status", "r.status"])
+				.where("(s.admission_month = :month OR r.session_id IS NOT NULL)");
+			if ("memberId" in scope) query.andWhere("s.member_id = :memberId", scope);
+			else
+				query
+					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
+					.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
+					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId: scope.entryId });
+			const rows = (await query.orderBy("s.session_id").getMany()) as (UsageLimitSession & {
+				receipts: KitUsageLimitRequestsEntity[];
+			})[];
+			return rows.filter((row) => row.admission_month === month || row.receipts.some(QueueObservation.needsAccounting));
+		});
 	}
 
 	/** 模版准入补采的只读预览：按会话基线计算未入账增量与维度可用性，不写任何账本。 */
-	previewDelta(row: UsageLimitSession, values: UsageObservation, useLastKnown = false) {
-		const next = observation(row, values);
+	previewDelta(
+		row: UsageLimitSession,
+		month: string,
+		snapshot: { values: UsageObservation; useLastKnown: boolean; queue?: QueueObservation },
+	) {
+		const next = observation(row, snapshot.values);
+		const available = observationAvailability(next, snapshot.useLastKnown);
+		const queue = row.admission_month === month ? undefined : snapshot.queue;
+		const current = (queue?.month ?? row.admission_month) === month;
+		const monthly = queue?.month && current ? queue.monthlyAvailability(next) : available;
 		return {
-			available: observationAvailability(next, useLastKnown),
-			tokenDelta: next.tokenDelta,
-			secondsDelta: next.secondsDelta,
+			available,
+			monthly,
+			tokenDelta: current ? next.tokenDelta : 0,
+			secondsDelta: current ? next.secondsDelta : 0,
+			dayTokenDelta: next.tokenDelta,
+			daySecondsDelta: next.secondsDelta,
 		};
 	}
 
@@ -547,12 +584,71 @@ export class UsageAccountingService {
 		);
 	}
 
-	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false) {
+	/** 第五项随采样写入终态 ID、有效维度及是否已确认未开启新轮。 */
+	private async recordQueueBoundary(
+		sessionId: string,
+		request: QueueObservation["unstarted"][number],
+		sample: SampledBoundary,
+	) {
+		if (!request.previous_status) return;
+		const marker = JSON.parse(request.previous_status) as unknown[];
+		const saved = marker[4] as SampledBoundary | undefined;
+		if (saved?.end === sample.end) {
+			sample.tokens ||= saved.tokens;
+			sample.active_seconds ||= saved.active_seconds;
+		}
+		if (request.noNewTurn) sample.confirmedNoNewTurn = true;
+		marker[4] = sample;
+		const previous_status = JSON.stringify(marker);
+		if (previous_status === request.previous_status) return;
+		await this.db.write((manager) =>
+			manager.update(
+				KitUsageLimitRequestsEntity,
+				{ session_id: sessionId, request_key: request.request_key, status: In(["accepted", "settled"]) },
+				{ previous_status },
+			),
+		);
+	}
+
+	private async queueDelta(row: UsageLimitSession, next: ReturnType<typeof observation>, queue: QueueObservation) {
+		const { month, intermediate, end } = queue;
+		if (queue.historyLost && !next.tokenDelta && !next.secondsDelta) return next;
+		if (end) {
+			for (const request of queue.unstarted) {
+				await this.recordQueueBoundary(row.session_id, request, {
+					end,
+					...observationAvailability(next, false),
+				});
+			}
+		}
+		if (!month || !row.admission_month || month <= row.admission_month) return next;
+		// 一次累计跨越多个月份，或缺少相邻终态的采样时，非零差额无法按月拆分。逐日账仍按采集日记完整增量。
+		const { tokens, active_seconds: seconds } = queue.monthlyAvailability(next);
+		for (const missed of intermediate) {
+			await this.markUnknown(row.member_id, missed, !tokens, !seconds);
+			const entryId = await this.catalogEntryOf(row.session_id);
+			if (entryId) await this.markAgentUnknown(entryId, missed, !tokens, !seconds);
+		}
+		await this.prepareAdmission(row, month, { tokens, active_seconds: seconds });
+		row.admission_month = month;
+		// 分月证据不足时月账保留未知标记。读数暂缺时仍保存最近的有效累计，
+		// 否则恢复后的第一笔增量会被当作初始基线，从采集日账中丢失。
+		return { ...next, tokenDelta: tokens ? next.tokenDelta : 0, secondsDelta: seconds ? next.secondsDelta : 0 };
+	}
+
+	async observe(
+		sessionId: string,
+		values: UsageObservation,
+		now: string,
+		useLastKnown = false,
+		queue?: QueueObservation,
+	) {
 		return await this.db.transaction(async () => {
 			const row = await this.session(sessionId);
 			if (!row) throw new KitError("not_found", "会话用量基线不存在");
 			const next = observation(row, values);
-			await this.applyObservation(row, next, now);
+			const monthly = queue ? await this.queueDelta(row, next, queue) : next;
+			await this.applyObservation(row, next, now, monthly);
 			await this.db.write((manager) =>
 				manager.update(
 					KitUsageLimitSessionsEntity,
@@ -566,6 +662,66 @@ export class UsageAccountingService {
 				),
 			);
 			return observationAvailability(next, useLastKnown);
+		});
+	}
+
+	/** 旧回执缺少受理前的用户事件 ID 时，只能从更早受理的主输入回执取证。 */
+	async priorMessageIds(sessionId: string, before: string) {
+		const rows = await this.db.read((manager) =>
+			manager.find(KitUsageLimitRequestsEntity, {
+				select: { event_ids: true },
+				where: {
+					session_id: sessionId,
+					request_key: Like("message:%"),
+					status: In(["accepted", "settled"]),
+					created_at: LessThan(before),
+				},
+			}),
+		);
+		return new Set(rows.flatMap((row) => JSON.parse(row.event_ids ?? "[]") as string[]));
+	}
+
+	/** 尚未切月时仍须核对已结清的排队项，以及在等待证据期间受理的普通新轮。 */
+	async laterInputs(sessionId: string, since: string) {
+		const rows = await this.db.read((manager) =>
+			manager.find(KitUsageLimitRequestsEntity, {
+				select: { request_key: true, previous_status: true, event_ids: true, created_at: true, status: true },
+				where: {
+					session_id: sessionId,
+					request_key: Or(Like("inbox:%"), Like("message:%")),
+					status: In(["accepted", "settled"]),
+					created_at: MoreThanOrEqual(since),
+				},
+				order: { created_at: "DESC" },
+			}),
+		);
+		return rows.filter(QueueObservation.needsAccounting);
+	}
+
+	/** Inbox 投递合同只有一个用户事件。锁内按同成员、会话及完整事件 ID 匹配，不覆盖采样。 */
+	async confirmInboxAction(memberId: string, sessionId: string, eventId: string, action: "withdraw" | "steer") {
+		await this.db.transaction(async () => {
+			const match = {
+				member_id: memberId,
+				session_id: sessionId,
+				request_key: Like("inbox:%"),
+				event_ids: JSON.stringify([eventId]),
+				status: In(["accepted", "settled"]),
+			};
+			const rows = await this.db.read((manager) => manager.findBy(KitUsageLimitRequestsEntity, match));
+			const [row] = rows;
+			if (rows.length !== 1 || !row?.previous_status || row.event_ids !== match.event_ids) return;
+			const marker = JSON.parse(row.previous_status) as unknown[];
+			// 后续操作只更新计量依据。覆盖第八项前保留原回执的提示，供幂等重放。
+			if (marker[7] === "turn_unconfirmed") marker[8] = true;
+			marker[7] = action;
+			await this.db.write((manager) =>
+				manager.update(
+					KitUsageLimitRequestsEntity,
+					{ ...match, request_key: row.request_key, previous_status: row.previous_status },
+					{ previous_status: JSON.stringify(marker) },
+				),
+			);
 		});
 	}
 
@@ -629,12 +785,18 @@ export class UsageAccountingService {
 		});
 	}
 
-	async accepted(sessionId: string, key: string, eventIds: string[]) {
+	async accepted(sessionId: string, key: string, eventIds: string[], unconfirmedMarker?: string | null) {
+		const marker = unconfirmedMarker ? (JSON.parse(unconfirmedMarker) as unknown[]) : undefined;
+		if (marker) marker[7] = "turn_unconfirmed";
 		await this.db.write((manager) =>
 			manager.update(
 				KitUsageLimitRequestsEntity,
 				{ session_id: sessionId, request_key: key },
-				{ status: "accepted", event_ids: JSON.stringify(eventIds) },
+				{
+					status: "accepted",
+					event_ids: JSON.stringify(eventIds),
+					...(marker && { previous_status: JSON.stringify(marker) }),
+				},
 			),
 		);
 	}

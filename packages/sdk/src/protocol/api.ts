@@ -143,6 +143,8 @@ export const MessageFileAssociationSchema = z.object({
 export type MessageFileAssociation = z.infer<typeof MessageFileAssociationSchema>;
 
 export const SessionDetailSchema = SessionSummarySchema.extend({
+	/** 仅记录本会话的文本引导选择，Skydive 临时启用不写入。 */
+	text_steer_enabled: z.boolean().optional(),
 	usage: SessionUsageSchema.optional(),
 	stats: SessionStatsSchema.optional(),
 	remote_status: z.string().optional(),
@@ -162,6 +164,13 @@ export const CreateSessionRequestSchema = z.object({
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SendMessageRequestSchema = z.object({
+	delivery: z.enum(["next_turn", "steer"]).optional(),
+	/** 引导所针对的主轮首个 running 事件。只供 Kit 校验，不转发给模型。 */
+	expected_turn_id: z.string().trim().min(1).max(512).optional(),
+	/** 活动轮之前最近的主轮终态 ID。首轮显式传 null，省略仅兼容旧客户端。 */
+	expected_turn_boundary: z.string().trim().min(1).max(512).nullable().optional(),
+	/** 活动主轮的用户输入事件 ID，避免运行和终态身份同时复用。 */
+	expected_turn_input_id: z.string().trim().min(1).max(512).optional(),
 	write_target: WriteTargetSchema.optional(),
 	text: z.string().min(1).max(32000),
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */
@@ -175,6 +184,8 @@ export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 export const SendMessageResponseSchema = z.object({
 	session_id: z.string(),
 	accepted: z.boolean(),
+	/** 已受理引导，但尚未核实归属轮次。只回读会话，不重发。 */
+	turn_unconfirmed: z.boolean().optional(),
 	event_ids: z.array(z.string()).default([]),
 });
 export type SendMessageResponse = z.infer<typeof SendMessageResponseSchema>;

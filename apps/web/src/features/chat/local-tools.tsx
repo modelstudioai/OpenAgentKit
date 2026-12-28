@@ -10,6 +10,7 @@ import {
 	DEFAULT_TOOLS_PORT,
 	type DesktopPicker,
 	enabledLocalWorkspace,
+	isSkydiveWorkspace,
 	type LocalWorkspace,
 	localCallLabel,
 	localDiagnostics,
@@ -457,7 +458,7 @@ function ToolOptions({
 				/>
 				<div className="grid min-w-0 gap-1.5">
 					<p className={NOTE} data-testid="local-tools-policy">
-						{t(`localTools.${permissionMode(state)}Hint`)}
+						{isSkydiveWorkspace(state) ? t("sky.permissionHint") : t(`localTools.${permissionMode(state)}Hint`)}
 					</p>
 					{permissionMode(state) !== "ask" && <p className={NOTE}>{t("localTools.changeReset")}</p>}
 					{locked && !state.awaitingConnection && <p className={NOTE}>{t("localTools.locked")}</p>}
@@ -619,7 +620,7 @@ export function LocalToolsButton({
 							)
 						}
 					>
-						<span className={status !== "title" ? "@max-sm/composer:sr-only" : undefined}>
+						<span className={status !== "title" ? "@max-sm/composer:sr-only" : "@max-xs/composer:sr-only"}>
 							{t("localTools.title")}
 							{directory && (
 								<>
@@ -661,7 +662,9 @@ export function LocalToolsButton({
 					</Dialog.Overlay>
 				</Dialog.Portal>
 			</Dialog.Root>
-			{localToolsActive(state) && <LocalPermission workspace={workspace} locked={locked} />}
+			{localToolsActive(state) && !isSkydiveWorkspace(state) && (
+				<LocalPermission workspace={workspace} locked={locked} />
+			)}
 		</>
 	);
 }

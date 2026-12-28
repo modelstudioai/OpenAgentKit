@@ -1,16 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
+	isProviderRunning,
 	KitError,
 	type LocalToolOutput,
 	type MemberUsageLimitView,
 	normalizeFunctionThread,
 	type SessionDetail,
+	type SessionEvent,
 	SessionStatsSchema,
 	SessionUsageSchema,
 	type TemplateUsageLimitView,
 	type TemplateUsageTrend,
 	type ToolApprovalDecision,
+	threadIdOf,
 	type UsageLimitConfig,
 	UsageLimitConfigSchema,
 	type UsageLimitMetricState,
@@ -33,18 +36,46 @@ import { MemberDirectoryService } from "../member-directory.ts";
 import { SessionHistoryService } from "../session/session-history.ts";
 import { SessionIndexService } from "../session/session-index.ts";
 import { SessionRuntimeService } from "../session/session-runtime.ts";
+import { QueueObservation } from "./queue-accounting.ts";
 import { SessionUsageSnapshotService } from "./session-usage-snapshot.ts";
-import { UsageAccountingService, type UsageLimitRequest, type UsageLimitSession } from "./usage-accounting.ts";
+import {
+	observation,
+	UsageAccountingService,
+	type UsageLimitRequest,
+	type UsageLimitSession,
+	type UsageObservation,
+} from "./usage-accounting.ts";
 
 interface Collection {
 	observations: Map<string, { tokens: boolean; active_seconds: boolean }>;
 	details: Map<string, GatewaySessionInfo>;
 	deleted: Set<string>;
-	/** 跨成员只读补采的未入账增量：不入账，仅参与共享模版限额的准入合计。 */
-	preview: Map<string, { tokenDelta: number; secondsDelta: number }>;
+	/** 跨成员只读补采的累计值。准入时再按最新基线计算未入账增量。 */
+	preview: Map<string, { values: UsageObservation; useLastKnown: boolean; queue?: QueueObservation }>;
+	unconfirmed: Set<string>;
 }
-type Accepted = { event_ids: string[] };
+type Accepted = { event_ids: string[]; turn_unconfirmed?: boolean };
+type DeliveryGuard = {
+	assertCurrent: () => void;
+	confirmed: (ids: string[]) => Promise<boolean>;
+};
+type DeliveryOrigin = {
+	expectedTurnId?: string;
+	expectedTurnBoundary?: string | null;
+	expectedTurnInputId?: string;
+	observedInput?: (latest: string) => string | undefined;
+	unchanged: (pending?: ReadonlySet<string>) => boolean;
+};
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
+type Admission = {
+	send: (startsTurn: boolean) => Promise<Accepted>;
+	authorize?: () => Promise<void>;
+	recordTurn?: RecordSendTurn;
+	continuation?: boolean;
+	delivery?: GatewaySendInput["delivery"];
+	origin?: DeliveryOrigin;
+	legacyKey?: string;
+};
 type UsageLimitTimingConfig = Partial<ServerConfig> & {
 	usageLimitTiming?: { now?: () => Date; timeoutMs?: number };
 };
@@ -299,14 +330,32 @@ export class UsageLimitService {
 		sessionId: string,
 		input: GatewaySendInput,
 		recordTurn: RecordSendTurn | undefined,
-		send: () => Promise<Accepted>,
+		send: Admission["send"],
 		authorize?: () => Promise<void>,
+		origin?: DeliveryOrigin,
 	) {
+		// Inbox 单独记账，不替换主消息的审批证明。同一客户端 ID 仍须跨两类发送查重。
+		const id = input.clientMessageId ?? randomUUID();
+		const message = `message:${id}`;
+		const inbox = `inbox:${id}`;
+		const payload: (string | null | undefined)[] = [input.delivery, input.text];
+		if (origin?.expectedTurnId) payload.push(origin.expectedTurnId);
+		if (origin?.expectedTurnBoundary !== undefined) payload.push(origin.expectedTurnBoundary);
+		if (origin?.expectedTurnInputId !== undefined) payload.push(origin.expectedTurnInputId);
 		return this.execute(
 			sessionId,
-			`message:${input.clientMessageId ?? randomUUID()}`,
-			createHash("sha256").update(input.text).digest("hex"),
-			{ recordTurn, send, authorize },
+			input.delivery ? inbox : message,
+			createHash("sha256")
+				.update(input.delivery ? JSON.stringify(payload) : input.text)
+				.digest("hex"),
+			{
+				recordTurn,
+				send,
+				authorize,
+				delivery: input.delivery,
+				origin,
+				legacyKey: input.delivery ? message : inbox,
+			},
 		);
 	}
 
@@ -346,19 +395,35 @@ export class UsageLimitService {
 		);
 	}
 
-	runApproval(
+	async runApproval(
 		sessionId: string,
 		decision: ToolApprovalDecision,
 		send: () => Promise<Accepted>,
 		authorize?: () => Promise<void>,
+		requestEventId?: string,
 	) {
-		if (decision.result === "deny") return this.submitAuthorized(send, authorize);
-		return this.execute(
-			sessionId,
-			`approval:${decision.batch_id}:${decision.call_id}`,
-			createHash("sha256").update(JSON.stringify(decision)).digest("hex"),
-			{ send, authorize, continuation: true },
-		);
+		if (decision.result === "deny") {
+			await authorize?.();
+			return send();
+		}
+		// 旧调用方未携带请求事件时，仍按可核实的主轮隔离重复的批次与调用 ID。
+		const request = requestEventId ?? decision.request_event_id;
+		const identity = request ? ["request", request] : await this.approvalTurn(sessionId);
+		const key = identity
+			? `approval-event:${createHash("sha256")
+					.update(JSON.stringify([decision.batch_id, decision.call_id, ...identity]))
+					.digest("hex")}`
+			: `approval:${decision.batch_id}:${decision.call_id}`;
+		return this.execute(sessionId, key, createHash("sha256").update(JSON.stringify(decision)).digest("hex"), {
+			send,
+			authorize,
+			continuation: true,
+		});
+	}
+
+	private async approvalTurn(sessionId: string) {
+		const { events } = await this.history(sessionId);
+		if (this.runtime.activeTurnId(events)) return ["turn", this.runtime.deliveryBoundary(events)];
 	}
 
 	private async locked<T>(memberId: string, work: () => Promise<T>): Promise<T> {
@@ -383,7 +448,7 @@ export class UsageLimitService {
 		}
 	}
 
-	private async bounded<T>(promise: Promise<T>): Promise<T> {
+	private async bounded<T>(promise: Promise<T>, timeout = this.timeoutMs): Promise<T> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			return await Promise.race([
@@ -391,7 +456,7 @@ export class UsageLimitService {
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
 						() => reject(new KitError("provider_error", "用量查询超时，请稍后重试", { retryable: true })),
-						this.timeoutMs,
+						timeout,
 					);
 				}),
 			]);
@@ -423,21 +488,118 @@ export class UsageLimitService {
 		};
 	}
 
-	private async collectSession(sessionId: string, result: Collection) {
+	private async laterInputs(row: UsageLimitSession) {
+		if (!row.admission_month || row.admission_month >= monthKey(this.now())) return [];
+		return this.accounting.laterInputs(row.session_id, resetAtFor(row.admission_month));
+	}
+
+	/** 旧回执按更早受理的主输入补证。只修改查询结果，模版预览不写他人回执。 */
+	private async recoverQueueInput(
+		sessionId: string,
+		events: SessionEvent[],
+		request: Pick<UsageLimitRequest, "request_key" | "previous_status" | "created_at">,
+	) {
+		if (!request.request_key.startsWith("inbox:")) return;
+		const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
+		if (typeof marker[0] !== "string" || typeof marker[1] !== "string" || !isProviderRunning(marker[1])) return;
+		if (marker.length < 7) {
+			const ids = await this.accounting.priorMessageIds(sessionId, request.created_at);
+			const input = events.findLast(
+				(event) => event.role === "user" && !threadIdOf(event) && event.event_id && ids.has(event.event_id),
+			);
+			if (input) {
+				marker[6] = input.event_id;
+				request.previous_status = JSON.stringify(marker);
+			}
+		}
+		if (typeof marker[6] === "string") return { status: marker[0], input: marker[6] };
+	}
+
+	/** 部分历史把仍在 Inbox 的输入显示成 completed。结清与分月都必须排除实际等待项。 */
+	private async deliveredEvents(
+		sessionId: string,
+		history: SessionEvent[],
+		requests: Pick<UsageLimitRequest, "request_key" | "event_ids" | "previous_status">[],
+	) {
+		const { accepted, delivered: events } = QueueObservation.deliveryEvents(history, requests);
+		const waiting = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events, accepted)).catch(() => {
+			throw new KitError("conflict", "无法确认排队任务是否已投递，请稍后重试", { retryable: true });
+		});
+		return {
+			accepted,
+			events: waiting?.size ? events.filter((event) => !event.event_id || !waiting.has(event.event_id)) : events,
+		};
+	}
+
+	private async queueObservation(row: UsageLimitSession, info: GatewaySessionInfo) {
+		const requests = await this.laterInputs(row);
+		if (!requests.length) return;
+		if (info.status === "deleted") return new QueueObservation(requests);
+		const { events: history, latestStatus } = await this.history(row.session_id);
+		const end =
+			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
+		const { events, accepted } = await this.deliveredEvents(row.session_id, history, requests);
+		const prior = new Map<string, string>();
+		for (const request of requests) {
+			const previous = await this.recoverQueueInput(row.session_id, events, request);
+			if (previous) prior.set(previous.status, previous.input);
+		}
+		const progress = this.runtime.queueProgress(events, isProviderRunning(info.status), accepted, prior);
+		return new QueueObservation(requests, {
+			progress,
+			events,
+			end,
+			delta: observation(row, this.observationValues(info)),
+		});
+	}
+
+	/** 删除后只能取得累计值。仍可读取历史时，按成员锁内的最新基线结算跨月排队增量。 */
+	async captureQueuedUsage(info: GatewaySessionInfo, deadline: number) {
+		const initial = await this.accounting.session(info.session_id);
+		if (!initial?.admission_month || initial.admission_month >= monthKey(this.now())) return;
+		await this.locked(initial.member_id, async () => {
+			const row = await this.accounting.session(info.session_id);
+			if (!row) return;
+			const queue = await this.queueObservation(row, info);
+			if (!queue) return;
+			if (queue.incomplete || Date.now() >= deadline)
+				throw new KitError("conflict", "无法确认排队任务的最终用量，请稍后重新确认删除", { retryable: true });
+			await this.accounting.observe(
+				info.session_id,
+				this.observationValues(info),
+				this.now().toISOString(),
+				false,
+				queue,
+			);
+		});
+	}
+
+	private async collectSession(row: UsageLimitSession, result: Collection) {
+		const sessionId = row.session_id;
 		try {
 			const { info, useLastKnown } = await this.readDetail(sessionId);
 			if (!info) throw new Error("unavailable");
 			if (info.status === "deleted") result.deleted.add(sessionId);
+			const queue = await this.queueObservation(row, info);
+			if (queue?.incomplete) {
+				// 未确认换轮前不推进累计基线，之后从同一分界采集，并按确认日一次入账。
+				result.unconfirmed.add(sessionId);
+				result.observations.set(sessionId, { tokens: false, active_seconds: false });
+				return;
+			}
 			const observed = await this.accounting.observe(
 				sessionId,
 				this.observationValues(info),
 				this.now().toISOString(),
 				useLastKnown,
+				queue,
 			);
 			result.observations.set(sessionId, observed);
 			result.details.set(sessionId, info);
 		} catch {
 			// 不回传 Provider 异常或将旧快照伪装成本次成功；迟到结果不会写入基线。
+			// 远端暂不可读时，本机已受理的跨月任务仍需后续对账，普通新发不能清空基线。
+			if ((await this.laterInputs(row)).length) result.unconfirmed.add(sessionId);
 			result.observations.set(sessionId, { tokens: false, active_seconds: false });
 		}
 	}
@@ -445,7 +607,13 @@ export class UsageLimitService {
 	private async collect(
 		memberId: string,
 		include: (sessionId: string, month: string | null) => boolean | Promise<boolean> = () => true,
-		result: Collection = { observations: new Map(), details: new Map(), deleted: new Set(), preview: new Map() },
+		result: Collection = {
+			observations: new Map(),
+			details: new Map(),
+			deleted: new Set(),
+			preview: new Map(),
+			unconfirmed: new Set(),
+		},
 	): Promise<Collection> {
 		const rows = [];
 		for (const row of await this.accounting.sessions(memberId)) {
@@ -455,7 +623,7 @@ export class UsageLimitService {
 		}
 		// 自有基线只在成员锁内写入；普通用量列表的后台刷新不会覆盖它。
 		for (let offset = 0; offset < rows.length; offset += 4) {
-			await Promise.all(rows.slice(offset, offset + 4).map((row) => this.collectSession(row.session_id, result)));
+			await Promise.all(rows.slice(offset, offset + 4).map((row) => this.collectSession(row, result)));
 		}
 		return result;
 	}
@@ -464,13 +632,16 @@ export class UsageLimitService {
 		const limited = this.hasUsageLimits(await this.limitsFor(memberId));
 		const requests = await this.accounting.pending(memberId);
 		const pending = new Set(requests.map((request) => request.session_id));
+		const relevant = limited ? await this.accounting.admissionSessions(month, { memberId }) : [];
+		const current = new Set(relevant.map((row) => row.session_id));
 		// 不限量也采集目标基线，但不等待无关历史。启用限额时核对本月用量及尚未结束的旧轮。
 		// 已删除会话使用本地用量，终态可解除旧请求对其他会话的保护。
 		const collected = await this.collect(
 			memberId,
-			async (id, admittedMonth) =>
+			async (id) =>
 				id === sessionId ||
-				(limited && (admittedMonth === month || pending.has(id))) ||
+				current.has(id) ||
+				(limited && pending.has(id)) ||
 				(pending.has(id) && Boolean((await this.snapshots.get(id))?.deleted_at)),
 			result,
 		);
@@ -490,9 +661,9 @@ export class UsageLimitService {
 					try {
 						const { info, useLastKnown } = await this.readDetail(row.session_id);
 						if (!info) throw new Error("unavailable");
-						const preview = this.accounting.previewDelta(row, this.observationValues(info), useLastKnown);
-						collected.preview.set(row.session_id, preview);
-						collected.observations.set(row.session_id, preview.available);
+						const queue = await this.queueObservation(row, info);
+						if (queue?.incomplete) throw new Error("unavailable");
+						collected.preview.set(row.session_id, { values: this.observationValues(info), useLastKnown, queue });
 					} catch {
 						// 不回传 Provider 异常，也不把旧账本值伪装成本次读取成功。
 						collected.observations.set(row.session_id, { tokens: false, active_seconds: false });
@@ -514,7 +685,8 @@ export class UsageLimitService {
 		const used = await this.accounting.totals(memberId, month);
 		// 历史月份的不可读会话不会污染本月；复用它发送时仍须确认本次基线。
 		const relevant = (await this.accounting.sessions(memberId)).filter(
-			(row) => row.admission_month === month || row.session_id === targetSession,
+			(row) =>
+				row.admission_month === month || row.session_id === targetSession || collected.unconfirmed.has(row.session_id),
 		);
 		const tokensAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.tokens);
 		const secondsAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.active_seconds);
@@ -532,7 +704,7 @@ export class UsageLimitService {
 				active_seconds: row?.active_seconds ?? 0,
 			};
 		});
-		// 日维度状态：今日已用取自逐日账（当日增量由 observe 实时写入），可用性与月维度同源。
+		// 只有本次累计读数不可用才影响日账。月度分界缺失不影响已核实的采集日增量。
 		const day = dayKey(at);
 		const dayUsed = await this.accounting.memberDayTotals(memberId, day);
 		return {
@@ -550,12 +722,8 @@ export class UsageLimitService {
 			day_state: {
 				day,
 				reset_at: dayResetAtFor(day),
-				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, tokensAvailable && !used.tokens_unknown),
-				active_seconds: this.metric(
-					limits.daily_active_seconds,
-					dayUsed.active_seconds,
-					secondsAvailable && !used.active_seconds_unknown,
-				),
+				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, tokensAvailable),
+				active_seconds: this.metric(limits.daily_active_seconds, dayUsed.active_seconds, secondsAvailable),
 			},
 			accounting_started_at: started,
 			daily,
@@ -581,24 +749,30 @@ export class UsageLimitService {
 			daySeconds: dayTotals.active_seconds,
 			tokensAvailable: true,
 			secondsAvailable: true,
+			monthTokensKnown: true,
+			monthSecondsKnown: true,
 		};
 		for (const row of rows) {
-			const available = collected.observations.get(row.session_id);
+			const snapshot = collected.preview.get(row.session_id);
+			const preview = snapshot && this.accounting.previewDelta(row, month, snapshot);
+			const available = preview?.available ?? collected.observations.get(row.session_id);
 			totals.tokensAvailable = totals.tokensAvailable && (available?.tokens ?? false);
 			totals.secondsAvailable = totals.secondsAvailable && (available?.active_seconds ?? false);
-			const preview = collected.preview.get(row.session_id);
 			if (preview) {
 				totals.tokens += preview.tokenDelta;
 				totals.seconds += preview.secondsDelta;
-				totals.dayTokens += preview.tokenDelta;
-				totals.daySeconds += preview.secondsDelta;
+				totals.dayTokens += preview.dayTokenDelta;
+				totals.daySeconds += preview.daySecondsDelta;
+				totals.monthTokensKnown &&= preview.monthly.tokens;
+				totals.monthSecondsKnown &&= preview.monthly.active_seconds;
 			}
 		}
 		return {
 			...totals,
 			// 月账未知标记与会话读取失败都会让合计不可信；日账无标记，只受读取失败影响。
-			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable,
-			monthSecondsUnknown: monthTotals.active_seconds_unknown !== 0 || !totals.secondsAvailable,
+			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable || !totals.monthTokensKnown,
+			monthSecondsUnknown:
+				monthTotals.active_seconds_unknown !== 0 || !totals.secondsAvailable || !totals.monthSecondsKnown,
 			dayTokensUnknown: !totals.tokensAvailable,
 			daySecondsUnknown: !totals.secondsAvailable,
 		};
@@ -606,9 +780,13 @@ export class UsageLimitService {
 
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
 	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
-		const rows = await this.accounting.templateSessions(entryId, month);
+		const scope = { entryId, daily: override.daily_tokens !== null || override.daily_active_seconds !== null };
+		const rows = await this.accounting.admissionSessions(month, scope);
 		await this.previewTemplateSessions(rows, collected);
-		const totals = await this.templateAdmissionTotals(entryId, month, rows, collected);
+		// 等待 Provider 期间另一成员可能已完成入账。基线与日月合计一起重读，避免重复叠加同一段增量。
+		const totals = await this.db.transaction(async () =>
+			this.templateAdmissionTotals(entryId, month, await this.accounting.admissionSessions(month, scope), collected),
+		);
 		this.assertTemplateMetric(
 			"tokens",
 			"month",
@@ -690,12 +868,15 @@ export class UsageLimitService {
 		};
 	}
 
-	private async history(sessionId: string) {
+	private async history(sessionId: string, timeout = this.timeoutMs) {
 		const controller = new AbortController();
 		// 其他会话可能没有活跃 pump；一次性读取不得向共享注册表遗留空缓冲。
 		const registry = this.buffers.get(sessionId) ? this.buffers : createEventBufferRegistry();
 		try {
-			return await this.bounded(this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal));
+			return await this.bounded(
+				this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal),
+				timeout,
+			);
 		} finally {
 			controller.abort();
 		}
@@ -704,8 +885,13 @@ export class UsageLimitService {
 	private replay(previous: UsageLimitRequest | undefined, hash: string): Accepted | undefined {
 		if (!previous) return undefined;
 		if (previous.request_hash !== hash) throw new KitError("conflict", "请求标识已用于其他内容，请重新发送");
-		if (previous.event_ids && ["accepted", "settled"].includes(previous.status))
-			return { event_ids: JSON.parse(previous.event_ids) as string[] };
+		if (previous.event_ids && ["accepted", "settled"].includes(previous.status)) {
+			const marker = JSON.parse(previous.previous_status ?? "[]") as unknown[];
+			return {
+				event_ids: JSON.parse(previous.event_ids) as string[],
+				...((marker[7] === "turn_unconfirmed" || marker[8] === true) && { turn_unconfirmed: true }),
+			};
+		}
 		throw this.uncertainSendError();
 	}
 
@@ -713,15 +899,12 @@ export class UsageLimitService {
 	private async confirmFinished(request: UsageLimitRequest, collected: Collection) {
 		if (!this.runtime.detailEnded(collected.details.get(request.session_id)))
 			throw new KitError("conflict", "上一轮执行尚未结束，请等待或中断后重试", { retryable: true });
-		const snapshot = await this.history(request.session_id);
-		if (
-			!this.runtime.requestFinished(
-				snapshot.events,
-				snapshot.latestStatus,
-				request,
-				this.buffers.get(request.session_id),
-			)
-		)
+		const { events: history, latestStatus } = await this.history(request.session_id);
+		const events = request.request_key.startsWith("inbox:")
+			? (await this.deliveredEvents(request.session_id, history, [request])).events
+			: history;
+		await this.recoverQueueInput(request.session_id, events, request);
+		if (!this.runtime.requestFinished(events, latestStatus, request, this.buffers.get(request.session_id)))
 			throw new KitError("conflict", "上一轮结果尚未确认，请稍后重试", { retryable: true });
 		await this.accounting.settle(request.session_id, request.request_key);
 	}
@@ -740,24 +923,38 @@ export class UsageLimitService {
 	}
 
 	private async submitAuthorized(
-		send: () => Promise<Accepted>,
-		authorize?: () => Promise<void>,
+		send: (guard?: DeliveryGuard) => Promise<Accepted>,
+		authorize: () => Promise<DeliveryGuard | undefined>,
 		rollback?: (() => Promise<void>) | void,
 	) {
+		let guard: DeliveryGuard | undefined;
 		try {
-			await authorize?.();
+			guard = await authorize();
+			// 这是最后一次本地核对。直到调用 Gateway 前不能再让出执行权。
+			guard?.assertCurrent();
 		} catch (error) {
 			// 尚未提交给 Provider，回滚本次受理记录并保留原鉴权错误。
 			await rollback?.();
 			throw error;
 		}
-		return send();
+		return send(guard);
 	}
 
-	private async finishSend(sessionId: string, key: string, send: () => Promise<Accepted>, reject: () => Promise<void>) {
+	private async acknowledge(result: Accepted, guard?: DeliveryGuard) {
+		return guard && !(await guard.confirmed(result.event_ids)) ? { ...result, turn_unconfirmed: true } : result;
+	}
+
+	private async finishSend(
+		sessionId: string,
+		key: string,
+		send: () => Promise<Accepted>,
+		reject: () => Promise<void>,
+		guard?: DeliveryGuard,
+		marker?: string | null,
+	) {
 		try {
-			const result = await this.bounded(send());
-			await this.accounting.accepted(sessionId, key, result.event_ids);
+			const result = await this.acknowledge(await this.bounded(send()), guard);
+			await this.accounting.accepted(sessionId, key, result.event_ids, result.turn_unconfirmed ? marker : undefined);
 			return result;
 		} catch (error) {
 			if (error instanceof GatewaySendRejectedError) {
@@ -797,38 +994,178 @@ export class UsageLimitService {
 			throw this.uncertainSendError();
 	}
 
-	private async execute(
+	private activeDelivery(info: GatewaySessionInfo | null | undefined) {
+		if (info?.status === "running") return true;
+		if (info?.status === "idle" && this.runtime.detailEnded(info)) return false;
+		throw new KitError("conflict", "无法确认当前回合是否可接收消息，请刷新会话后重试", { retryable: true });
+	}
+
+	private deliveryCursor(sessionId: string) {
+		const buffer = this.buffers.get(sessionId);
+		return buffer && { epoch: buffer.epoch, sequence: buffer.sequence };
+	}
+
+	private async deliveryTarget(
 		sessionId: string,
-		key: string,
-		hash: string,
-		{
-			send,
-			authorize,
-			recordTurn,
-			continuation = false,
-			legacyKey,
-		}: {
-			send: () => Promise<Accepted>;
-			authorize?: () => Promise<void>;
-			recordTurn?: RecordSendTurn;
-			continuation?: boolean;
-			legacyKey?: string;
-		},
-	): Promise<Accepted> {
+		cursor?: { epoch: string; sequence: number },
+		origin?: DeliveryOrigin,
+	) {
+		const conflict = () =>
+			new KitError("conflict", "当前回合已变化或无法确认，消息未发送，请核对后重试", { retryable: true });
+		const snapshot = async (receipt?: string[]) => {
+			const timeout = receipt ? Math.min(this.timeoutMs, 1500) : this.timeoutMs;
+			const { events, latestStatus } = await this.history(sessionId, timeout).catch(() => {
+				throw conflict();
+			});
+			const pending = await this.bounded(
+				receipt ? this.sessionHistory.inboxIds(sessionId) : this.sessionHistory.waitingInputs(sessionId, events),
+				timeout,
+			).catch(() => {
+				throw conflict();
+			});
+			// 对刚转为引导的原等待项，Provider 可能仍返回 next_turn。仅在核对原主输入时排除该回执。
+			const excluded = receipt ? new Set([...(pending ?? []), ...receipt]) : pending;
+			const delivered = excluded?.size
+				? events.filter(
+						(event) =>
+							event.type !== "message" || event.role !== "user" || !event.event_id || !excluded.has(event.event_id),
+					)
+				: events;
+			if (
+				origin &&
+				!this.runtime.matchesTurn(
+					delivered,
+					origin.expectedTurnId,
+					origin.expectedTurnBoundary,
+					origin.expectedTurnInputId,
+					origin.observedInput,
+				)
+			)
+				throw conflict();
+			return {
+				pending,
+				notDelivered:
+					receipt &&
+					events.some(
+						(event) =>
+							event.event_id &&
+							receipt.includes(event.event_id) &&
+							(event.metadata?.ma_delivery === "pending" || event.metadata?.ma_delivery === "canceled"),
+					),
+				boundary: this.runtime.deliveryBoundary(events),
+				ended: latestStatus && this.runtime.eventEnded(latestStatus),
+				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId), delivered),
+			};
+		};
+		const before = await snapshot();
+		const unchanged = (pending?: ReadonlySet<string>) =>
+			(!origin || origin.unchanged(pending)) && !this.runtime.crossedTurn(cursor, this.buffers.get(sessionId));
+		return {
+			marker: before.marker,
+			check: async (active: boolean, authorize?: () => Promise<void>) => {
+				const info = await this.bounded(this.gateway.getSession(sessionId));
+				if (this.activeDelivery(info) !== active || before.ended === active || (origin?.expectedTurnId && !active))
+					throw conflict();
+				const after = await snapshot();
+				if (after.ended === active || before.boundary !== after.boundary) throw conflict();
+				// 远端核对期间可能关掉引导或结束协作。最后一次权限读取后只同步检查本地轮次。
+				await authorize?.();
+				return {
+					assertCurrent: () => {
+						if (!unchanged(after.pending)) throw conflict();
+					},
+					confirmed: async (ids: string[]) => {
+						if (!origin || !active) return true;
+						// POST 后只能核对，不能撤回、重投或把成功回执改报成“未发送”。
+						try {
+							if (!unchanged(after.pending)) return false;
+							// 注入回显可能晚于 202。额外核对远端详情，避免历史仍停在旧 running 时误认同轮。
+							const [seen, detail] = await Promise.all([
+								snapshot(ids),
+								this.bounded(this.gateway.getSession(sessionId), Math.min(this.timeoutMs, 1500)),
+							]);
+							return (
+								detail?.status === "running" &&
+								!seen.ended &&
+								!seen.notDelivered &&
+								seen.boundary === before.boundary &&
+								!ids.some((id) => seen.pending?.has(id)) &&
+								unchanged(after.pending)
+							);
+						} catch {
+							return false;
+						}
+					},
+				};
+			},
+		};
+	}
+
+	async confirmInboxAction(memberId: string, sessionId: string, eventId: string, action: "withdraw" | "steer") {
+		// 上游操作已成功，补证失败只保留原有的保守核对，不能让调用者误以为应重发。
+		await this.locked(memberId, () => this.accounting.confirmInboxAction(memberId, sessionId, eventId, action)).catch(
+			() => {},
+		);
+	}
+
+	/** 等待项已受理，转引导只复核原轮和权限，不重复预留 Turn 或计量。 */
+	async verifyQueuedSteer(sessionId: string, authorize: () => Promise<void>, origin?: DeliveryOrigin) {
+		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId), origin);
+		const active = this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId)));
+		await authorize();
+		return target.check(active, authorize);
+	}
+
+	/** 运行中引导续用原轮，排队预留新轮但不替换活动轮。无活动轮时两者都按新轮处理。 */
+	private admission(
+		input: Admission,
+		target?: Awaited<ReturnType<UsageLimitService["deliveryTarget"]>>,
+		info?: GatewaySessionInfo | null,
+	) {
+		const active = input.delivery ? this.activeDelivery(info) : false;
+		const continuation = input.continuation ?? (active && input.delivery === "steer");
+		return {
+			continuation,
+			queued: active && input.delivery === "next_turn",
+			recordTurn: continuation ? undefined : input.recordTurn,
+			send: () => input.send(!active),
+			beforePost: async () => {
+				await input.authorize?.();
+				return target?.check(active, input.authorize);
+			},
+		};
+	}
+
+	private async execute(sessionId: string, key: string, hash: string, input: Admission): Promise<Accepted> {
+		const { authorize, delivery, legacyKey } = input;
+		// 排队等待成员锁期间也可能换轮。只取本地位置，幂等回读不依赖任何 Provider 查询。
+		const cursor = delivery && this.deliveryCursor(sessionId);
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
 			await authorize?.();
+			const target = delivery ? await this.deliveryTarget(sessionId, cursor, input.origin) : undefined;
+			const info = delivery ? await this.bounded(this.gateway.getSession(sessionId)) : undefined;
+			const { recordTurn, beforePost, send } = this.admission(input, target, info);
 			const rollbackTurn = await recordTurn?.();
-			return this.submitAuthorized(send, authorize, rollbackTurn);
+			return this.submitAuthorized(async (guard) => this.acknowledge(await send(), guard), beforePost, rollbackTurn);
 		}
 		return this.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key, legacyKey), hash);
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
+			// 先在成员锁内核实目标会话，再按同一判定选择准入月份、Turn 预留和实时登记。
+			const turn = delivery ? await this.deliveryTarget(sessionId, cursor, input.origin) : undefined;
+			const target = delivery ? await this.collect(local.subject_id, (id) => id === sessionId) : undefined;
+			const { continuation, queued, recordTurn, beforePost, send } = this.admission(
+				input,
+				turn,
+				target?.details.get(sessionId),
+			);
 			const collected = await this.collectAdmission(
 				local.subject_id,
 				sessionId,
 				await this.admissionMonth(sessionId, continuation),
+				target,
 			);
 			const current = await this.view(
 				local.subject_id,
@@ -856,6 +1193,11 @@ export class UsageLimitService {
 						sessionId,
 					),
 				);
+				if (queued)
+					throw new KitError("conflict", "当前会话启用了用量限制，请等待本轮结束后发送", {
+						details: { reason: "inbox_turn_running" },
+						retryable: true,
+					});
 				await this.checkPending(local.subject_id, collected, continuation ? sessionId : undefined);
 				const info = collected.details.get(sessionId);
 				const status = (await this.history(sessionId)).latestStatus;
@@ -867,7 +1209,7 @@ export class UsageLimitService {
 			if (this.hasUsageLimits(current.limits)) {
 				await checkExecution();
 			} else {
-				previousStatus = await this.optionalStatusMarker(sessionId);
+				previousStatus = turn?.marker ?? (await this.optionalStatusMarker(sessionId));
 			}
 			// 读取失败不会挡未启用的维度；已有结果不明的请求始终不能自动重发。
 			await this.assertNoUncertain(local.subject_id);
@@ -879,6 +1221,12 @@ export class UsageLimitService {
 			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
 			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
 			await authorize?.();
+			if (delivery === "steer" && continuation && previousStatus) {
+				// 限量检查只记录状态。引导须保留原主输入，以区分跨轮复用的运行状态 ID。
+				const marker = JSON.parse(turn?.marker ?? previousStatus) as unknown[];
+				marker[7] = "steer";
+				previousStatus = JSON.stringify(marker);
+			}
 			const { reject, rollbackTurn } = await this.db.transaction(async () => {
 				const rollbackTurn = await recordTurn?.();
 				const reject = await this.accounting.begin({
@@ -889,14 +1237,16 @@ export class UsageLimitService {
 					month: monthKey(admittedAt),
 					previousStatus,
 					now: admittedAt.toISOString(),
-					continuation,
+					// 排队切轮未确认期间也可受理不限量的普通新轮。保留原账期与累计基线，
+					// 依据已受理回执在证据齐全后一次分摊；新轮仍独立登记 Turn。
+					continuation: continuation || queued || collected.unconfirmed.has(sessionId),
 					available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
 				});
 				return { reject, rollbackTurn };
 			});
 			return this.submitAuthorized(
-				() => this.finishSend(sessionId, key, send, reject),
-				authorize,
+				(guard) => this.finishSend(sessionId, key, send, reject, guard, previousStatus),
+				beforePost,
 				() =>
 					this.db.transaction(async () => {
 						await reject();

@@ -81,12 +81,17 @@ function appendContent(message: ChatMessage, event: SessionEvent, kind: "text" |
 }
 
 type ToolPart = Extract<MessagePart, { type: "tool" }>;
-function legacyTool(message: ChatMessage, prefix: string, name: string): ToolPart | undefined {
-	const candidates = message.parts.filter(
-		(part): part is ToolPart =>
-			part.type === "tool" && !!part.id?.startsWith(prefix) && part.name === name && part.status === "running",
-	);
-	return candidates.length === 1 ? candidates[0] : undefined;
+function legacyTool(messages: ChatMessage[], prefix: string, name: string) {
+	let found: { message: ChatMessage; part: ToolPart } | undefined;
+	for (const message of messages) {
+		for (const part of message.parts) {
+			if (part.type !== "tool" || !part.id?.startsWith(prefix) || part.name !== name || part.status !== "running")
+				continue;
+			if (found) return;
+			found = { message, part };
+		}
+	}
+	return found;
 }
 function toolOutput(event: SessionEvent, data: Record<string, unknown>, metadata: Record<string, unknown>): unknown {
 	if (data.output !== undefined) return data.output;
@@ -211,41 +216,45 @@ function applyToolEvent(
 	part.endedAt = event.created_at;
 }
 
+function findTool(messages: ChatMessage[], id: string, turn?: string | null) {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i]!;
+		if (message.role === "user" && message.id === turn) break;
+		const part = message.parts.find((p): p is ToolPart => p.type === "tool" && p.id === id);
+		if (part) return { message, part };
+	}
+}
+
 /** call_id 只在当前用户轮、原始线程及同类工具内配对。多个动态主线程在 UI 中共用一条时间线。 */
-function mergeTool(messages: ChatMessage[], event: SessionEvent, eventId: string): ChatMessage {
+function mergeTool(messages: ChatMessage[], event: SessionEvent, eventId: string, turnId?: string | null): ChatMessage {
 	const metadata = record(event.metadata);
 	const data = eventDataOf(event) ?? {};
 	const callId = metadata.call_id ?? data.call_id;
 	const toolId = typeof callId === "string" && callId ? callId : eventId;
-	const turn = messages.findLastIndex((m) => m.role === "user");
+	const turn = turnId === undefined ? messages.findLast((m) => m.role === "user")?.id : turnId;
 	const thread = metadata.thread_id ?? metadata.session_thread_id ?? "thrd_main";
 	const family = event.type.replace(/_output$/, "");
-	const prefix = `tool:${JSON.stringify([messages[turn]?.id, thread, family])}:`;
+	const prefix = `tool:${JSON.stringify([turn, thread, family])}:`;
 	const id = prefix + toolId;
 	// 同轮已经结束时仍回填原步骤，不为迟到输出新建一条助手消息。
-	for (let i = messages.length - 1; i > turn; i--) {
-		const message = messages[i]!;
-		const part = message.parts.find((p): p is ToolPart => p.type === "tool" && p.id === id);
-		if (part) {
-			applyToolEvent(messages, part, event, metadata, data);
-			return message;
-		}
-	}
-	const message = ensureAssistant(messages, threadIdOf(event), event.created_at, eventId);
 	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
 	const name = String(metadata.tool_name ?? data.name ?? data.tool_name ?? event.type);
-	let part = outputEvent && !callId ? legacyTool(message, prefix, name) : undefined;
-	if (!part) {
-		part = {
-			type: "tool",
-			id,
-			toolId,
-			name,
-			status: "running",
-			startedAt: event.created_at,
-		};
-		message.parts.push(part);
+	const existing =
+		findTool(messages, id, turn) ?? (outputEvent && !callId ? legacyTool(messages, prefix, name) : undefined);
+	if (existing) {
+		applyToolEvent(messages, existing.part, event, metadata, data);
+		return existing.message;
 	}
+	const message = ensureAssistant(messages, threadIdOf(event), event.created_at, eventId);
+	const part: ToolPart = {
+		type: "tool",
+		id,
+		toolId,
+		name,
+		status: "running",
+		startedAt: event.created_at,
+	};
+	message.parts.push(part);
 	applyToolEvent(messages, part, event, metadata, data);
 	return message;
 }
@@ -267,23 +276,24 @@ function completionStatus(event: SessionEvent): "done" | "failed" | "interrupted
 	if (isTurnEndEvent(event) || ["idle", "completed", "terminated", "deleted", "archived"].includes(status ?? ""))
 		return "done";
 }
-function completeMessages(target: ChatMessage[], event: SessionEvent): boolean {
-	const final = completionStatus(event);
-	if (!final) return false;
+function completeMessage(message: ChatMessage, event: SessionEvent, final: "done" | "failed" | "interrupted") {
 	// 回合终态收敛仍在 running 的工具步骤：上游可能丢失 tool_call_output（执行已完成但事件缺口），
 	// 或断线重连只回放了部分事件；不收敛会让步骤永久停在「执行中」。迟到的输出事件仍会按
 	// toolId 找到同一步骤并覆盖 status/output。
 	const toolFinal = final === "done" ? "done" : "error";
-	for (const message of target) {
-		for (const part of message.parts) {
-			if (part.type !== "tool" || part.status !== "running") continue;
-			part.status = toolFinal;
-			part.endedAt ??= event.created_at;
-		}
-		if (message.status !== "streaming") continue;
-		message.status = final;
-		for (const part of message.parts) if (part.type === "reasoning" && part.status === "streaming") part.status = final;
+	for (const part of message.parts) {
+		if (part.type !== "tool" || part.status !== "running") continue;
+		part.status = toolFinal;
+		part.endedAt ??= event.created_at;
 	}
+	if (message.status !== "streaming") return;
+	message.status = final;
+	for (const part of message.parts) if (part.type === "reasoning" && part.status === "streaming") part.status = final;
+}
+function completeMessages(target: ChatMessage[], event: SessionEvent): boolean {
+	const final = completionStatus(event);
+	if (!final) return false;
+	for (const message of target) completeMessage(message, event, final);
 	return true;
 }
 function userMessage(target: ChatMessage[], event: SessionEvent, identity: string): ChatMessage {
@@ -338,27 +348,27 @@ function appendArtifacts(
 		onArtifact?.(artifact);
 	}
 }
+// 主消息流的子 Agent 卡落点：分片只带 threadId，实时状态由 multiAgent 快照提供。
+function appendAgentCard(target: ChatMessage[], event: SessionEvent, identity: string) {
+	const threadId = [event.metadata?.session_thread_id, eventDataOf(event)?.session_thread_id, threadIdOf(event)].find(
+		(value): value is string => typeof value === "string" && value.startsWith("sthr_"),
+	);
+	if (!threadId) return;
+	const message = ensureAssistant(target, undefined, event.created_at, identity);
+	message.parts.push({ type: "sub-agent", id: identity, threadId });
+}
 /** 单次纯投影中的一步；快照更新由 ledger 重放，不能把同 ID 累计正文再次追加。 */
 export function mergeEvent(
 	target: ChatMessage[],
 	event: SessionEvent,
-	hooks: { onArtifact?: (artifact: ArtifactDescriptor) => void },
+	hooks: { onArtifact?: (artifact: ArtifactDescriptor) => void; turnId?: string | null },
 	identity = stableEventId(event),
 ): { turnEnded: boolean; matchedPending: string | null } {
 	const bucket = bucketOf(event.type);
 	if (bucket === "status") return { turnEnded: completeMessages(target, event), matchedPending: null };
 	if (bucket === "approval") return { turnEnded: false, matchedPending: null };
 	if (event.type === "thread_created") {
-		// 主消息流的子 Agent 卡落点：分片只带 threadId，实时状态由 multiAgent 快照提供。
-		const meta = record(event.metadata),
-			data = eventDataOf(event) ?? {};
-		const threadId = [meta.session_thread_id, data.session_thread_id, threadIdOf(event)].find(
-			(value): value is string => typeof value === "string" && value.startsWith("sthr_"),
-		);
-		if (threadId) {
-			const message = ensureAssistant(target, undefined, event.created_at, identity);
-			message.parts.push({ type: "sub-agent", id: identity, threadId });
-		}
+		appendAgentCard(target, event, identity);
 		return { turnEnded: false, matchedPending: null };
 	}
 	if (event.type === "thread_status") {
@@ -373,7 +383,7 @@ export function mergeEvent(
 	const isUser = bucket === "message" && event.role === "user";
 	if (bucket === "tool") {
 		if (toolIdentityConflict(event)) return { turnEnded: false, matchedPending: null };
-		appendArtifacts(mergeTool(target, event, identity), event, hooks.onArtifact);
+		appendArtifacts(mergeTool(target, event, identity, hooks.turnId), event, hooks.onArtifact);
 		return { turnEnded: false, matchedPending: null };
 	}
 	const message = isUser
@@ -385,8 +395,13 @@ export function mergeEvent(
 }
 
 /** 默认 SessionEvent 展示规则；每次调用只处理最新快照重建中的一个事件。 */
-export function transformSessionEvent({ messages, event, identity }: MessageTransformInput): MessageTransformResult {
+export function transformSessionEvent({
+	messages,
+	event,
+	identity,
+	turnId,
+}: MessageTransformInput): MessageTransformResult {
 	const artifacts: ArtifactDescriptor[] = [];
-	mergeEvent(messages, event, { onArtifact: (artifact) => artifacts.push(artifact) }, identity);
+	mergeEvent(messages, event, { turnId, onArtifact: (artifact) => artifacts.push(artifact) }, identity);
 	return { messages, artifacts };
 }

@@ -48,6 +48,7 @@ const catalog = z.object({
 const binding = z.object({
 	bindingId: z.string().min(1).max(512).regex(/^\S+$/u),
 	inferredWriteProtection: z.boolean().optional(),
+	scopedCancellation: z.boolean().optional(),
 	tools: z.array(LocalToolDefinitionSchema).min(1),
 	confirm: z.array(z.string()),
 });
@@ -411,6 +412,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		revoke();
 		const current = await client.localTools(id, signal);
 		signal.throwIfAborted();
+		if (current.turn_unconfirmed) throw new LocalToolError("targetChanged");
 		if (current.mode !== "preset") throw new LocalToolError("unsupported");
 		// 宿主绑定永远保持逐次确认。SDK 每次核实原轮和当前授权后，只批准这一笔实际请求。
 		const result = await host.request({ op: "bind", sessionId: id, ids, automatic: false });
@@ -529,7 +531,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 	async function execute(id: string, current: Binding, call: LocalToolCall, signal: AbortSignal, decision?: Decision) {
 		const write = turn?.write;
 		if (write) guardedBinding = true;
-		const scope = guardedBinding ? { turnEventId: turn?.eventId, writeTarget: write?.target } : {};
+		const scope =
+			guardedBinding || current.scopedCancellation ? { turnEventId: turn?.eventId, writeTarget: write?.target } : {};
 		beginCall(call, decision);
 		try {
 			signal.throwIfAborted();
@@ -559,6 +562,10 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 
 	function verifyBinding(remote: LocalToolState) {
+		if (remote.turn_unconfirmed) {
+			set({ ...waiting(), pending: undefined, ...failure(new LocalToolError("targetChanged")) });
+			return;
+		}
 		if (remote.mode !== "preset") {
 			waitingForAction = false;
 			waitingChecks = 0;
@@ -717,7 +724,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			busy: false,
 			running: undefined,
 			executingRequestId: undefined,
-			...(retryResult ? failure(new LocalToolError("receipt")) : {}),
+			...(retryResult && state().errorCode !== "targetChanged" ? failure(new LocalToolError("receipt")) : {}),
 		});
 		if (state().pending || state().error) return;
 		scheduleCheck(submitted);
@@ -886,23 +893,40 @@ export function createLocalToolsController(client: Client, host: Host) {
 			...waiting(interrupted ? undefined : "unbound"),
 		});
 	}
-	async function interruptBoth(interrupt?: () => Promise<void>) {
+	function cancellationTurn(owner: LocalTurn, call?: LocalToolCall) {
+		// 下一轮可能正在等受理回执，旧结果的定向中断仍按原轮核对。
+		if (!call && owner.finished) return;
+		return call && retryResult?.call === call ? retryResult.turnEventId : owner.eventId;
+	}
+	function hostCancellation(call?: LocalToolCall) {
+		if (!hostOpen || !active || !sessionId || turn?.binding !== active) return;
+		// 旧宿主只有无目标取消。清单回填和普通对话均没有交给宿主执行，不能误停先前的任务。
+		if (!active.scopedCancellation) return state().executingRequestId ? { op: "cancel" } : undefined;
+		const turnEventId = cancellationTurn(turn, call);
+		if (!turnEventId) return;
+		const target = { bindingId: active.bindingId, sessionId, turnEventId };
+		if (!call) return { op: "cancel", target };
+		const { request_event_id, call_id, session_thread_id } = call;
+		return { op: "cancel", target: { ...target, call: { request_event_id, call_id, session_thread_id } } };
+	}
+	async function interruptBoth(cancellation: ReturnType<typeof hostCancellation>, interrupt?: () => Promise<void>) {
 		const [remote, local] = await Promise.allSettled([
 			Promise.resolve().then(interrupt),
-			hostOpen ? host.request({ op: "cancel" }) : undefined,
+			cancellation ? host.request(cancellation) : undefined,
 		]);
 		return { interrupted: remote.status === "fulfilled", canceled: local.status === "fulfilled" };
 	}
-	async function cancel(interrupt?: () => Promise<void>) {
+	async function stop(interrupt?: () => Promise<void>, call?: LocalToolCall) {
 		if (stopped) return;
 		stopped = true;
+		const cancellation = hostCancellation(call);
 		invalidate();
 		resetPermission();
 		const { signal } = generation;
 		const running = state().running;
 		set({ busy: true, executingRequestId: undefined });
 		// 先封住旧一轮的执行和回填。中断未确认前保留审批卡，禁止再次决策。
-		const { interrupted, canceled } = await interruptBoth(interrupt);
+		const { interrupted, canceled } = await interruptBoth(cancellation, interrupt);
 		if (signal.aborted) return;
 		if (interrupted && canceled) return completeStop();
 		if (!canceled || (running && !retryResult)) {
@@ -920,7 +944,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		handled.add(key(call));
 		// 定向中断可能放下尚未收到确认的回执。即使本轮其他线程仍在运行，也不能换 ID 再写。
 		if (turn?.write && writes.has(call.name)) turn.write.blocked = true;
-		const stopping = cancel();
+		const stopping = stop(undefined, call);
 		const { signal } = generation;
 		try {
 			await stopping;
@@ -951,7 +975,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			await check({ decision: allow, original });
 		},
 		retry: () => check(undefined, true),
-		cancel,
+		cancel: (interrupt?: () => Promise<void>) => stop(interrupt),
 		disconnect,
 		dispose: disconnect,
 	};

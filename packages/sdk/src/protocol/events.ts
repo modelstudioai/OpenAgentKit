@@ -111,6 +111,24 @@ function readArtifact(v: unknown): ArtifactDescriptor | undefined {
 	};
 }
 
+/** 等待项与撤回快照可能也带 completed，仅由明确的投递标记识别。 */
+export function isInboxOnly(event: SessionEvent): boolean {
+	const delivery = event.metadata?.ma_delivery;
+	return event.type === "message" && event.role === "user" && (delivery === "pending" || delivery === "canceled");
+}
+
+/** 常规主用户消息可独立表明新轮。Inbox 消息需要结合主轮状态判断。 */
+export function isMainTurnMessage(event: SessionEvent): boolean {
+	return (
+		event.type === "message" &&
+		event.role === "user" &&
+		!threadIdOf(event) &&
+		!isInboxOnly(event) &&
+		event.metadata?.kit_delivery !== "steer" &&
+		event.metadata?.kit_delivery !== "next_turn"
+	);
+}
+
 export function eventDataOf(event: SessionEvent): Record<string, unknown> | undefined {
 	for (const block of event.content ?? []) {
 		if (block.type === "data" && block.data && typeof block.data === "object" && !Array.isArray(block.data))
@@ -150,6 +168,45 @@ const TERMINAL_SESSION_STATUSES = new Set(["idle", "completed", "failed", "termi
 
 export function isTerminalSessionStatus(status: string | undefined | null): boolean {
 	return typeof status === "string" && TERMINAL_SESSION_STATUSES.has(status);
+}
+
+export function isProviderRunning(status: string | undefined): boolean {
+	return status === "running" || status === "busy" || status === "in_progress";
+}
+
+export function isMainTurnEnd(event: SessionEvent): boolean {
+	const status = sessionStatusOf(event);
+	return (
+		(isTerminalSessionStatus(status) || status === "archived" || status === "stopped") &&
+		stopReasonOf(event)?.type !== "requires_action"
+	);
+}
+
+/**
+ * 按主会话历史顺序观察，返回是否进入新轮。用于展示和回执核对，不可作为写入授权依据。
+ * 排队转引导后仍可保留 next_turn。终态后的 running 与可见用户消息先到者切轮，后到者不重复切轮。
+ */
+export function createMainTurnTracker() {
+	let ended = false;
+	let awaitingUser = false;
+	function observe(event: SessionEvent): boolean {
+		if (isMainTurnEnd(event)) {
+			ended = true;
+			awaitingUser = false;
+			return false;
+		}
+		if (ended && isProviderRunning(sessionStatusOf(event))) {
+			ended = false;
+			awaitingUser = true;
+			return true;
+		}
+		if (event.type !== "message" || event.role !== "user" || threadIdOf(event) || isInboxOnly(event)) return false;
+		const starts = ended || (!awaitingUser && isMainTurnMessage(event));
+		ended = false;
+		awaitingUser = false;
+		return starts;
+	}
+	return { observe };
 }
 
 /** 会话已被移除（删除/归档），不可再发消息；用于 404/不可用判定。 */

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
 	type AttachmentRef,
 	clarificationFunctionName,
+	type InboxAction,
 	KitError,
 	mergeEventSnapshots,
 	type RemoteFile,
@@ -481,6 +482,44 @@ export function createMockGateway(
 		}
 	};
 	const sessions = new Map<string, MockSession>();
+	const queues = new Map<
+		string,
+		Array<{ event_id: string; text: string; version: number; seq: number; editable: boolean }>
+	>();
+	let queueSeq = 0;
+	function enqueue(sessionId: string, session: MockSession, input: GatewaySendInput, userEvent: SessionEvent) {
+		const q = queues.get(sessionId) ?? [];
+		queues.set(sessionId, q);
+		const id = String(userEvent.event_id);
+		if (input.delivery === "next_turn")
+			q.push({ event_id: id, text: input.text, seq: ++queueSeq, version: 0, editable: true });
+		else push(session, { ...userEvent, metadata: { ...userEvent.metadata, kit_delivery: "steer" } });
+		return { event_ids: [id] };
+	}
+	function dispatchQueued(session: MockSession, steer = false) {
+		const item = queues.get(session.id)?.shift();
+		if (!item) return;
+		push(session, {
+			event_id: item.event_id,
+			role: "user",
+			type: "message",
+			created_at: new Date().toISOString(),
+			metadata: { kit_delivery: steer ? "steer" : "next_turn" },
+			content: [{ type: "text", text: item.text }],
+		});
+		if (steer && session.status === "running") return;
+		session.generation++;
+		session.turns++;
+		session.status = "running";
+		session.stopReason = undefined;
+		push(session, {
+			event_id: randomUUID(),
+			type: "session_status",
+			metadata: { status: "running" },
+			created_at: new Date().toISOString(),
+		});
+		void generate(session, item.text, false);
+	}
 	const uploads = new Map<string, { bytes: Uint8Array; filename: string; mimeType: string; availableAt: number }>();
 	const remoteFile = (fileId: string): RemoteFile | null => {
 		const upload = uploads.get(fileId);
@@ -781,6 +820,7 @@ export function createMockGateway(
 				...(session.stopReason ? { stop_reason: { type: session.stopReason } } : {}),
 			},
 		});
+		if (!failed) dispatchQueued(session);
 	};
 
 	const generate = async (session: MockSession, text: string, emitArtifact: boolean, simulateTools = true) => {
@@ -879,6 +919,37 @@ export function createMockGateway(
 					}
 				: null;
 		},
+		async inbox(id) {
+			return { items: (queues.get(id) ?? []).map((x) => ({ ...x })) };
+		},
+		async updateInbox(id, a: InboxAction) {
+			const session = sessions.get(id),
+				q = queues.get(id) ?? [],
+				idx = q.findIndex((i) => i.event_id === a.event_id),
+				item = q[idx];
+			if (!session || !item || (a.action === "edit" && a.expected_version !== item.version))
+				throw new KitError("conflict", "消息已变化");
+			if (a.action === "edit") {
+				item.text = a.text;
+				item.version++;
+				return;
+			}
+			q.splice(idx, 1);
+			if (a.action === "steer") {
+				q.unshift(item);
+				dispatchQueued(session, true);
+			} else {
+				// 真实历史保留已撤回的用户事件，后续启用限额时仍可核对受理 ID。
+				push(session, {
+					event_id: item.event_id,
+					type: "message",
+					role: "user",
+					created_at: new Date().toISOString(),
+					metadata: { kit_delivery: "next_turn", ma_delivery: "canceled", event_status: "completed" },
+					content: [{ type: "text", text: item.text }],
+				});
+			}
+		},
 		async sendMessage(sessionId, input: GatewaySendInput) {
 			const session = sessions.get(sessionId);
 			if (!session) throw new Error(`mock: session ${sessionId} not found`);
@@ -890,6 +961,9 @@ export function createMockGateway(
 				content: [{ type: "text", text: input.text }],
 				...(input.clientMessageId ? { metadata: { client_message_id: input.clientMessageId } } : {}),
 			};
+			if (input.delivery && session.status === "running") {
+				return enqueue(sessionId, session, input, userEvent);
+			}
 			push(session, userEvent);
 			session.status = "running";
 			session.stopReason = undefined;
@@ -945,6 +1019,7 @@ export function createMockGateway(
 			return "archived";
 		},
 		async deleteSession(sessionId) {
+			queues.delete(sessionId);
 			sessions.delete(sessionId);
 		},
 		async mountSessionResource(sessionId, { fileId, mountPath }) {
@@ -1004,6 +1079,7 @@ export function createMockGateway(
 				created_at: new Date().toISOString(),
 				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
 			});
+			dispatchQueued(session);
 		},
 		async listEvents(sessionId, options = {}) {
 			options.signal?.throwIfAborted();

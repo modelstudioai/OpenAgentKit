@@ -24,6 +24,31 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+test("宿主不猜测取消目标，只转交本代 Worker 核验的票据，断开时全量清理", async () => {
+	const child = new Worker();
+	const stop = vi.fn();
+	const tools = new DesktopTools(
+		api,
+		() => child,
+		async () => undefined,
+		{
+			workspace: () => "/work",
+			run: vi.fn(),
+			stop,
+		},
+	);
+	await tools.request({ op: "skydive" });
+	const cancel = tools.request({ op: "cancel" });
+	child.emit("message", { id: 1, data: null });
+	await cancel;
+	expect(stop).not.toHaveBeenCalled();
+	child.emit("message", { abort: 2 });
+	await tools.request({ op: "disconnect" });
+	child.emit("message", { abort: 3 });
+	expect(stop.mock.calls).toEqual([[2], ["disconnect"]]);
+	child.emit("exit");
+});
+
 test("只从原生选择器取路径，取消扩展选择保留绑定，取消执行的回执不会串给执行请求", async () => {
 	const child = new Worker();
 	const choose = vi
@@ -154,6 +179,7 @@ test("主框架跳转时撤销未完成的原生选择，新页面不能沿用�
 	vi.doMock("electron", () => ({
 		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {}, getLocale },
 		session: { fromPartition: () => ({ setPermissionRequestHandler: vi.fn() }) },
+		globalShortcut: { register: vi.fn() },
 		BrowserWindow: vi.fn(() => win),
 		ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() },
 		dialog: { showOpenDialog: choose },

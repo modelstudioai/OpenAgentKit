@@ -127,6 +127,45 @@ async function setup(messages?: ReturnType<typeof createMemorySessionMessageStor
 
 // 保护真实的删除边界：Provider DELETE 之前已持久化数值；所有失败路径保留可恢复索引。
 describe("成员会话删除前用量快照", () => {
+	it("等待项未清空时不触发中断，允许撤回后重新确认删除", async () => {
+		const t = await setup();
+		const read = vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot("running"));
+		t.services.gateway.inbox = vi.fn(t.services.gateway.inbox!).mockResolvedValueOnce({
+			items: [{ event_id: "b", version: 1, seq: 2, editable: true, text: "下一项" }],
+		});
+		const interrupt = vi.spyOn(t.services.gateway, "interrupt");
+		const remove = vi.spyOn(t.services.gateway, "deleteSession");
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ code: "conflict", retryable: true });
+		expect(interrupt).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+		expect(t.db.prepare("SELECT stage FROM kit_session_deletions WHERE session_id=?").get(t.sessionId)).toBeUndefined();
+		read.mockResolvedValue(t.snapshot());
+		await t.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+	});
+
+	it.each(["running", "idle"])("补同步时另一轮已启动并处于 %s，不能沿用上一轮用量删除", async (status) => {
+		const t = await setup();
+		const read = vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
+		read.mockResolvedValueOnce(t.snapshot("running"));
+		vi.spyOn(t.services.gateway, "interrupt").mockResolvedValue(undefined);
+		vi.spyOn(t.services.sessionMessageSync, "flush").mockImplementationOnce(async () => {
+			read.mockResolvedValue({ ...t.snapshot(status), usage: { ...usage, input_tokens: 340 } });
+		});
+		const remove = vi.spyOn(t.services.gateway, "deleteSession");
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			retryable: true,
+			details: { execution_stopped: status === "idle" },
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+		read.mockResolvedValue({ ...t.snapshot(), usage: { ...usage, input_tokens: 340 } });
+		await t.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect((await t.services.memberUsage.summary(t.member.member_id)).metrics.input_tokens.value).toBe(340);
+	});
+
 	it("运行会话中断受理后仍等待，停止且快照提交后才删除；保存的统计可重开数据库读取", async () => {
 		const t = await setup();
 		let stopped = false;

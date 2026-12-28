@@ -1,10 +1,19 @@
 import { z } from "zod";
-import { eventDataOf, type SessionEvent, sessionStatusOf, stopReasonOf, threadIdOf } from "./events.ts";
+import {
+	createMainTurnTracker,
+	eventDataOf,
+	type SessionEvent,
+	sessionStatusOf,
+	stopReasonOf,
+	threadIdOf,
+} from "./events.ts";
 import { isCloudRead, matchFileWrite, WriteTargetSchema, writeScope } from "./write-target.ts";
 
 export const ToolApprovalDecisionSchema = z.object({
 	batch_id: z.string().min(1),
 	call_id: z.string().min(1),
+	/** 调用方实际确认的请求事件。兼容缺少事件 ID 的旧调用。 */
+	request_event_id: z.string().min(1).optional(),
 	result: z.enum(["allow", "deny"]),
 	deny_message: z.string().trim().max(200).optional(),
 });
@@ -90,7 +99,12 @@ export function deriveApprovalState(
 			: [];
 	const requests = new Map<string, ToolApproval>();
 	const responses = new Map<string, "allow" | "deny">();
+	const turns = createMainTurnTracker();
 	for (const event of events) {
+		if (turns.observe(event)) {
+			requests.clear();
+			responses.clear();
+		}
 		const request = readToolApprovalRequest(event);
 		if (request && request.batch_id === batchId && pending.includes(request.call_id))
 			requests.set(toolApprovalKey(request.batch_id, request.call_id), request);

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
 	KitError,
 	restrictApprovals,
+	type ToolApproval,
 	type ToolApprovalDecision,
 	type ToolApprovalsResponse,
 } from "@openagentkit/sdk/protocol";
@@ -11,71 +12,50 @@ import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import { WriteApprovalProof } from "./write-approval-proof.ts";
 
-function approvalKey(sessionId: string, batchId: string, callId: string) {
-	return JSON.stringify([sessionId, batchId, callId]);
+type Admit = (
+	sessionId: string,
+	decision: ToolApprovalDecision,
+	send: () => Promise<{ event_ids: string[] }>,
+	authorize?: () => Promise<void>,
+	requestEventId?: string,
+) => Promise<{ event_ids: string[] }>;
+
+function approvalKey(sessionId: string, request: ToolApproval) {
+	return JSON.stringify([sessionId, request.batch_id, request.call_id, request.request_event_id]);
 }
 
 /** 单进程审批互斥与结果不明保护；事件正文仍只在内存且以 Provider 为权威。 */
 export class ToolApprovalService {
-	private readonly active;
-	private readonly submitted;
-	private readonly gateway: ProviderGateway;
-	private readonly admit?: (
-		sessionId: string,
-		decision: ToolApprovalDecision,
-		send: () => Promise<{ event_ids: string[] }>,
-		authorize?: () => Promise<void>,
-	) => Promise<{ event_ids: string[] }>;
-	private readonly buffers: EventBufferRegistry;
+	private readonly active = new Set<string>();
+	private readonly submitted = new Map<string, "submitted" | "uncertain">();
 
 	constructor(
-		gateway: ProviderGateway,
+		private readonly gateway: ProviderGateway,
 		private readonly history: SessionHistoryService,
-		buffers: EventBufferRegistry,
-		admit?: (
-			sessionId: string,
-			decision: ToolApprovalDecision,
-			send: () => Promise<{ event_ids: string[] }>,
-			authorize?: () => Promise<void>,
-		) => Promise<{ event_ids: string[] }>,
+		private readonly buffers: EventBufferRegistry,
+		private readonly admit?: Admit,
 		private readonly proof = new WriteApprovalProof(),
-	) {
-		this.gateway = gateway;
-		this.buffers = buffers;
-		this.admit = admit;
-		this.active = new Set<string>();
-		this.submitted = new Map<string, "submitted" | "uncertain">();
-	}
+	) {}
 
 	async list(sessionId: string) {
 		return (await this.state(sessionId, true)).current;
 	}
 
 	async respond(sessionId: string, decision: ToolApprovalDecision, authorize?: () => Promise<void>) {
-		const key = approvalKey(sessionId, decision.batch_id, decision.call_id);
-		if (this.active.has(key) || this.submitted.has(key))
-			throw new KitError("conflict", "审批已提交或正在确认结果，请刷新");
-		this.active.add(key);
+		// 请求身份要从 Provider 读回。查询期间先按会话、批次和调用互斥，不信任客户端自报的身份。
+		const lock = JSON.stringify([sessionId, decision.batch_id, decision.call_id]);
+		if (this.active.has(lock)) throw new KitError("conflict", "审批正在提交，请刷新");
+		this.active.add(lock);
 		try {
 			await authorize?.();
-			const { current, unchanged } = await this.state(sessionId, true, decision.result === "deny");
-			const request = current.requests.find(
-				(item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id,
-			);
-			if (
-				!current.requires_action ||
-				current.batch_id !== decision.batch_id ||
-				!current.pending_call_ids.includes(decision.call_id) ||
-				!request?.actionable
-			) {
-				throw new KitError("conflict", "审批已过期、已处理或暂不支持，请刷新");
-			}
-			if (decision.result === "allow" && request.write_blocked)
-				throw new KitError("forbidden", "云端请求与本轮写入限制冲突，只能拒绝或停止本轮");
+			const snapshot = await this.state(sessionId, false, decision.result === "deny");
+			const request = this.pending(snapshot.current, decision);
+			const key = approvalKey(sessionId, request);
+			const { request_event_id: _expected, ...input } = decision;
 			const send = async () => {
 				try {
 					const result = await this.gateway.respondToolApproval(sessionId, {
-						...decision,
+						...input,
 						...(request.session_thread_id ? { session_thread_id: request.session_thread_id } : {}),
 					});
 					this.submitted.set(key, "submitted");
@@ -88,42 +68,62 @@ export class ToolApprovalService {
 			};
 			const recheck = async () => {
 				await authorize?.();
-				if (decision.result !== "allow") return;
-				if (!unchanged()) throw new KitError("conflict", "审批期间会话已变化，请刷新核对");
-				if (!current.write_target) return;
-				const policy = await this.gateway.getLocalTools(sessionId);
+				if (!snapshot.unchanged()) throw new KitError("conflict", "审批期间会话已变化，请刷新核对");
+				if (input.result === "allow" && snapshot.current.write_target && !snapshot.inboxRead) {
+					await this.verifyPolicy(sessionId);
+				}
+				// 即使未限制写入位置，等待授权期间也可能换轮或复用同名批次。
+				const { current: latest } = await this.state(sessionId, false, input.result === "deny");
+				const same = latest.requests.find((item) => item.batch_id === input.batch_id && item.call_id === input.call_id);
 				if (
-					policy.mode !== "preset" ||
-					policy.writeProtection !== "approval" ||
-					policy.status !== "idle" ||
-					!policy.requiresAction ||
-					policy.pendingIds.length
-				)
-					throw new KitError("conflict", "无法核实本轮云端写入限制，请刷新核对");
-				const { current: latest } = await this.state(sessionId, false);
-				const same = latest.requests.find(
-					(item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id,
-				);
-				if (
-					!unchanged() ||
+					!snapshot.unchanged() ||
 					!isDeepStrictEqual(same, request) ||
-					!isDeepStrictEqual(latest.write_target, current.write_target)
+					!isDeepStrictEqual(latest.write_target, snapshot.current.write_target)
 				)
-					throw new KitError("conflict", "写入位置或审批参数已变化，请重新核对");
+					throw new KitError("conflict", "审批请求或参数已变化，请重新核对");
 			};
-			if (this.admit) return await this.admit(sessionId, decision, send, recheck);
+			if (this.admit) return await this.admit(sessionId, input, send, recheck, request.request_event_id ?? undefined);
 			await recheck();
 			return await send();
 		} finally {
-			this.active.delete(key);
+			this.active.delete(lock);
 		}
 	}
 
+	private pending(current: ToolApprovalsResponse, decision: ToolApprovalDecision) {
+		const request = current.requests.find(
+			(item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id,
+		);
+		if (
+			!current.requires_action ||
+			current.batch_id !== decision.batch_id ||
+			!current.pending_call_ids.includes(decision.call_id) ||
+			!request?.actionable ||
+			(decision.request_event_id && decision.request_event_id !== request.request_event_id)
+		)
+			throw new KitError("conflict", "审批已过期、已处理或暂不支持，请刷新");
+		if (decision.result === "allow" && request.write_blocked)
+			throw new KitError("forbidden", "云端请求与本轮写入限制冲突，只能拒绝或停止本轮");
+		return request;
+	}
+
+	private async verifyPolicy(sessionId: string) {
+		const policy = await this.gateway.getLocalTools(sessionId);
+		if (
+			policy.mode !== "preset" ||
+			policy.writeProtection !== "approval" ||
+			policy.status !== "idle" ||
+			!policy.requiresAction ||
+			policy.pendingIds.length
+		)
+			throw new KitError("conflict", "无法核实本轮云端写入限制，请刷新核对");
+	}
+
 	private clearInactive(sessionId: string, current: ToolApprovalsResponse) {
+		const keys = new Set(current.requests.map((request) => approvalKey(sessionId, request)));
 		for (const key of this.submitted.keys()) {
-			const [owner, batch, call] = JSON.parse(key) as [string, string, string];
-			if (owner === sessionId && (batch !== current.batch_id || !current.pending_call_ids.includes(call)))
-				this.submitted.delete(key);
+			const [owner] = JSON.parse(key) as [string];
+			if (owner === sessionId && !keys.has(key)) this.submitted.delete(key);
 		}
 	}
 
@@ -131,18 +131,22 @@ export class ToolApprovalService {
 		const unchanged = this.proof.observe(sessionId, this.buffers);
 		const { approvals, events, latestStatus } = await this.history.readApprovalSnapshot(sessionId, this.buffers);
 		const current = restrictApprovals(approvals, events);
+		let inboxRead = false;
 		if (!deny && current.requests.some((request) => request.actionable && !request.write_blocked)) {
 			const live = this.buffers.get(sessionId)?.events ?? [];
-			const verified = await this.proof.verifiedApproval(sessionId, current, events, live, latestStatus, async () => {
-				const policy = await this.gateway.getLocalTools(sessionId);
-				return policy.mode === "preset" && policy.writeProtection === "approval";
-			});
+			inboxRead = this.proof.verifiedInboxRead(current, events, live, latestStatus);
+			const verified =
+				inboxRead ||
+				(await this.proof.verifiedApproval(sessionId, current, events, live, latestStatus, async () => {
+					const policy = await this.gateway.getLocalTools(sessionId);
+					return policy.mode === "preset" && policy.writeProtection === "approval";
+				}));
 			if (!verified || !unchanged())
 				current.requests = current.requests.map((request) => ({ ...request, write_blocked: true }));
 		}
 		this.clearInactive(sessionId, current);
 		for (const request of current.requests) {
-			const key = approvalKey(sessionId, request.batch_id, request.call_id);
+			const key = approvalKey(sessionId, request);
 			const status = this.submitted.get(key);
 			// 明确刷新后仍 pending 的不确定请求，可由用户再次打开确认框决定；禁止后台自动重发。
 			if (refresh && status === "uncertain") this.submitted.delete(key);
@@ -151,6 +155,6 @@ export class ToolApprovalService {
 				request.actionable = false;
 			}
 		}
-		return { current, unchanged };
+		return { current, unchanged, inboxRead };
 	}
 }

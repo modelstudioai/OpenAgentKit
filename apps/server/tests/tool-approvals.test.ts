@@ -122,7 +122,11 @@ describe("工具审批协议与归属", () => {
 		expect(await blocked.json()).toMatchObject({ error: { code: "conflict" } });
 		expect(await usedCredits()).toBe(1);
 		const approve = { batch_id: before.batch_id, call_id: "call_read", result: "allow" };
-		expect((await decide({ ...approve, session_thread_id: "forged", arguments: "changed" })).status).toBe(202);
+		expect((await decide({ ...approve, request_event_id: "old-event" })).status).toBe(409);
+		const request_event_id = before.requests.find((request) => request.call_id === "call_read")!.request_event_id;
+		expect(
+			(await decide({ ...approve, request_event_id, session_thread_id: "forged", arguments: "changed" })).status,
+		).toBe(202);
 		expect((await decide(approve)).status).toBe(409);
 		const partial = await list();
 		expect(partial.pending_call_ids).toEqual(["call_write"]);

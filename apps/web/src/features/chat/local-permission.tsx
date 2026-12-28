@@ -11,7 +11,13 @@ import {
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { canGrantLocal, grantDialog, type LocalWorkspace, permissionMode } from "../../lib/local-tools.ts";
+import {
+	canGrantLocal,
+	grantDialog,
+	isSkydiveWorkspace,
+	type LocalWorkspace,
+	permissionMode,
+} from "../../lib/local-tools.ts";
 
 type Grant = "turn" | "session";
 type Props = { workspace: LocalWorkspace; locked?: boolean };
@@ -21,7 +27,7 @@ const modes = ["ask", "turn", "session"] as const;
 function useGrant(workspace: LocalWorkspace, state: LocalToolsState, locked = false) {
 	const { t } = useTranslation("chat");
 	const [choice, choose] = useState<{ mode: Grant; ids: string[]; call: LocalToolsState["pending"] }>();
-	const canGrant = canGrantLocal(state, locked);
+	const canGrant = !isSkydiveWorkspace(state) && canGrantLocal(state, locked);
 	const valid = choice && canGrant && choice.ids === state.ids && choice.call === state.pending;
 	useLayoutEffect(() => {
 		if (choice && !valid) choose(undefined);
@@ -35,6 +41,7 @@ function useGrant(workspace: LocalWorkspace, state: LocalToolsState, locked = fa
 		if (
 			!valid ||
 			!choice ||
+			isSkydiveWorkspace(current) ||
 			!canGrantLocal(current, locked) ||
 			current.ids !== choice.ids ||
 			current.pending !== choice.call
@@ -121,7 +128,9 @@ export function ApprovalActions({ workspace, state }: { workspace: LocalWorkspac
 	if (!call) return null;
 	return (
 		<>
-			<div className="kit-approval-actions grid-flow-row! grid-cols-2 w-full! sm:grid-cols-4">
+			<div
+				className={`kit-approval-actions grid-flow-row! grid-cols-2 w-full! ${isSkydiveWorkspace(state) ? "" : "sm:grid-cols-4"}`}
+			>
 				<button
 					type="button"
 					disabled={state.busy}
@@ -139,17 +148,26 @@ export function ApprovalActions({ workspace, state }: { workspace: LocalWorkspac
 				>
 					{t("localTools.allow")}
 				</button>
-				<button type="button" disabled={!canGrant} data-testid="local-tools-allow-turn" onClick={() => request("turn")}>
-					{t("localTools.allowTurn")}
-				</button>
-				<button
-					type="button"
-					disabled={!canGrant}
-					data-testid="local-tools-allow-session"
-					onClick={() => request("session")}
-				>
-					{t("localTools.allowSession")}
-				</button>
+				{!isSkydiveWorkspace(state) && (
+					<>
+						<button
+							type="button"
+							disabled={!canGrant}
+							data-testid="local-tools-allow-turn"
+							onClick={() => request("turn")}
+						>
+							{t("localTools.allowTurn")}
+						</button>
+						<button
+							type="button"
+							disabled={!canGrant}
+							data-testid="local-tools-allow-session"
+							onClick={() => request("session")}
+						>
+							{t("localTools.allowSession")}
+						</button>
+					</>
+				)}
 			</div>
 			{dialog}
 		</>

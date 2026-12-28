@@ -79,9 +79,15 @@ function summary(row: Row) {
 	};
 }
 
+/** 体验会话只读取用户保存的偏好，实时协作状态不落库。 */
+function experienceSettings(row: Pick<Row, "runtime_json">): Record<string, unknown> {
+	return row.runtime_json ? JSON.parse(row.runtime_json) : {};
+}
+
 function experienceRow(row: Row & { agent_slug: string }) {
 	return {
 		...row,
+		textSteerEnabled: experienceSettings(row).text_steer_enabled === true,
 		summary: { ...summary(row), agent_slug: row.agent_slug } satisfies SessionSummary,
 		files: parseFiles(row),
 		messageFiles: parseMessageFiles(row),
@@ -334,6 +340,28 @@ export class SessionIndexService {
 		);
 	}
 
+	/** 不从运行状态推测已结束输入。升级前的会话和没有体验索引的调试流都没有这项证据。 */
+	async lastEndedInputHash(sessionId: string) {
+		const row = await this.db.read((manager) =>
+			manager.findOne(KitSessionsEntity, {
+				where: { session_id: sessionId, purpose: "experience" },
+				select: { last_ended_input_hash: true },
+			}),
+		);
+		return row?.last_ended_input_hash ?? null;
+	}
+
+	/** 只推进本次观察基于的旧值，迟到的异步回写不能覆盖新连接已记下的终态。 */
+	async saveEndedInputHash(sessionId: string, previous: string | null, hash: string) {
+		await this.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{ session_id: sessionId, purpose: "experience", last_ended_input_hash: previous ?? IsNull() },
+				{ last_ended_input_hash: hash },
+			),
+		);
+	}
+
 	async replica(sessionId: string): Promise<SessionReplica | null> {
 		await this.ensureIdleEpoch();
 		const row = await this.db.read((manager) => manager.findOneBy(KitSessionsEntity, { session_id: sessionId }));
@@ -399,6 +427,23 @@ export class SessionIndexService {
 		return row?.subject_id === subjectId ? row : null;
 	}
 
+	/** 引导提交前用同一语句重读成员权限、条目状态、会话归属和开关，避免交替读取旧值。 */
+	async steerAccess(sessionId: string, subjectId: string) {
+		const row = await this.db.read((manager) => {
+			const { query, scope } = this.accessibleSessions(manager, subjectId);
+			return query
+				.select("session.catalog_entry_id", "catalog_entry_id")
+				.addSelect("session.status", "status")
+				.addSelect("session.runtime_json", "runtime_json")
+				.addSelect(`CASE WHEN ${historical} THEN 'read' ELSE ${scope.permission} END`, "permission")
+				.andWhere({ session_id: sessionId })
+				.getRawOne<Pick<Row, "catalog_entry_id" | "status" | "runtime_json"> & { permission: AgentPermission }>();
+		});
+		if (!row) throw new KitError("not_found", "会话不存在");
+		if (row.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
+		return { ...row, textSteerEnabled: experienceSettings(row).text_steer_enabled === true };
+	}
+
 	async getDebugForSubject(sessionId: string, subjectId: string) {
 		const row = await this.getScoped(sessionId, "admin_debug");
 		return row?.subject_id === subjectId ? debugRow(row) : null;
@@ -439,6 +484,23 @@ export class SessionIndexService {
 
 	async setTitle(sessionId: string, title: string) {
 		await this.db.write((manager) => manager.update(KitSessionsEntity, { session_id: sessionId }, { title }));
+	}
+
+	async setTextSteer(row: Pick<Row, "session_id" | "subject_id" | "runtime_json">, enabled: boolean) {
+		const result = await this.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{
+					session_id: row.session_id,
+					subject_id: row.subject_id,
+					purpose: "experience",
+					status: Or(IsNull(), Not("archived")),
+					runtime_json: row.runtime_json ?? IsNull(),
+				},
+				{ runtime_json: JSON.stringify({ ...experienceSettings(row), text_steer_enabled: enabled }) },
+			),
+		);
+		if (!result.affected) throw new KitError("conflict", "会话设置已变化，请刷新后重试");
 	}
 
 	/** 运行时挂载成功后并入 files_json：provider 不回显运行时挂载，本地索引是唯一展示权威。 */

@@ -157,6 +157,10 @@ it("目录和会话在分页前过滤，组 use 与个人 read 合并，退组�
 		}),
 	);
 	expect(await data(await alice.get(path))).toMatchObject({ permission: "read" });
+	await expect(services.kitSessions.setTextSteer(alice.id, session.session_id, true)).rejects.toMatchObject({
+		code: "forbidden",
+	});
+	expect((await alice.post(`${path}/skydive`, { op: "share_open" })).status).toBe(403);
 	expect((await alice.post(createSessionPath, { agent_slug: entry.slug })).status).toBe(403);
 	expect((await alice.post(`${path}/messages`, { text: "只读不发送" })).status).toBe(403);
 	expect((await alice.post(`${path}/interrupt`)).status).toBe(403);

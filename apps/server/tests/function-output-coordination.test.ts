@@ -100,6 +100,61 @@ async function setup(localKind: "catalog" | "call" = "call") {
 	return { id, sessions, buffers, gateway, submit, reply, send, accept, detail, history, authorize, ledger, output };
 }
 
+it.each(["first", "interrupted", "late", "reused"])(
+	"Inbox 新轮可回答澄清，不能沿用旧轮本机授权（%s）",
+	async (mode) => {
+		const f = await setup("catalog");
+		const before: SessionEvent[] = [];
+		if (mode !== "first") {
+			before.push({ event_id: "old", type: "message", role: "user" });
+			if (mode === "interrupted") before.push({ event_id: "stop", type: "interrupt" });
+			if (mode === "reused")
+				before.push(
+					{ ...request("ask", "kit_ask_user", {}), event_id: "old-ask" },
+					{ ...result("ask", "旧答案"), event_id: "old-output" },
+				);
+			before.push({
+				event_id: "end",
+				type: "session_status",
+				metadata: { status: "idle", stop_reason: mode === "interrupted" ? "interrupted" : "end_turn" },
+			});
+		}
+		const input: SessionEvent = {
+			event_id: "new",
+			type: "message",
+			role: "user",
+			metadata: { kit_delivery: mode === "late" ? "next_turn" : "steer", ma_delivery: "delivered" },
+		};
+		f.history.splice(0, 1, ...before, { event_id: "start", type: "session_status", metadata: { status: "running" } });
+		f.history.splice(mode === "late" ? -1 : before.length, 0, input);
+		f.buffers.replace(f.id, f.history);
+		expect((await f.sessions.localTools(f.id)).pending).toEqual([]);
+		expect((await f.sessions.clarifications(f.id)).pending).toMatchObject([{ request_event_id: "req_ask" }]);
+		await expect(f.reply()).resolves.toEqual({ event_ids: ["out_ask"] });
+		expect(f.send).toHaveBeenCalledOnce();
+		expect(f.send.mock.calls[0]?.[1]).toMatchObject({ request_event_id: "req_ask", call_id: "ask" });
+	},
+);
+
+it("当前轮中断后迟到的排队回显不能重新激活问题", async () => {
+	const f = await setup("catalog");
+	f.history.splice(0, 1, { event_id: "start", type: "session_status", metadata: { status: "running" } });
+	f.history.splice(
+		-1,
+		0,
+		{ event_id: "stop", type: "interrupt" },
+		{
+			event_id: "input",
+			type: "message",
+			role: "user",
+			metadata: { kit_delivery: "next_turn", ma_delivery: "delivered" },
+		},
+	);
+	f.buffers.replace(f.id, f.history);
+	expect((await f.sessions.clarifications(f.id)).pending).toEqual([]);
+	expect(f.send).not.toHaveBeenCalled();
+});
+
 it.each([undefined, "thrd_main"])("同一轮主线程表示变化可核对待办，回填保留原请求字段（起始 %s）", async (thread) => {
 	const f = await setup("catalog");
 	const request = f.history.find((e) => e.event_id === "req_local")!;

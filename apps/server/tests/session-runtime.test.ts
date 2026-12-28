@@ -39,6 +39,55 @@ function acceptTurn(
 }
 
 describe("会话回合投影", () => {
+	it("子线程收尾、输入和恢复都不能决定排队项的主轮归属", () => {
+		const child = { thread_id: "sthr_child" };
+		const queued = (id: string) => ({ ...echo(id), metadata: { kit_delivery: "next_turn" } });
+		const events: SessionEvent[] = [
+			status("running", "old"),
+			{ type: "thread_status", metadata: { ...child, status: "idle" } },
+			queued("supplement"),
+			status("running", "resume"),
+			status("idle", "end"),
+			{ ...queued("child"), metadata: { ...child, kit_delivery: "next_turn" } },
+			queued("next"),
+			{ type: "thread_status", metadata: { ...child, status: "running" } },
+		];
+		expect(runtime.queueStarts(events)).toEqual(new Map());
+		expect(runtime.queueStarts([...events, status("running", "new")])).toEqual(new Map([["next", "end"]]));
+	});
+
+	it("同 ID 由 running 经终态再变回 running，准入游标仍能识别换轮", () => {
+		const registry = createEventBufferRegistry();
+		const buffer = registry.seed("s", [status("running")]);
+		const cursor = { epoch: buffer.epoch, sequence: buffer.sequence };
+		const before = runtime.deliveryBoundary(buffer.events);
+		registry.append("s", status("idle"));
+		registry.append("s", status("running"));
+		expect(runtime.deliveryBoundary(buffer.events)).toBe(before);
+		expect(runtime.crossedTurn(cursor, buffer)).toBe(true);
+	});
+
+	it("排队项须有实际投递证据，首条新轮消息在 running 前出现时不能由旧 idle 结清", () => {
+		const running = status("running", "A");
+		const idle = status("idle", "A-end");
+		const queued = { ...echo("B"), metadata: { kit_delivery: "next_turn", event_status: "completed" } };
+		const request = { event_ids: '["B"]', previous_status: runtime.statusMarker(running) };
+		const finished = (events: SessionEvent[]) =>
+			runtime.requestFinished(
+				events,
+				events.findLast((event) => event.type === "session_status"),
+				request,
+			);
+		expect(finished([running, queued, idle])).toBe(false);
+		expect(finished([running, { ...queued, metadata: { kit_delivery: "steer" } }, idle])).toBe(true);
+		expect(finished([running, idle, queued])).toBe(false);
+		expect(finished([running, idle, queued, status("idle", "duplicate")])).toBe(false);
+		expect(finished([running, idle, queued, status("running", "B-start"), status("idle", "B-end")])).toBe(true);
+		expect(finished([running, idle, { ...queued, metadata: { ...queued.metadata, ma_delivery: "canceled" } }])).toBe(
+			true,
+		);
+	});
+
 	it("重放相同旧 idle 不能结束 pending turn，真实终态才清除它", () => {
 		const registry = createEventBufferRegistry();
 		const buffer = registry.ensure("s1");
