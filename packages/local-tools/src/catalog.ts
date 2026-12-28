@@ -13,6 +13,27 @@ interface CatalogOptions {
 	privacy: Privacy;
 }
 
+// 重复的 MCP 声明或短标识冲突不能由后发现的项目覆盖先前来源。整项排除，保留其他可用工具。
+function uniqueTools(tools: Tool[], report: ReportIssue) {
+	const owners = new Map<string, Tool>();
+	const conflicts = new Set<Tool>();
+	for (const tool of tools) {
+		for (const { spec } of tool.actions) {
+			const previous = owners.get(spec.name);
+			if (previous) conflicts.add(previous).add(tool);
+			else owners.set(spec.name, tool);
+		}
+	}
+	for (const tool of conflicts) {
+		report(
+			tool.kind === "mcp" ? "mcpUnavailable" : "skillUnreadable",
+			`本机工具标识冲突，已忽略 ${tool.label}。`,
+			tool.label,
+		);
+	}
+	return tools.filter((tool) => !conflicts.has(tool));
+}
+
 export function createCatalog({ workspace, mcpConfig, skillsDir, denied, privacy }: CatalogOptions) {
 	const mcp = new McpInventory();
 	const toolsById = new Map<string, Tool>();
@@ -42,7 +63,7 @@ export function createCatalog({ workspace, mcpConfig, skillsDir, denied, privacy
 		}
 		tools.push(...(await discoverSkills(workspace, skillsDir, denied, privacy, report)));
 		signal.throwIfAborted();
-		for (const tool of tools) toolsById.set(tool.id, tool);
+		for (const tool of uniqueTools(tools, report)) toolsById.set(tool.id, tool);
 		return {
 			workspace: basename(workspace),
 			diagnostics,

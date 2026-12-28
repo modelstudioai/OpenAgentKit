@@ -4,6 +4,7 @@ import {
 	KitError,
 	type LocalToolOutput,
 	type MemberUsageLimitView,
+	normalizeFunctionThread,
 	type SessionDetail,
 	SessionStatsSchema,
 	SessionUsageSchema,
@@ -309,16 +310,22 @@ export class UsageLimitService {
 		);
 	}
 
-	private functionKey(input: Pick<LocalToolOutput, "call_id" | "session_thread_id" | "request_event_id">) {
-		const identity = [input.session_thread_id, input.request_event_id, input.call_id];
-		return `function:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+	private functionKeys(input: Pick<LocalToolOutput, "call_id" | "session_thread_id" | "request_event_id">) {
+		const keyFor = (thread?: string) => {
+			const identity = [thread, input.request_event_id, input.call_id];
+			return `function:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+		};
+		// 新账本以显式主线程为唯一键；读取和锁内准入同时识别旧版缺省键。
+		const thread = normalizeFunctionThread(input.session_thread_id);
+		return { key: keyFor(thread), legacyKey: thread === "thrd_main" ? keyFor() : undefined };
 	}
 
 	async functionSubmission(
 		sessionId: string,
 		call: Pick<LocalToolOutput, "call_id" | "session_thread_id" | "request_event_id">,
 	) {
-		return (await this.accounting.request(sessionId, this.functionKey(call)))?.status;
+		const { key, legacyKey } = this.functionKeys(call);
+		return (await this.accounting.request(sessionId, key, legacyKey))?.status;
 	}
 
 	/** Function 结果会恢复同一轮。账本只保存身份摘要和值摘要，不持久化工具输出。 */
@@ -328,13 +335,14 @@ export class UsageLimitService {
 		send: () => Promise<Accepted>,
 		authorize: () => Promise<void>,
 	) {
+		const { key, legacyKey } = this.functionKeys(output);
 		return this.execute(
 			sessionId,
-			this.functionKey(output),
+			key,
 			createHash("sha256")
 				.update(JSON.stringify([output.is_error, output.output]))
 				.digest("hex"),
-			{ send, authorize, continuation: true },
+			{ send, authorize, continuation: true, legacyKey },
 		);
 	}
 
@@ -798,11 +806,13 @@ export class UsageLimitService {
 			authorize,
 			recordTurn,
 			continuation = false,
+			legacyKey,
 		}: {
 			send: () => Promise<Accepted>;
 			authorize?: () => Promise<void>;
 			recordTurn?: RecordSendTurn;
 			continuation?: boolean;
+			legacyKey?: string;
 		},
 	): Promise<Accepted> {
 		const local = await this.sessionIndex.get(sessionId);
@@ -812,7 +822,7 @@ export class UsageLimitService {
 			return this.submitAuthorized(send, authorize, rollbackTurn);
 		}
 		return this.locked(local.subject_id, async () => {
-			const existing = this.replay(await this.accounting.request(sessionId, key), hash);
+			const existing = this.replay(await this.accounting.request(sessionId, key, legacyKey), hash);
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
 			const collected = await this.collectAdmission(

@@ -56,18 +56,42 @@ try {
 	const { tools } = await rpc({ op: "list" });
 	assert.ok(tools.some((tool) => tool.id === "read"));
 	const sessionId = "cli-check";
-	const binding = await rpc({ op: "bind", sessionId, ids: ["read"], automatic: false });
+	const binding = await rpc({ op: "bind", sessionId, ids: ["read", "write"], automatic: true });
+	assert.equal(binding.inferredWriteProtection, true);
+	const scope = {
+		bindingId: binding.bindingId,
+		turnEventId: "turn",
+		writeTarget: { location: "local", path: "note.md", source: "inferred" },
+	};
 	const result = await rpc({
 		op: "execute",
 		sessionId,
+		...scope,
 		approved: false,
-		call: { request_event_id: "event", call_id: "call", name: binding.tools[0].name, arguments: { path: "note.md" } },
+		call: { request_event_id: "event", call_id: "call", name: "kit_local_read", arguments: { path: "note.md" } },
 	});
-	assert.deepEqual(result, { is_error: false, output: marker });
+	assert.deepEqual(result, {
+		is_error: false,
+		output: marker,
+	});
+	const write = await rpc({
+		op: "execute",
+		sessionId,
+		...scope,
+		approved: false,
+		call: {
+			request_event_id: "write-event",
+			call_id: "write-call",
+			name: "kit_local_write",
+			arguments: { path: "note.md", content: "unapproved" },
+		},
+	});
+	assert.equal(write.is_error, true);
+	assert.equal(await readFile(join(temp, "note.md"), "utf8"), marker);
 	await rpc({ op: "disconnect" });
 	assert.ok((await iterator.next()).value?.includes(base));
 	assert.ok(codePattern.test((await iterator.next()).value));
-	process.stdout.write("独立安装包已通过连接、绑定、读取和断开验收。\n");
+	process.stdout.write("独立安装包已通过连接、绑定、读取、自动推断写入保护和断开验收。\n");
 } finally {
 	clearTimeout(timeout);
 	if (child.exitCode === null && !child.signalCode) {

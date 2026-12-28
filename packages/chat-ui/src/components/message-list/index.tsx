@@ -25,6 +25,7 @@ import {
 	useAnchorRailSync,
 } from "../message-anchor-rail/index.tsx";
 import messageAnchorRailStrings from "../message-anchor-rail/strings.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import messageListStrings, { type MessageListStrings } from "./strings.ts";
@@ -35,6 +36,39 @@ export { rowOffsets, windowSlice } from "./virtual.tsx";
 /** 锚点启用时从第一轮起对称留白，消息列和输入列不会因回合数变化横移。 */
 export function workspacePadding(anchorRail: boolean): string {
 	return anchorRail ? "px-4 md:px-6 lg:px-8" : "px-4 lg:px-6";
+}
+
+function historyHeight(content: HTMLElement | null) {
+	const header = content?.querySelector<HTMLElement>("[data-kit-history]");
+	return header?.nextElementSibling
+		? header.nextElementSibling.getBoundingClientRect().top - header.getBoundingClientRect().top
+		: 0;
+}
+
+function prependOffset(content: HTMLElement | null, index: number, offsets: readonly number[] | null) {
+	if (index <= 0) return 0;
+	if (offsets) return offsets[index] ?? 0;
+	const first = content?.firstElementChild;
+	const anchor = content?.children[index];
+	return anchor && first ? anchor.getBoundingClientRect().top - first.getBoundingClientRect().top : 0;
+}
+
+interface ListLayout {
+	firstId: string | undefined;
+	height: number;
+	headerHeight: number;
+	historyCursor?: string | null;
+}
+
+function historyShift(
+	previous: ListLayout,
+	oldFirst: number,
+	content: HTMLElement | null,
+	offsets: readonly number[] | null,
+	height: number,
+) {
+	const shift = prependOffset(content, oldFirst, offsets);
+	return shift > 0 ? shift - previous.headerHeight : height - previous.height;
 }
 
 function followMessageContent(viewport: HTMLElement, isEmpty: boolean) {
@@ -69,6 +103,8 @@ const SCALE_TOGGLE_LOCK_MS = 500;
  * 非分窗路径与整体渲染逐字节一致（Fragment 不产生额外 DOM），既有结构断言不受影响。 */
 function MessageRows({
 	messages,
+	processDisplay,
+	toolWaits,
 	virtual,
 	variant,
 	onArtifactDownload,
@@ -77,6 +113,8 @@ function MessageRows({
 	multiAgent,
 	skills,
 	mcpServers,
+	historyHeader,
+	renderMessageContent,
 	renderMessageHeader,
 	onRegenerate,
 	messageFeedback,
@@ -84,6 +122,8 @@ function MessageRows({
 }: {
 	messages: ChatMessage[];
 	virtual: VirtualRowsState;
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	variant: MessageProps["variant"];
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
@@ -92,6 +132,9 @@ function MessageRows({
 	skills?: string[];
 	mcpServers?: string[];
 	renderMessageHeader?: (message: ChatMessage) => ReactNode;
+	/** 第一行内的历史加载入口，随首行一起测量，不改变锚点索引。 */
+	historyHeader?: ReactNode;
+	renderMessageContent?: MessageProps["renderMessageContent"];
 	onRegenerate?: (message: ChatMessage) => void;
 	messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue;
 	onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void;
@@ -102,9 +145,11 @@ function MessageRows({
 		<>
 			{enabled && slice && slice.start > 0 ? <div aria-hidden="true" style={{ height: topPad }} /> : null}
 			{rows.map((message) => {
-				const row = (
+				const content = (
 					<Message
 						message={message}
+						processDisplay={processDisplay}
+						toolWaits={message === messages.at(-1) ? toolWaits : undefined}
 						variant={variant}
 						onArtifactDownload={onArtifactDownload}
 						onArtifactOpen={onArtifactOpen}
@@ -113,11 +158,21 @@ function MessageRows({
 						skills={skills}
 						mcpServers={mcpServers}
 						header={renderMessageHeader?.(message)}
+						renderMessageContent={renderMessageContent}
 						onRegenerate={onRegenerate ? () => onRegenerate(message) : undefined}
 						feedback={messageFeedback?.(message)}
 						onFeedbackChange={onFeedbackChange ? (value) => onFeedbackChange(message, value) : undefined}
 					/>
 				);
+				const row =
+					historyHeader && message.id === messages[0]?.id ? (
+						<div className="flex min-w-0 flex-col gap-4">
+							<div data-kit-history="">{historyHeader}</div>
+							{content}
+						</div>
+					) : (
+						content
+					);
 				if (!slice) return <Fragment key={message.id}>{row}</Fragment>;
 				return (
 					<MeasuredRow key={message.id} id={message.id} measureRow={measureRow}>
@@ -208,6 +263,8 @@ function BackToBottomButton({
 export interface MessageListRef {
 	/** 平滑回到底部（同回底按钮：缓动 + 退出输入缩放态）。 */
 	scrollToBottom: () => void;
+	/** 定位到当前审批区开头，不改变外部页面滚动位置。 */
+	scrollToApprovals: () => void;
 	/** dock 高度变化补偿（模型体验稿同款）：贴底时改为跟底，离底时按高度差反向补偿
 	 *  scrollTop 保持阅读位置；补偿标记的同步 scroll 事件不参与缩放态切换。 */
 	dockResized: (delta: number) => void;
@@ -218,6 +275,8 @@ function monotonicNow(): number {
 }
 
 interface MessageListProps {
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	messages: ChatMessage[];
 	/** workspace 将消息居中限制在阅读列内，并使用工作区消息样式。 */
 	variant?: MessageProps["variant"];
@@ -242,6 +301,7 @@ interface MessageListProps {
 	approvals?: ReactNode;
 	/** 在列表右缘显示回合锚点栏（Qoder 形态）；每条用户消息是一个回合。 */
 	anchorRail?: boolean;
+	firstTurnNumber?: number;
 	/** 子 Agent 卡（thread_created 分片）的实时状态源；省略时不渲染。 */
 	multiAgent?: ChatMultiAgent;
 	/** 长列表分窗渲染开关；false 时无论消息数都整体渲染（窄面板嵌入等特殊场景）。 */
@@ -252,6 +312,9 @@ interface MessageListProps {
 	mcpServers?: string[];
 	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；省略时助手操作行回落显示时间。 */
 	renderMessageHeader?: (message: ChatMessage) => ReactNode;
+	/** 第一行内的历史加载入口，随首行一起测量，不改变锚点索引。 */
+	historyHeader?: ReactNode;
+	renderMessageContent?: MessageProps["renderMessageContent"];
 	/** 重新生成回调；提供时助手操作条出现重新生成按钮（模型体验稿渐进入口）。 */
 	onRegenerate?: (message: ChatMessage) => void;
 	/** 反馈当前值（受控）；配合 onFeedbackChange 使用。 */
@@ -284,14 +347,19 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		scrollKey,
 		active = true,
 		historyCursor,
+		processDisplay,
+		toolWaits,
 		pending = false,
 		pendingLabel,
 		approvals,
 		anchorRail = false,
+		firstTurnNumber,
 		multiAgent,
 		virtualize = true,
 		skills,
 		mcpServers,
+		historyHeader,
+		renderMessageContent,
 		renderMessageHeader,
 		onRegenerate,
 		messageFeedback,
@@ -309,6 +377,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const isEmpty = messages.length === 0;
 	const viewportRef = useRef<HTMLElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
+	const approvalsRef = useRef<HTMLDivElement>(null);
 	const followingRef = useRef(true);
 	// 程序滚动最后写入的 scrollTop：区分「程序滚动」与「用户上滑」，缓动中间帧据此豁免判定。
 	const autoScrollTopRef = useRef(0);
@@ -461,11 +530,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		setScaleOnBlur(false);
 	}, [isEmpty]);
 	const previousScrollKeyRef = useRef(scrollKey);
-	const previousLayoutRef = useRef<{
-		firstId: string | undefined;
-		height: number;
-		historyCursor?: string | null;
-	} | null>(null);
+	const previousLayoutRef = useRef<ListLayout | null>(null);
 	// 每次渲染后处理消息内容变化，不使用 scrollIntoView，避免牵动外层页面。
 	useLayoutEffect(() => {
 		if (!active) return;
@@ -479,17 +544,31 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 			followingRef.current = true;
 		}
 		// 开场内容从顶部阅读；首条消息出现后恢复跟随到底部。
-		const historyPrepended =
-			historyCursor !== previous?.historyCursor ||
-			messages.findIndex((message) => message.id === previous?.firstId) > 0;
-		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
+		const oldFirst = messages.findIndex((message) => message.id === previous?.firstId);
+		const historyPrepended = !isEmpty && (historyCursor !== previous?.historyCursor || oldFirst > 0);
+		const content = contentRef.current;
+		const headerHeight = historyHeight(content);
+		previousLayoutRef.current = {
+			firstId: messages[0]?.id,
+			height: viewport.scrollHeight,
+			historyCursor,
+			headerHeight,
+		};
 		if (autoScroll && followingRef.current) {
 			followBottom();
 			return;
 		}
-		if (!isEmpty && previous && historyPrepended) {
-			// 向前分页只增加列表上方的内容，补偿新增高度，保留用户当前看到的消息。
-			viewport.scrollTop += viewport.scrollHeight - previous.height;
+		if (previous && historyPrepended && !scrollKeyChanged) {
+			// 翻页可能与尾部回复同时到达，只补偿原首条消息之前增加的高度。未挂载的行使用分窗偏移。
+			viewport.scrollTop += historyShift(
+				previous,
+				oldFirst,
+				content,
+				virtual.offsetsRef.current,
+				viewport.scrollHeight,
+			);
+			autoScrollTopRef.current = viewport.scrollTop;
+			virtual.handleScroll();
 		}
 		// 暂停时内容仍可能增长，按钮显隐要跟随实际距底，阅读位置保持原样。
 		syncAtBottom(viewport);
@@ -581,7 +660,22 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		},
 		[followBottom],
 	);
-	useImperativeHandle(ref, () => ({ scrollToBottom, dockResized }), [scrollToBottom, dockResized]);
+	const scrollToApprovals = useCallback(() => {
+		const viewport = viewportRef.current;
+		const target = approvalsRef.current;
+		if (!viewport || !target) return;
+		cancelScrollAnimation(scrollAnimRef);
+		viewport.scrollTop += target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 16;
+		autoScrollTopRef.current = viewport.scrollTop;
+		followingRef.current = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
+		syncAtBottom(viewport);
+		target.focus({ preventScroll: true });
+	}, [syncAtBottom]);
+	useImperativeHandle(ref, () => ({ scrollToBottom, scrollToApprovals, dockResized }), [
+		scrollToBottom,
+		scrollToApprovals,
+		dockResized,
+	]);
 
 	return (
 		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -632,6 +726,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 							key={scrollKey}
 							messages={messages}
 							virtual={virtual}
+							processDisplay={processDisplay}
+							toolWaits={toolWaits}
 							variant={variant}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}
@@ -640,6 +736,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 							skills={skills}
 							mcpServers={mcpServers}
 							renderMessageHeader={renderMessageHeader}
+							renderMessageContent={renderMessageContent}
+							historyHeader={historyHeader}
 							onRegenerate={onRegenerate}
 							messageFeedback={messageFeedback}
 							onFeedbackChange={onFeedbackChange}
@@ -653,7 +751,11 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 						strings={strings}
 					/>
 					{/* 底部淡出层会压进内容约一行：审批卡与生成指示必须整体清晰，加净空离开渐变区。 */}
-					{approvals ? <div className={variant === "workspace" ? "mb-6" : "my-2"}>{approvals}</div> : null}
+					{approvals ? (
+						<div ref={approvalsRef} tabIndex={-1} className={variant === "workspace" ? "mb-6" : "my-2"}>
+							{approvals}
+						</div>
+					) : null}
 					{pending ? (
 						<ProcessingIndicator className={variant === "workspace" ? "mb-6" : "my-2"} label={pendingLabel} />
 					) : null}
@@ -669,7 +771,12 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 				/>
 			) : null}
 			{hasAnchors ? (
-				<MessageAnchorRail items={anchorTurns} activeIndexes={activeAnchors} onSelect={jumpToAnchorTurn} />
+				<MessageAnchorRail
+					firstTurnNumber={firstTurnNumber}
+					items={anchorTurns}
+					activeIndexes={activeAnchors}
+					onSelect={jumpToAnchorTurn}
+				/>
 			) : null}
 			{scrollBottomButton ? (
 				<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />

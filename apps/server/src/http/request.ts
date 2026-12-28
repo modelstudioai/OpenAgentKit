@@ -102,6 +102,14 @@ export class KitRequest<Route extends RouteConfig = RouteConfig> {
 		return this.currentIdentity?.subjectId;
 	}
 
+	/** Worker 凭据不生成员工或管理员身份，具体令牌和撤销状态由派单服务按操作核验。 */
+	get workerToken(): string {
+		const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(this.header("authorization") ?? "")?.[1];
+		if (!token || this.raw.headersDistinct.authorization?.length !== 1)
+			throw new KitError("unauthorized", "缺少有效设备凭据");
+		return token;
+	}
+
 	get admin(): AdminIdentity {
 		if (!this.adminIdentity) throw new KitError("unauthorized", "缺少管理端令牌");
 		return this.adminIdentity;

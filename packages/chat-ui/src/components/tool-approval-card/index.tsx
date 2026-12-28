@@ -3,6 +3,7 @@ import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, ToolIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { paramSummary, serialize, writeDetails } from "./presentation.ts";
 import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings.ts";
 
 export interface ToolApprovalCardProps {
@@ -10,33 +11,12 @@ export interface ToolApprovalCardProps {
 	onDecision: (decision: ToolApprovalDecision) => Promise<void>;
 	onRefresh: () => Promise<void>;
 	onStop?: () => void;
+	onDenyAndDraft?: (approval: ChatToolApproval) => Promise<void>;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<ToolApprovalCardStrings>;
 }
 
-type Operation = "allow" | "deny" | "refresh";
-
-function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
-	try {
-		return JSON.stringify(value, null, 2) ?? strings.noParams;
-	} catch {
-		return strings.paramError;
-	}
-}
-
-/** 参数摘要：首个字符串参数的 key: value；多数场景无需展开即可判断。 */
-function paramSummary(args: unknown): string | undefined {
-	const truncate = (text: string) => {
-		const compact = text.replace(/\s+/g, " ").trim();
-		return compact.length > 40 ? `${compact.slice(0, 40)}…` : compact;
-	};
-	if (!args || typeof args !== "object" || Array.isArray(args))
-		return typeof args === "string" && args.trim() ? truncate(args) : undefined;
-	for (const [key, value] of Object.entries(args)) {
-		if (typeof value === "string" && value.length > 0) return `${key}: ${truncate(value)}`;
-	}
-	return undefined;
-}
+type Operation = "allow" | "deny" | "refresh" | "draft";
 
 /** 主操作只保留允许和拒绝，均为一步直提；不可恢复状态（submitting/submitted）不出任何按钮。 */
 function CardActions({
@@ -45,6 +25,7 @@ function CardActions({
 	operation,
 	onAllow,
 	onDeny,
+	onDraft,
 	onRefresh,
 	onStop,
 	strings,
@@ -54,6 +35,7 @@ function CardActions({
 	operation: Operation | null;
 	onAllow: () => void;
 	onDeny: () => void;
+	onDraft?: () => void;
 	onRefresh: () => Promise<void>;
 	onStop?: () => void;
 	strings: ToolApprovalCardStrings;
@@ -65,7 +47,17 @@ function CardActions({
 				<button type="button" onClick={onDeny} disabled={busy}>
 					{operation === "deny" ? strings.submitting : strings.deny}
 				</button>
-				<button type="button" className="kit-approval-primary" onClick={onAllow} disabled={busy}>
+				{onDraft && (
+					<button type="button" disabled={busy} onClick={onDraft}>
+						{operation === "draft" ? strings.submitting : strings.denyAndDraft}
+					</button>
+				)}
+				<button
+					type="button"
+					className="kit-approval-primary"
+					onClick={onAllow}
+					disabled={busy || approval.write_blocked}
+				>
 					{operation === "allow" ? strings.submitting : strings.allow}
 				</button>
 			</div>
@@ -82,6 +74,26 @@ function CardActions({
 			<button type="button" onClick={() => void onRefresh()} disabled={busy}>
 				{busy ? strings.refreshing : strings.refresh}
 			</button>
+		</div>
+	);
+}
+
+function WritePreview({ approval, strings }: { approval: ChatToolApproval; strings: ToolApprovalCardStrings }) {
+	const { path, content, target } = writeDetails(approval, strings);
+	return (
+		<div className="grid min-w-0 gap-1">
+			<p className="font-medium">{strings.cloudWrite}</p>
+			<code dir="ltr" className="whitespace-pre-wrap">
+				{path}
+			</code>
+			{target && (
+				<p className="text-[var(--kit-fg-muted)]">
+					{strings.guard[target.location]} {target.path}
+				</p>
+			)}
+			<pre className="max-h-[min(25dvh,12lh)] min-w-0 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]">
+				{content}
+			</pre>
 		</div>
 	);
 }
@@ -128,27 +140,67 @@ export function ToolApprovalCard(props: ToolApprovalCardProps) {
 	return <ApprovalRequest key={JSON.stringify([batch_id, call_id, request_event_id])} {...props} />;
 }
 
-function ApprovalRequest({ approval, onDecision, onRefresh, onStop, strings: stringsOverride }: ToolApprovalCardProps) {
-	const strings = resolveStrings(toolApprovalCardStrings, useKitLocale(), stringsOverride);
-	const [operation, setOperation] = useState<Operation | null>(null);
-	const [error, setError] = useState<"submitFailed" | "refreshFailed" | null>(null);
-	const parameters = useMemo(() => serialize(approval.arguments, strings), [approval.arguments, strings]);
+function ApprovalHeader({
+	approval,
+	name,
+	showStatus,
+	strings,
+}: {
+	approval: ChatToolApproval;
+	name: string;
+	showStatus: boolean;
+	strings: ToolApprovalCardStrings;
+}) {
 	const pending = approval.status === "pending";
-	const actionable = approval.actionable && pending && error === null;
 	const source = [
 		approval.server_label?.trim(),
 		approval.session_thread_id !== "thrd_main" && approval.session_thread_id,
 	]
 		.filter(Boolean)
 		.join(" · ");
+	return (
+		<div className="flex min-w-0 items-start gap-2">
+			<ToolIcon size={16} className="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
+			<div className="min-w-0 flex-1">
+				<p className="font-semibold text-[var(--kit-fg)]">{format(strings.request, { name })}</p>
+				<p className="text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
+					<span>{approval.tool_type || strings.unknownType}</span>
+					{source && ` · ${source}`}
+				</p>
+				{showStatus && (
+					<span role="status" className={pending ? "sr-only" : "block text-[var(--kit-fg-muted)]"}>
+						{strings.status[approval.status]}
+					</span>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function ApprovalRequest({
+	approval,
+	onDecision,
+	onRefresh,
+	onStop,
+	onDenyAndDraft,
+	strings: stringsOverride,
+}: ToolApprovalCardProps) {
+	const strings = resolveStrings(toolApprovalCardStrings, useKitLocale(), stringsOverride);
+	const [operation, setOperation] = useState<Operation | null>(null);
+	const [error, setError] = useState<"submitFailed" | "refreshFailed" | null>(null);
+	const parameters = useMemo(() => serialize(approval.arguments, strings), [approval.arguments, strings]);
+	const pending = approval.status === "pending";
+	const actionable = approval.actionable && pending && error === null;
 	const name = approval.name || strings.unknownTool;
 	const summary = paramSummary(approval.arguments);
-	const decide = async (result: "allow" | "deny") => {
-		if (operation || !actionable) return;
+	const cloudWrite = approval.tool_type === "builtin" && ["write", "edit"].includes(approval.name);
+	const decide = async (result: "allow" | "deny" | "draft") => {
+		if (operation || !actionable || (result === "allow" && approval.write_blocked)) return;
 		setOperation(result);
 		setError(null);
 		try {
-			await onDecision({ batch_id: approval.batch_id, call_id: approval.call_id, result });
+			if (result === "draft") await onDenyAndDraft?.(approval);
+			else await onDecision({ batch_id: approval.batch_id, call_id: approval.call_id, result });
 		} catch {
 			setError("submitFailed");
 		} finally {
@@ -172,22 +224,19 @@ function ApprovalRequest({ approval, onDecision, onRefresh, onStop, strings: str
 			aria-label={format(strings.aria, { name })}
 			className="grid min-w-0 gap-3 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] motion-safe:animate-[var(--kit-animate-in)] sm:p-4"
 		>
-			<div className="flex min-w-0 items-start gap-2">
-				<ToolIcon size={16} className="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
-				<div className="min-w-0 flex-1">
-					<p className="font-semibold text-[var(--kit-fg)]">{format(strings.request, { name })}</p>
-					<p className="text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
-						<span>{approval.tool_type || strings.unknownType}</span>
-						{source && " · " + source}
-					</p>
-					{(!pending || (actionable && !operation)) && (
-						<span role="status" className={pending ? "sr-only" : "block text-[var(--kit-fg-muted)]"}>
-							{strings.status[approval.status]}
-						</span>
-					)}
-				</div>
-			</div>
-			<ParameterPreview summary={summary} parameters={parameters} strings={strings} />
+			<ApprovalHeader
+				approval={approval}
+				name={name}
+				showStatus={!pending || (actionable && !operation)}
+				strings={strings}
+			/>
+			{approval.write_blocked && (
+				<p role="alert" className="text-[var(--kit-danger)]">
+					{strings.blocked}
+				</p>
+			)}
+			{cloudWrite && <WritePreview approval={approval} strings={strings} />}
+			<ParameterPreview summary={cloudWrite ? undefined : summary} parameters={parameters} strings={strings} />
 			{pending && !approval.actionable ? (
 				<p className="text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">{strings.notActionable}</p>
 			) : null}
@@ -197,11 +246,12 @@ function ApprovalRequest({ approval, onDecision, onRefresh, onStop, strings: str
 				operation={operation}
 				onAllow={() => void decide("allow")}
 				onDeny={() => void decide("deny")}
+				onDraft={cloudWrite && onDenyAndDraft ? () => void decide("draft") : undefined}
 				onRefresh={refresh}
 				onStop={onStop}
 				strings={strings}
 			/>
-			{error && (pending || approval.status === "uncertain" || approval.status === "stale") ? (
+			{error && ["pending", "uncertain", "stale"].includes(approval.status) ? (
 				<p role="alert" className="text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
 					{strings[error]}
 				</p>

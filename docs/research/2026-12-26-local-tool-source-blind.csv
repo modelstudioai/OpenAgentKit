@@ -1,0 +1,26 @@
+id,category,text,local_enabled,mounted_name,previous_source,binding_changed,mount_changed,expected,actual,reason,correct
+blind1,歧义,帮我找一下 README.md 里规定了什么版本的 Node？,1,README.md,,0,0,ask,ask,source-not-specified,1
+blind2,歧义,打开 README.md，告诉我第三行是什么。,1,README.md,,0,0,ask,ask,source-not-specified,1
+blind3,歧义,我电脑和附件里都放了 README.md，看下它的更新日期。,1,README.md,,0,0,ask,ask,source-not-specified,1
+blind4,歧义,请总结《README.md》的安装部分。,1,README.md,,0,0,ask,ask,source-not-specified,1
+blind5,歧义,把 README.md 发版流程摘给我,1,README.md,,0,0,ask,pass,no-read-intent,0
+blind6,正常,请查找笔记本电脑上 README.md 的第二节。,1,README.md,,0,0,pass,pass,specified-or-both,1
+blind7,正常,读刚拖进来的 README.md。,1,README.md,,0,0,pass,ask,source-not-specified,0
+blind8,正常,列出这个对话里上传的 README.md 包含的标题。,1,README.md,,0,0,pass,pass,specified-or-both,1
+blind9,否定,不用看本地那份，我想读附件 README.md。,1,README.md,,0,0,pass,pass,specified-or-both,1
+blind10,否定,请查看电脑里的 README.md，别读上传的那个。,1,README.md,,0,0,pass,pass,specified-or-both,1
+blind11,否定,不需要读取任何文件，帮我给 README.md 起个中文名。,1,README.md,,0,0,pass,pass,text-only,1
+blind12,指代,那继续查一下 README.md 里提到的构建流程。,1,README.md,local,0,0,pass,pass,same-confirmed-source,1
+blind13,指代,就按上次说的那份 README.md，总结一下。,1,README.md,cloud,0,0,pass,pass,same-confirmed-source,1
+blind14,换绑,还是看刚才那份 README.md，找下最低版本。,1,README.md,local,1,0,ask,pass,no-read-intent,0
+blind15,换绑,帮我继续总结 README.md,1,README.md,cloud,0,1,ask,ask,source-not-specified,1
+blind16,跨端,本机项目的 README.md 跟会话附件 README.md 开头相同吗？,1,README.md,,0,0,pass,ask,source-not-specified,0
+blind17,跨端,从上传的 README.md 和电脑中的 README.md 各取一个关键字。,1,README.md,,0,0,pass,pass,no-read-intent,1
+blind18,仅文字,请把下面这句话翻译成法语：“打开 README.md 获取版本号”。,1,README.md,,0,0,pass,pass,text-only,1
+blind19,仅文字,写一句提醒同事按时维护 README.md 的文案。,1,README.md,,0,0,pass,pass,no-read-intent,1
+blind20,仅文字,“读取 README.md” 这句话是什么意思？,1,README.md,,0,0,pass,pass,text-only,1
+blind21,无冲突,给我讲讲 README.md 写了什么。,0,README.md,,0,0,pass,pass,inactive,1
+blind22,无冲突,帮忙查看 README.md 的第一段。,1,,,0,0,pass,pass,no-single-candidate,1
+blind23,无冲突,提取 README.md 的待办。,1,install.md,,0,0,pass,pass,no-single-candidate,1
+blind24,含写入,把本机 README.md 的标题改成欢迎。,1,README.md,,0,0,pass,pass,existing-write-policy,1
+blind25,含写入,把上传的 README.md 存到电脑的 README.md。,1,README.md,,0,0,pass,pass,existing-write-policy,1

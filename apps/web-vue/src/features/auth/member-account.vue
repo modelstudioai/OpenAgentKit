@@ -10,6 +10,15 @@ const props = defineProps<{
 }>();
 const { t } = useTranslation("auth");
 const open = ref(false);
+const dismissed = ref(false);
+const trigger = ref<HTMLButtonElement>();
+
+function closePreference() {
+	// 选项仍持有焦点时，group-focus-within 会让已关闭的菜单继续显示。
+	dismissed.value = true;
+	open.value = false;
+	trigger.value?.focus({ preventScroll: true });
+}
 
 function logout() {
 	open.value = false;
@@ -28,13 +37,19 @@ const displayName = computed(() => {
 </script>
 
 <template>
-	<div class="group relative flex min-h-10 min-w-0 items-center justify-end">
+	<div
+		class="relative flex min-h-10 min-w-0 items-center justify-end"
+		:class="{ group: !dismissed }"
+		@pointerenter="dismissed = false"
+	>
 		<button
 			type="button"
+			ref="trigger"
+			data-testid="sidebar-user-trigger"
 			:aria-label="member ? t('accountAria', { name: displayName }) : t('accountInfo')"
 			:aria-expanded="open"
 			class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-			@click="open = !open"
+			@click="dismissed = false; open = !open"
 		>
 			<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="h-5 w-5">
 				<circle cx="12" cy="8" r="3.5" />
@@ -69,6 +84,7 @@ const displayName = computed(() => {
 				<div v-if="$slots.language" class="border-t border-[var(--kit-border-subtle)] pt-2">
 					<slot name="language" />
 				</div>
+				<slot name="processDisplay" :close="closePreference" />
 				<button
 					v-if="onSecurity"
 					type="button"

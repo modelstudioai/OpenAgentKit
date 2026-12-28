@@ -11,6 +11,7 @@ export interface Metrics {
 }
 
 const HELP: Record<string, string> = {
+	kit_function_output_total: "本机工具与澄清回填的排队、核验重查及结果次数",
 	kit_http_requests_total: "HTTP 请求数（按路由模板/方法/状态码）",
 	kit_http_request_errors_total: "5xx 与 4xx 请求数",
 	kit_rate_limited_total: "被限流拒绝的请求数",

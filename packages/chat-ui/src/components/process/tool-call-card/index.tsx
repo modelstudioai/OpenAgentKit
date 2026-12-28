@@ -51,11 +51,13 @@ const ToolValue = memo(function ToolValue({ label, text }: { label: string; text
 /** 工具调用时间线步骤：动词 + 操作对象预览；输入按设计稿带语言行（仅结构化 JSON 时显示）；输出按内容类型渲染。 */
 export function ToolCallCard({
 	part,
+	waitingLabel,
 	className,
 	contentMaxHeight,
 	strings: stringsOverride,
 }: {
 	part: ToolPart;
+	waitingLabel?: string;
 	/** 追加到卡片根节点（details）的工具类。 */
 	className?: string;
 	/** 展开内容区限高，透传 ProcessStep；不传用默认 max-h-80。 */
@@ -65,7 +67,7 @@ export function ToolCallCard({
 }) {
 	const strings = resolveStrings(toolCallCardStrings, useKitLocale(), stringsOverride);
 	const summaryStrings = useKitStrings(toolSummaryStrings);
-	const clarification = part.name === "kit_ask_user";
+	const clarification = part.name === "kit_ask_user" && !part.toolSource;
 	const state = part.status === "running" ? "running" : part.status === "error" ? "failed" : "done";
 	const ariaLabel = format(strings.aria, { name: part.name });
 	if (clarification) {
@@ -80,13 +82,15 @@ export function ToolCallCard({
 		);
 	}
 	const { verb, badge } = toolSummary(part, summaryStrings);
+	const source = part.toolSource ? { kind: part.toolSource, label: summaryStrings.source[part.toolSource] } : undefined;
 	return (
 		<ProcessStep
 			ariaLabel={ariaLabel}
 			verb={verb}
+			source={source}
 			preview={badge}
-			status={strings.status[part.status]}
-			state={state}
+			status={waitingLabel ?? strings.status[part.status]}
+			state={waitingLabel ? "idle" : state}
 			className={className}
 			contentMaxHeight={contentMaxHeight}
 		>

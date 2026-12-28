@@ -4,7 +4,7 @@ import { fixture } from "./helpers/yaml-draft.ts";
 
 const read = {
 	type: "function" as const,
-	name: "kit_local_read",
+	name: "kit_local_mcp_demo",
 	description: "读取文件",
 	parameters: { type: "object" },
 };
@@ -32,7 +32,7 @@ it("新发布的 Agent 按本轮授权清单调用本机，断连停止后可重
 	const { session_id: id } = await gateway.createSession({ agentId });
 	const state = () => sessions.localTools(id);
 	const start = async () => {
-		await gateway.sendMessage(id, { text: "请用本地工具读取工作目录里的 note.md，原样回复第一行" });
+		await gateway.sendMessage(id, { text: 'kit_local_mcp_demo {"path":"note.md"}' });
 		const { mode, pending } = await state();
 		expect(mode).toBe("preset");
 		expect(pending).toMatchObject([{ name: "kit_local_catalog", arguments: {} }]);
@@ -55,7 +55,7 @@ it("新发布的 Agent 按本轮授权清单调用本机，断连停止后可重
 	expect(pending).toMatchObject([
 		{
 			name: "kit_local_call",
-			arguments: { name: "kit_local_read", arguments: { path: "note.md" } },
+			arguments: { name: "kit_local_mcp_demo", arguments: { path: "note.md" } },
 		},
 	]);
 	const call = pending[0]!;
@@ -71,4 +71,15 @@ it("新发布的 Agent 按本轮授权清单调用本机，断连停止后可重
 	await respond(next, "note.md 第一行");
 	await vi.waitFor(async () => expect((await gateway.getSession(id))?.status).toBe("idle"));
 	expect((await state()).pending).toEqual([]);
+});
+
+it("文件读取无需先查清单，直接向本机请求路径", async () => {
+	const { services, publishAgent } = await fixture();
+	const { agentId } = await publishAgent();
+	const { session_id: id } = await services.gateway.createSession({ agentId });
+	await services.gateway.sendMessage(id, { text: "读取本机 note.md" });
+	expect((await services.sessions.localTools(id)).pending).toMatchObject([
+		{ name: "kit_local_read", arguments: { path: "note.md" } },
+	]);
+	await services.gateway.interrupt(id);
 });

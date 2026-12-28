@@ -1,4 +1,5 @@
 import {
+	clarificationFunction,
 	kitLocalFunctions,
 	ProjectAgentMultiagentSchema,
 	RemoteAgentVersionDetailSchema,
@@ -88,6 +89,52 @@ describe("远端 Agent 列表的 SDK HTTP 契约", () => {
 });
 
 describe("远端 Agent 历史版本的 SDK HTTP 契约", () => {
+	it.each([2, 9])("投影 %i 项受管入口时保留旧说明、澄清工具和原始排列，不补齐旧版本", async (count) => {
+		const local = kitLocalFunctions()
+			.slice(0, count)
+			.map((item) => ({ ...item, description: "历史工具说明" }));
+		const builtin = { type: "builtin_toolkit", configs: [{ name: "read", enabled: true }] };
+		const tools = [
+			local[1],
+			builtin,
+			{ ...clarificationFunction(), description: "历史澄清说明" },
+			local[0],
+			...local.slice(2).reverse(),
+		];
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, config: { tools } }));
+		const detail = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+		expect(detail?.configuration.tools).toEqual(tools);
+		expect(detail?.redacted_fields).toBeUndefined();
+	});
+	it("九项缺失、重名或附加未知字段时不能用公开 Schema 覆盖同名声明", async () => {
+		const local = kitLocalFunctions();
+		for (const tools of [
+			local.slice(0, -1),
+			[...local, local[3]],
+			local.map((item, index) => (index === 2 ? { ...item, extension: "custom" } : item)),
+		]) {
+			setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools }));
+			const detail = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+			expect(detail?.redacted_fields).toContain("tools");
+			expect(detail?.configuration.tools).toMatchObject([
+				{},
+				{ parameters: { properties: { arguments: "[redacted]" } } },
+				...tools.slice(2).map(() => ({})),
+			]);
+		}
+	});
+	it("历史工具说明和同名异构的澄清函数保持脱敏标记", async () => {
+		const [first, ...rest] = kitLocalFunctions();
+		const tools = [
+			{ ...first, description: "https://host.example/path?token=do-not-display" },
+			...rest,
+			{ ...clarificationFunction(), headers: { authorization: "do-not-display" } },
+		];
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools }));
+		const detail = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+		expect(detail?.redacted_fields).toContain("tools");
+		expect(JSON.stringify(detail)).not.toContain("do-not-display");
+	});
 	it("仅为完整的受管入口重建公开参数，普通工具与同名异构工具的 arguments 仍脱敏", async () => {
 		const tools = kitLocalFunctions();
 		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools }));

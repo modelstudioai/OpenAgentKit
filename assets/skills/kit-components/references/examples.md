@@ -479,6 +479,13 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 				skills={skills}
 				multiAgent={chat.multiAgent}
 				scrollKey={sessionId}
+				renderDockAction={({ atBottom, scrollToApprovals }) =>
+					!atBottom && chat.approvals.length ? (
+						<button type="button" onClick={scrollToApprovals}>
+							查看待确认项
+						</button>
+					) : undefined
+				}
 				turnRunning={chat.turnRunning}
 				canSend={chat.canSend}
 				onSend={async (text, selectedSkills) => {
@@ -922,7 +929,9 @@ export function GeneralComponents(props: GeneralComponentsProps) {
 					</aside>
 				)}
 			>
+				{/* 可选简洁模式，省略 processDisplay 时沿用详细时间线。 */}
 				<Chat
+					processDisplay="compact"
 					variant="workspace"
 					messages={props.messages}
 					multiAgent={props.multiAgent}

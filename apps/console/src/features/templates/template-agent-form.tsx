@@ -7,6 +7,7 @@ import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { getAdminClient } from "../../lib/api.ts";
 import { localizedValidationMessage } from "../../lib/validation-message.ts";
+import { managedAgentTools } from "./agent-version-configuration.ts";
 import { AgentVersionConfigurationView } from "./agent-version-configuration-view.tsx";
 import { MANAGED_AGENT_MODELS } from "./managed-agent-models.ts";
 import { TemplateAgentCapabilities } from "./template-agent-capability-picker.tsx";
@@ -101,7 +102,9 @@ function useAgentForm({ selected, detail, ref, onPendingChange, onStateChange }:
 	const resources = useTemplateResourceDraft();
 	const project = useTemplateDraftProject("agent-inline", false);
 	const inputs = useRef<Partial<Record<FieldName, { focus: () => void } | null>>>({});
-	const dirty = agentFormDraftChanged(initial.draft, draft);
+	// 升级只影响当前页的草稿选择，保存仍走已有的创建副本和发布确认流程。
+	const [upgrade, setUpgrade] = useState(false);
+	const dirty = upgrade || agentFormDraftChanged(initial.draft, draft);
 	const valid =
 		!initial.error &&
 		mcpDraftErrors(draft.mcpServers).size === 0 &&
@@ -172,6 +175,8 @@ function useAgentForm({ selected, detail, ref, onPendingChange, onStateChange }:
 		project,
 		inputs,
 		dirty,
+		upgrade,
+		setUpgrade,
 		editable,
 		prepareProject,
 		save,
@@ -183,7 +188,8 @@ export function TemplateAgentForm(props: Props) {
 	const { t } = useTranslation("templates");
 	const { selected, version } = props;
 	const model = useAgentForm(props);
-	const { identity, initial, save, project, prepareProject, dirty } = model;
+	const { identity, initial, save, project, prepareProject, dirty, upgrade, setUpgrade } = model;
+	const toolStatus = useMemo(() => managedAgentTools(props.detail?.configuration.tools).status, [props.detail]);
 	if (initial.error && props.detail)
 		return (
 			<div className={styles.pageStack}>
@@ -221,6 +227,24 @@ export function TemplateAgentForm(props: Props) {
 						action={
 							<Button size="small" onClick={() => void identity.refresh()}>
 								{t("retry")}
+							</Button>
+						}
+					/>
+				) : null}
+				{selected && !selected.local && toolStatus && toolStatus !== "current" ? (
+					<Alert
+						type="info"
+						showIcon
+						message={t(`agent.managedTools.${toolStatus}`)}
+						description={t("agent.managedTools.copyHint")}
+						action={
+							<Button
+								size="small"
+								disabled={!model.editable || model.busy}
+								aria-pressed={upgrade}
+								onClick={() => setUpgrade(!upgrade)}
+							>
+								{t(upgrade ? "agent.managedTools.cancelUpgrade" : "agent.managedTools.upgrade")}
 							</Button>
 						}
 					/>

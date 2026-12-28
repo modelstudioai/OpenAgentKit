@@ -1,6 +1,4 @@
 import {
-	isKitLocalToolPair,
-	kitLocalFunctions,
 	type ProjectAgentCreateInput,
 	ProjectAgentCreateInputSchema,
 	ProjectAgentMultiagentSchema,
@@ -8,7 +6,7 @@ import {
 	RemoteSkillReferenceSchema,
 } from "@openagentkit/sdk/protocol";
 import i18n from "i18next";
-import { configObject } from "./agent-version-configuration.ts";
+import { configObject, managedAgentTools } from "./agent-version-configuration.ts";
 import type { AgentCapabilities } from "./template-agent-capability-picker.tsx";
 import {
 	AgentCopyError,
@@ -108,27 +106,24 @@ function builtinConfiguration(
 	};
 }
 
-const managedNames = new Set(kitLocalFunctions().map((tool) => tool.name));
-
-/** 发布时由 Kit 补齐受管入口。保留原始索引，以便准确指出同名冲突和无法复制的自定义工具。 */
-function managedFunctions(tools: unknown[]) {
-	const pair = tools.filter((tool) => {
-		const { type, name } = configObject(tool);
-		return type === "function" && typeof name === "string" && managedNames.has(name);
-	});
-	return isKitLocalToolPair(pair) ? pair : [];
+/** 只在生成副本时略过完整的受管声明。按原数组遍历，保留差错位置。 */
+function* copyableTools(value: unknown[]) {
+	const { managed, conflicts } = managedAgentTools(value);
+	for (const [index, raw] of value.entries()) {
+		if (managed.has(raw)) continue;
+		const path = `tools[${index}]`;
+		if (conflicts.has(raw))
+			rejectAgentCopy(`${path}.type`, i18n.getFixedT(null, "templates")("agent.copy.unsupportedToolType"));
+		yield { path, group: configObject(raw) };
+	}
 }
 
 function toolsFromConfiguration(value: unknown): ProjectAgentCreateInput["tools"] {
 	const t = i18n.getFixedT(null, "templates");
 	if (value == null) return undefined;
 	if (!Array.isArray(value)) return parseAgentCopy(ProjectAgentCreateInputSchema.shape.tools.safeParse(value), "tools");
-	const managed = managedFunctions(value);
 	const result: NonNullable<ProjectAgentCreateInput["tools"]> = { builtin: [], mcp: [] };
-	for (const [index, raw] of value.entries()) {
-		if (managed.includes(raw)) continue;
-		const path = `tools[${index}]`;
-		const group = configObject(raw);
+	for (const { path, group } of copyableTools(value)) {
 		const defaults = configObject(group.default_config ?? group.defaultConfig);
 		const defaultsPath = `${path}.${group.default_config == null && group.defaultConfig != null ? "defaultConfig" : "default_config"}`;
 		const configs = list(group.configs).map(configObject);

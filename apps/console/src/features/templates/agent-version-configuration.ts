@@ -1,8 +1,49 @@
+import {
+	clarificationFunction,
+	isClarificationFunction,
+	isCurrentClarificationFunction,
+	isKitLocalToolPair,
+	isKitLocalToolSet,
+	isKitLocalToolSetShape,
+	kitLocalFunctions,
+} from "@openagentkit/sdk/protocol";
 import i18n from "i18next";
 
 /** 历史快照的只读展示适配：兼容 Provider 工具集与 Kit 声明形状，不修改保存配置。 */
 export function configObject(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+const localNames = new Set(kitLocalFunctions().map(({ name }) => name));
+const ask = clarificationFunction();
+
+/** 详情和复制共用识别规则。旧说明可以升级，缺项、重名或参数变化的声明不能静默丢弃。 */
+export function managedAgentTools(value: unknown) {
+	const tools: unknown[] = Array.isArray(value) ? value : [];
+	const local = tools.filter((item) => {
+		const { name } = configObject(item);
+		return typeof name === "string" && localNames.has(name);
+	});
+	const questions = tools.filter((item) => configObject(item).name === ask.name);
+	const question = configObject(questions[0]);
+	// 旧会话允许用宽松校验回答问题。另存时还须确保不会丢弃扩展字段或自定义审批策略。
+	const copyAsk =
+		questions.length === 1 &&
+		isClarificationFunction(question) &&
+		typeof question.description === "string" &&
+		!!question.description.trim() &&
+		Object.keys(question).every((key) => Object.hasOwn(ask, key));
+	const pair = isKitLocalToolPair(local);
+	const complete = isKitLocalToolSetShape(local);
+	const managed = new Set([...(pair || complete ? local : []), ...(copyAsk ? questions : [])]);
+	const conflicts = new Set([...local, ...questions].filter((tool) => !managed.has(tool)));
+	let status: "legacy" | "descriptions" | "current" | undefined;
+	if (!conflicts.size && managed.size) {
+		if (!complete || !copyAsk) status = "legacy";
+		else if (isKitLocalToolSet(local) && isCurrentClarificationFunction(question)) status = "current";
+		else status = "descriptions";
+	}
+	return { managed, conflicts, status };
 }
 
 export function configText(value: unknown): string | undefined {
@@ -40,11 +81,18 @@ export interface VersionTool {
 export interface VersionToolkit {
 	id: string;
 	title: string;
-	kind: "builtin" | "mcp" | "other";
+	kind: "builtin" | "mcp" | "function" | "other";
+	description?: string;
 	serverId?: string;
 	defaultEnabled?: boolean;
 	defaultPermission: string;
 	tools: VersionTool[];
+}
+
+function toolkitKind(type: unknown): VersionToolkit["kind"] {
+	if (type === "builtin_toolkit") return "builtin";
+	if (type === "mcp_toolkit") return "mcp";
+	return type === "function" ? "function" : "other";
 }
 
 function toolkit(value: unknown, id: string, fallbackPolicy?: unknown): VersionToolkit {
@@ -52,7 +100,7 @@ function toolkit(value: unknown, id: string, fallbackPolicy?: unknown): VersionT
 	const item = configObject(value);
 	const defaults = configObject(item.default_config ?? item.defaultConfig);
 	const serverId = configText(item.mcp_server_name ?? item.mcpServerName);
-	const kind = item.type === "builtin_toolkit" ? "builtin" : item.type === "mcp_toolkit" ? "mcp" : "other";
+	const kind = toolkitKind(item.type);
 	const defaultEnabled = typeof defaults.enabled === "boolean" ? defaults.enabled : undefined;
 	const defaultPermission = permissionLabel(policyOf(defaults) ?? fallbackPolicy);
 	const tools = new Map<string, VersionTool>();
@@ -72,6 +120,7 @@ function toolkit(value: unknown, id: string, fallbackPolicy?: unknown): VersionT
 	return {
 		id,
 		kind,
+		...(kind === "function" && { description: configText(item.description) }),
 		serverId,
 		title:
 			kind === "builtin" ? t("agent.config.builtin") : (serverId ?? configText(item.name) ?? t("agent.config.toolkit")),

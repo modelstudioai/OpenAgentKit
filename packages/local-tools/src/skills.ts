@@ -53,14 +53,15 @@ async function skill(
 ): Promise<Tool> {
 	const meta = await metadata(root);
 	const source = sourceLabel(origin);
-	const label = privacy.clean(meta.name || basename(root), 100);
+	const label = privacy.clean(meta.name?.trim() || basename(root), 100);
 	const qualified = `${label}（${source}）`;
 	const id = `skill:${source}:${basename(root)}`;
-	const description = privacy.clean(meta.description || "读取本地 Skill 使用说明及相对引用。", 512);
+	const summary = privacy.clean(meta.description?.trim() || "", 512);
+	const description = summary || "读取本地 Skill 使用说明及相对引用。";
 	const folder = new Folder(root, denied);
 	const read = action(
 		toolName("skill_read", id),
-		`${qualified}：${description}。先读取 SKILL.md，再按需读取相对路径引用。`,
+		`本机 Skill ${qualified}。${summary ? `${summary}\n` : ""}传 {} 读取 SKILL.md，按需用 path 读取相对引用，再按说明使用已授权的工具。`,
 		z.strictObject({ path: z.string().min(1).max(1024).optional() }),
 		async ({ path }, signal) => success(await folder.text(path ?? "SKILL.md", signal)),
 	);
@@ -74,7 +75,7 @@ async function skill(
 		actions.push(
 			action(
 				toolName("skill_run", id),
-				`运行 ${qualified} 的 scripts/ 目录下的脚本，工作目录为当前工作区。`,
+				`本机 Skill ${qualified}。按 SKILL.md 的说明运行 scripts/ 下的脚本，工作目录为当前工作区。`,
 				z.strictObject({
 					path: z.string().startsWith("scripts/").max(1024),
 					args: z.array(z.string().max(2048)).max(64).optional(),
@@ -93,7 +94,7 @@ async function skill(
 		id,
 		label: qualified,
 		title: label,
-		summary: meta.description ? description : "",
+		summary,
 		...origin,
 		description,
 		kind: "skill",

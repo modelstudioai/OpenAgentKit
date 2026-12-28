@@ -230,7 +230,7 @@ it("折叠的工具保留 JSON 原文，首次展开才创建高亮节点，追�
 	const root = await mount([snapshot('{"rows":1}')]);
 	const step = document.querySelector<HTMLDetailsElement>("details details");
 	if (!step) throw new Error("missing tool step");
-	expect(step.querySelector("code")?.textContent).toBe('{"rows":1}');
+	expect(step.querySelector("code")?.textContent).toBe('{\n  "rows": 1\n}');
 	expect(step.querySelector("code span")).toBeNull();
 	await act(async () => {
 		step.open = true;
@@ -239,5 +239,92 @@ it("折叠的工具保留 JSON 原文，首次展开才创建高亮节点，追�
 	expect(step.querySelector("code span")).not.toBeNull();
 	await update(root, [snapshot('{"rows":2}')]);
 	expect(step.open).toBe(true);
-	expect(step.querySelector("code")?.textContent).toBe('{"rows":2}');
+	expect(step.querySelector("code")?.textContent).toBe('{\n  "rows": 2\n}');
+});
+
+it("离开底部后显式定位到长审批区开头，不触发审批", async () => {
+	const ref = createRef<MessageListRef>();
+	const { root, viewport } = await mountPinned([message("a")], { ref });
+	const approve = vi.fn();
+	await act(async () =>
+		root.render(
+			<MessageList
+				ref={ref}
+				messages={[message("a")]}
+				approvals={
+					<button type="button" onClick={approve}>
+						同意
+					</button>
+				}
+			/>,
+		),
+	);
+	await scroll(viewport, 50);
+	const target = viewport.querySelector<HTMLElement>('[tabindex="-1"]')!;
+	vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: 600 } as DOMRect);
+	await act(async () => ref.current?.scrollToApprovals());
+	expect(viewport.scrollTop).toBe(634);
+	expect(document.activeElement).toBe(target);
+	expect(approve).not.toHaveBeenCalled();
+});
+
+it("翻页与尾部增量合并时只补偿前置消息高度", async () => {
+	const { root, viewport } = await mountPinned([message("b"), message("c")]);
+	await scroll(viewport, 400);
+	const rect = HTMLElement.prototype.getBoundingClientRect;
+	const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+		const isAnchor = this.parentElement === viewport.firstElementChild && this.textContent?.includes("消息正文 b");
+		return { ...rect.call(this), top: isAnchor ? 160 : 0 } as DOMRect;
+	});
+	// 同一轮提交新增顶部 160px、底部 300px。
+	Object.defineProperty(viewport, "scrollHeight", { value: 2460, configurable: true });
+	await update(root, [message("a"), message("b"), message("c"), message("d")]);
+	spy.mockRestore();
+	expect(viewport.scrollTop).toBe(560);
+});
+
+it("从 24 增长到 25 条时，已占据真实高度的历史行不重复补偿", async () => {
+	const callbacks = new Set<() => void>();
+	class Sizes {
+		rows = new Set<HTMLElement>();
+		constructor(notify: ResizeObserverCallback) {
+			callbacks.add(() =>
+				notify(
+					[...this.rows].map((target) => ({ target }) as unknown as ResizeObserverEntry),
+					this as unknown as ResizeObserver,
+				),
+			);
+		}
+		observe(el: HTMLElement) {
+			this.rows.add(el);
+		}
+		unobserve(el: HTMLElement) {
+			this.rows.delete(el);
+		}
+		disconnect() {
+			this.rows.clear();
+		}
+	}
+	vi.stubGlobal("ResizeObserver", Sizes);
+	const size = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+	const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+		this: HTMLElement,
+	) {
+		const top = Number(this.dataset.kitVirtualId ?? 8) * 100 - 800;
+		return { top, bottom: top + 100 } as DOMRect;
+	});
+	try {
+		const items = Array.from({ length: 24 }, (_, i) => message(String(i)));
+		const { root, viewport } = await mountPinned(items);
+		await scroll(viewport, 800);
+		await update(root, [...items, message("24")]);
+		await act(async () => {
+			for (const notify of callbacks) notify();
+		});
+		expect(viewport.scrollTop).toBe(800);
+	} finally {
+		size.mockRestore();
+		rect.mockRestore();
+		vi.unstubAllGlobals();
+	}
 });

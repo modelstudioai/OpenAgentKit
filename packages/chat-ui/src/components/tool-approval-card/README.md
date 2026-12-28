@@ -13,6 +13,7 @@
 | --- | --- | --- | --- | --- |
 | `approval` | `ChatToolApproval` | 是 | — | 当前请求、实际参数、可操作性与状态，来自 hooks |
 | `onDecision` | `(decision: ToolApprovalDecision) => Promise<void>` | 是 | — | 提交允许或拒绝，失败后提示刷新状态 |
+| `onDenyAndDraft` | `(approval: ChatToolApproval) => Promise<void>` | 否 | — | 云端文件写入时可用。由宿主提交拒绝，核实拒绝和本轮结束后再预填可编辑的本机任务草稿，不自动发送 |
 | `onRefresh` | `() => Promise<void>` | 是 | — | 重新查询审批结果与有效待办 |
 | `onStop` | `(() => void)` | 否 | — | 中断整个执行，独立于拒绝单个工具；仅在卡片不可操作时显示「停止执行」 |
 
