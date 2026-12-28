@@ -1,10 +1,11 @@
 import { Controller, Inject } from "@nestjs/common";
 import { KitError } from "@openagentkit/sdk/protocol";
-import type { ServerConfig } from "../../config.ts";
+import type { BailianCredentials, ServerConfig } from "../../config.ts";
 import { workspaceBaseUrl } from "../../gateway/bailian/bailian-rest.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
+import { ProviderSettingsService } from "../../service/shared/provider-settings.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import {
 	probeWebhookEndpoint,
@@ -72,11 +73,11 @@ const postWebhookTestRoute = defineRoute({
 	},
 });
 
-function viewOf(config: ServerConfig): WebhookSettingsView {
+function viewOf(config: ServerConfig, credentials: BailianCredentials | undefined): WebhookSettingsView {
 	const publicUrl = config.webhookPublicUrl;
 	if (!publicUrl || !config.sessionMessageSync) return { status: "unconfigured", ...(publicUrl ? { publicUrl } : {}) };
 	const callbackUrl = webhookCallbackUrl(publicUrl);
-	const serviceUrl = config.bailian ? workspaceBaseUrl(config.bailian) : "";
+	const serviceUrl = credentials ? workspaceBaseUrl(credentials) : "";
 	const stored = readWebhookSettings(config.dataDir, callbackUrl, serviceUrl);
 	const sameEndpoint = stored.callbackUrl === callbackUrl;
 	return {
@@ -89,25 +90,32 @@ function viewOf(config: ServerConfig): WebhookSettingsView {
 	};
 }
 
-function assertWebhookTestable(config: ServerConfig) {
-	if (config.resolvedGateway === "mock") {
+function assertWebhookTestable(
+	config: ServerConfig,
+	gatewayMode: "sdk" | "mock",
+	credentials: BailianCredentials | undefined,
+) {
+	if (gatewayMode === "mock") {
 		throw new KitError("conflict", "Mock 网关未启用云端回调，不能测试");
 	}
 	if (config.sessionMessageSyncMode !== "webhook" || !config.sessionMessageSync) {
 		throw new KitError("conflict", "当前未启用回调同步，不能测试");
 	}
-	if (!config.bailian) throw new KitError("conflict", "未配置百炼凭据，不能测试回调");
+	if (!credentials) throw new KitError("conflict", "未配置百炼凭据，不能测试回调");
 	if (!config.webhookPublicUrl?.trim()) throw new KitError("conflict", "尚未配置回调公网地址");
 }
 
 /** 管理端只展示环境变量里的回调地址。签名密钥只留在数据目录，响应里不出现。 */
 @Controller()
 export class AdminWebhookController {
-	constructor(@Inject(KIT_CONFIG) private readonly config: ServerConfig) {}
+	constructor(
+		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
+		@Inject(ProviderSettingsService) private readonly providerSettings: ProviderSettingsService,
+	) {}
 
 	@KitRoute(getWebhookRoute)
 	getWebhook(@KitInput() request: KitRequest<typeof getWebhookRoute>) {
-		return request.json({ data: viewOf(this.config) }, 200);
+		return request.json({ data: viewOf(this.config, this.providerSettings.activeCredentials()) }, 200);
 	}
 
 	@KitRoute(putWebhookRoute)
@@ -117,12 +125,13 @@ export class AdminWebhookController {
 
 	@KitRoute(postWebhookTestRoute)
 	async postWebhookTest(@KitInput() request: KitRequest<typeof postWebhookTestRoute>) {
-		assertWebhookTestable(this.config);
+		const credentials = this.providerSettings.activeCredentials();
+		assertWebhookTestable(this.config, this.providerSettings.gatewayMode(), credentials);
 		try {
 			const data = await probeWebhookEndpoint({
 				dataDir: this.config.dataDir,
 				publicUrl: this.config.webhookPublicUrl ?? "",
-				credentials: this.config.bailian!,
+				credentials: credentials!,
 			});
 			return request.json({ data }, 200);
 		} catch (error) {

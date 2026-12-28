@@ -17,6 +17,8 @@ const agentActions = [
 	"catalog.list",
 	"catalog.unlist",
 	"branding.update",
+	"provider_settings.update",
+	"provider_settings.reset",
 ];
 const accessActions = ["agent_access.update", "groups.members.update", "members.groups.update", "groups.delete"];
 const storedActions = new Set([

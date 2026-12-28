@@ -27,6 +27,7 @@ import { AdminMetricsController } from "../controller/admin/admin-metrics.ts";
 import { AdminOperationsController } from "../controller/admin/admin-operations.ts";
 import { AdminPresetPacksController } from "../controller/admin/admin-preset-packs.ts";
 import { AdminProviderController } from "../controller/admin/admin-provider.ts";
+import { AdminProviderSettingsController } from "../controller/admin/admin-provider-settings.ts";
 import { AdminQuotaController } from "../controller/admin/admin-quota.ts";
 import { AdminRemoteSkillsController } from "../controller/admin/admin-remote-skills.ts";
 import { AdminResourceDraftsController } from "../controller/admin/admin-resource-drafts.ts";
@@ -94,6 +95,7 @@ const adminControllers = [
 	AdminCatalogController,
 	AdminAgentAccessController,
 	AdminProviderController,
+	AdminProviderSettingsController,
 	AdminOperationsController,
 	AdminMetricsController,
 	AdminEvalController,

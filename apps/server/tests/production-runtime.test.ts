@@ -148,8 +148,12 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(156);
-			expect(expected).toHaveLength(190);
+			expect(Object.keys(baseline.paths)).toHaveLength(158);
+			expect(expected).toHaveLength(194);
+			expect(expected).toContain("get /api/admin/provider/settings");
+			expect(expected).toContain("put /api/admin/provider/settings");
+			expect(expected).toContain("delete /api/admin/provider/settings");
+			expect(expected).toContain("post /api/admin/provider/settings/test");
 			expect(expected).toContain("get /api/kit/sessions/:sessionId/local-tools");
 			expect(expected).not.toContain("put /api/kit/sessions/:sessionId/local-tools");
 			expect(expected).toContain("post /api/kit/sessions/:sessionId/local-tools/outputs");
