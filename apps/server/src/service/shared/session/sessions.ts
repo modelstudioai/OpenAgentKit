@@ -257,13 +257,17 @@ export class SessionService {
 					requested.filter((f) => !boundIds.has(f.file_id)),
 				);
 				const send = () => this.gateway.sendMessage(sessionId, sendInput);
+				this.streams.beginSend(sessionId, rest.clientMessageId, knownUserIds);
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
 					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, send, authorize),
 					bound,
 					authorize,
-				);
+				).catch((error: unknown) => {
+					this.streams.cancelSend(sessionId);
+					throw error;
+				});
 				this.streams.acceptTurn(sessionId, {
 					eventIds: result.event_ids,
 					previousStatus,
