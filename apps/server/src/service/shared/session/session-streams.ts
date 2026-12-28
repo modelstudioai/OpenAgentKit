@@ -5,6 +5,7 @@ import {
 	type SessionEvent,
 	type SseFrame,
 	sessionStatusOf,
+	stableEventId,
 	threadIdOf,
 } from "@openagentkit/sdk/protocol";
 import { sessionEventError } from "../../../gateway/shared/session-event-error.ts";
@@ -191,6 +192,8 @@ export interface SessionStreamsOptions {
 export class SessionStreams {
 	private readonly pumps = new Map<string, SessionPump>();
 	private readonly turns = new Map<string, AcceptedTurn>();
+	/** HTTP 回执尚未返回的在途发送：Provider 的用户回显可能先到，据此给回显补 client_message_id。 */
+	private readonly pendingSends = new Map<string, { clientMessageId: string; knownUserIds: ReadonlySet<string> }>();
 
 	constructor(
 		private readonly gateway: ProviderGateway,
@@ -204,10 +207,22 @@ export class SessionStreams {
 	close() {
 		for (const pump of this.pumps.values()) this.stop(pump);
 		this.turns.clear();
+		this.pendingSends.clear();
+	}
+
+	/** 发送前登记本次 client_message_id，供早于 HTTP 回执到达的用户回显打标。 */
+	beginSend(sessionId: string, clientMessageId: string | undefined, knownUserIds: ReadonlySet<string>) {
+		if (clientMessageId) this.pendingSends.set(sessionId, { clientMessageId, knownUserIds });
+	}
+
+	/** 发送失败时撤销在途登记，避免后续其他来源的用户消息被误打标。 */
+	cancelSend(sessionId: string) {
+		this.pendingSends.delete(sessionId);
 	}
 
 	/** 受理一笔新回合：pending turn 在 Provider 回显和终态证据到达前保持 running。 */
 	acceptTurn(sessionId: string, turn: AcceptedTurn) {
+		this.pendingSends.delete(sessionId);
 		this.turns.set(sessionId, turn);
 		const pump = this.pumps.get(sessionId);
 		if (pump) this.project(pump);
@@ -321,14 +336,33 @@ export class SessionStreams {
 	}
 
 	private acceptEvent(pump: SessionPump, event: SessionEvent) {
-		const isMainStatus = event.type === "session_status" && !threadIdOf(event);
-		const removed = isMainStatus && isSessionRemovedStatus(sessionStatusOf(event));
+		const tagged = this.tagUserEcho(pump.sessionId, event);
+		const isMainStatus = tagged.type === "session_status" && !threadIdOf(tagged);
+		const removed = isMainStatus && isSessionRemovedStatus(sessionStatusOf(tagged));
 		const becameRemoved = removed && !pump.terminal;
 		if (removed) pump.terminal = true;
-		this.buffers.append(pump.sessionId, event);
-		pump.journal.append(event);
+		this.buffers.append(pump.sessionId, tagged);
+		pump.journal.append(tagged);
 		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
 		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump, false, true);
+	}
+
+	/** 给本轮用户回显补上 client_message_id：客户端乐观消息据此在 HTTP 回执前也能立即去重。 */
+	private tagUserEcho(sessionId: string, event: SessionEvent): SessionEvent {
+		if (event.type !== "message" || event.role !== "user" || threadIdOf(event)) return event;
+		if (typeof event.metadata?.client_message_id === "string") return event;
+		const clientMessageId = this.echoClientMessageId(sessionId, event);
+		return clientMessageId ? { ...event, metadata: { ...event.metadata, client_message_id: clientMessageId } } : event;
+	}
+
+	private echoClientMessageId(sessionId: string, event: SessionEvent): string | undefined {
+		const turn = this.turns.get(sessionId);
+		if (turn?.clientMessageId && event.event_id && turn.eventIds.includes(event.event_id)) return turn.clientMessageId;
+		const pending = this.pendingSends.get(sessionId);
+		if (!pending || pending.knownUserIds.has(event.event_id ?? stableEventId(event))) return undefined;
+		// 在途发送期间首个新到的用户消息即本轮回显；只打一次标，不影响之后其他来源的用户消息。
+		this.pendingSends.delete(sessionId);
+		return pending.clientMessageId;
 	}
 
 	private fail(pump: SessionPump, error: unknown) {

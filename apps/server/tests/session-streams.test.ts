@@ -567,3 +567,93 @@ describe("索引状态回调", () => {
 		expect(onStatus).not.toHaveBeenCalled();
 	});
 });
+
+describe("用户回显的 client_message_id 打标", () => {
+	const userEvent = (id: string): SessionEvent => ({
+		event_id: id,
+		type: "message",
+		role: "user",
+		content: [{ type: "text", text: "nihao" }],
+	});
+
+	it("HTTP 回执前先到的用户回显按在途发送打标，回执后按 event_ids 打标，无关用户消息不受影响", async () => {
+		const gateway = createMockGateway();
+		const session = await gateway.createSession({ agentId: "a" });
+		const queue: SessionEvent[] = [];
+		let wake: (() => void) | undefined;
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			options?.signal?.addEventListener("abort", () => wake?.(), { once: true });
+			while (!options?.signal?.aborted) {
+				if (!queue.length) await new Promise<void>((resolve) => (wake = resolve));
+				wake = undefined;
+				const next = queue.shift();
+				if (next) yield next;
+			}
+		};
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000);
+		const iterator = streams.frames(session.session_id, {});
+		await untilReady(iterator);
+		const emit = async (event: SessionEvent) => {
+			queue.push(event);
+			wake?.();
+			return (await iterator.next()).value;
+		};
+
+		// 发送已发出、HTTP 回执（acceptTurn）还没回来：Provider 的用户回显先到，按在途发送补 client_message_id。
+		streams.beginSend(session.session_id, "cm-1", new Set());
+		expect(await emit(userEvent("u1"))).toMatchObject({
+			type: "event",
+			data: { event_id: "u1", metadata: { client_message_id: "cm-1" } },
+		});
+
+		// 回执回来后，晚到的回显仍按 event_ids 打标。
+		streams.acceptTurn(session.session_id, {
+			eventIds: ["u2"],
+			clientMessageId: "cm-2",
+			previousStatus: null,
+			knownUserIds: new Set(["u1"]),
+			after: 1,
+			sequence: 2,
+		});
+		expect(await emit(userEvent("u2"))).toMatchObject({
+			type: "event",
+			data: { event_id: "u2", metadata: { client_message_id: "cm-2" } },
+		});
+
+		// 与本次发送无关的用户消息不被打标。
+		const unrelated = await emit(userEvent("u3"));
+		expect(unrelated).toMatchObject({ type: "event", data: { event_id: "u3" } });
+		expect(
+			(unrelated as { data: { metadata?: Record<string, unknown> } }).data.metadata?.client_message_id,
+		).toBeUndefined();
+		await iterator.return(undefined);
+	});
+
+	it("发送失败撤销在途登记后，后续新到的用户消息不被误打标", async () => {
+		const gateway = createMockGateway();
+		const session = await gateway.createSession({ agentId: "a" });
+		const queue: SessionEvent[] = [];
+		let wake: (() => void) | undefined;
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			options?.signal?.addEventListener("abort", () => wake?.(), { once: true });
+			while (!options?.signal?.aborted) {
+				if (!queue.length) await new Promise<void>((resolve) => (wake = resolve));
+				wake = undefined;
+				const next = queue.shift();
+				if (next) yield next;
+			}
+		};
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000);
+		const iterator = streams.frames(session.session_id, {});
+		await untilReady(iterator);
+		streams.beginSend(session.session_id, "cm-failed", new Set());
+		streams.cancelSend(session.session_id);
+		queue.push(userEvent("u-after-failure"));
+		wake?.();
+		const frame = (await iterator.next()).value as { data: { metadata?: Record<string, unknown> } };
+		expect(frame.data.metadata?.client_message_id).toBeUndefined();
+		await iterator.return(undefined);
+	});
+});
