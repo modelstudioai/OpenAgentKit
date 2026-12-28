@@ -32,8 +32,8 @@
    未发布依赖必须明确前提，不能把离线示例描述为真实 Cloud 验证。
    组件和示例通过相对路径使用 `src/sdk/` 的公开源码入口，由应用工具链编译。
    复制脚本保留目标项目的 `package.json#imports` 设置。
-7. `kit-database` 指导存储驱动选择、连接和启动验证，`kit-keycloak` 指导员工 OIDC 接入与成员绑定。
-   配置字段以服务端合同为准。
+7. `kit-database` 指导存储驱动选择、连接和启动验证，`kit-keycloak` 指导员工 OIDC 接入与成员绑定，
+   `kit-computenest` 指导通过 `aliyun` CLI 与阿里云计算巢私有化部署完整套件。配置字段以服务端合同为准。
 
 ## 修改步骤
 

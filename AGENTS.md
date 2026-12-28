@@ -48,6 +48,7 @@
   桌面壳只按 ADR-0033 作为用户端窗口恢复。
 - 配置 Kit Server 的 SQLite、MySQL 或 PostgreSQL 时，使用仓库内的 [kit-database](assets/skills/kit-database/SKILL.md)。
 - 接入 Keycloak 员工登录时，参照仓库内的 [kit-keycloak](assets/skills/kit-keycloak/SKILL.md)。
+- 使用 `aliyun` CLI 通过阿里云计算巢私有化部署 OpenAgentKit 时，使用仓库内的 [kit-computenest](assets/skills/kit-computenest/SKILL.md)。
 
 ## 执行红线
 
