@@ -64,9 +64,9 @@ export class DirectJobs {
 			this.enqueue(q, saved);
 			return ref;
 		}
-		// 已受理任务按原回执恢复，暂停设备不再接收新任务。
+		// 已受理任务按原回执恢复。新任务必须等目标执行器首次就绪，暂停期间也不受理。
 		const device = q.devices(owner).find((d) => d.deviceId === task.deviceId);
-		if (!device || device.revoked || (device.lastSeen > 0 && !device.ready.includes(task.agent))) conflict();
+		if (!device || device.revoked || !device.ready.includes(task.agent)) conflict();
 		const turn = {
 			...ref,
 			owner,

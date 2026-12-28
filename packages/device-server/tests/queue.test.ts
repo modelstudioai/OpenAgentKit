@@ -256,6 +256,42 @@ it("原设备、项目、执行器、可写范围和请求摘要必须一致，�
 	expect(peer.claim(deviceId)).toBeNull();
 });
 
+it.each(["awaiting_approval", "queued", "claimed", "acked"])("只读降权撤回尚未开工的写任务（%s）", (state) => {
+	const { q, connect, deviceId, task, turn } = fixture();
+	const { jobId } = q.enqueue({ ...task, write: true });
+	if (state !== "awaiting_approval") q.approve(owner, jobId);
+	const ref = state === "claimed" || state === "acked" ? q.claim(deviceId)! : undefined;
+	if (ref && state === "acked") q.acknowledge(deviceId, ref);
+	expect(q.job(owner, jobId).state).toBe(state);
+	q.remember({ ...turn, round: "read", turnEventId: "next" });
+	const read = q.enqueue({ ...task, round: "read", turnEventId: "next", requestEventId: "req2", callId: "call2" });
+
+	const peer = connect();
+	expect(peer.heartbeat(deviceId, ["codex"], ref, true).cancelled).toBe(!!ref);
+	expect(q.job(owner, jobId)).toMatchObject({ state: "revoked" });
+	expect(q.job(owner, jobId).leaseUntil).toBeUndefined();
+	expect(() => q.approve(owner, jobId)).toThrowError(expect.objectContaining({ code: "conflict" }));
+	if (ref) expect(() => q.start(deviceId, ref)).toThrow();
+	q.heartbeat(deviceId, ["codex"], undefined, false);
+	expect(connect().devices(owner)[0]?.write).toBe(false);
+	expect(q.claim(deviceId)?.jobId).toBe(read.jobId);
+});
+
+it("只读降权保留已开工写任务的原租约和幂等回执", () => {
+	const { q, deviceId, task } = fixture();
+	const { jobId } = q.enqueue({ ...task, write: true });
+	q.approve(owner, jobId);
+	const ref = q.claim(deviceId)!;
+	q.acknowledge(deviceId, ref);
+	q.start(deviceId, ref);
+	expect(q.heartbeat(deviceId, ["codex"], ref, true).cancelled).toBe(false);
+	expect(q.job(owner, jobId).state).toBe("running");
+	const result = q.result(deviceId, ref, resultDigest);
+	expect(result.state).toBe("result");
+	expect(q.result(deviceId, ref, resultDigest)).toEqual(result);
+	expect(q.claim(deviceId)).toBeNull();
+});
+
 it("相同会话不同轮次独立；只读快照禁止将任务升级为写入", () => {
 	const { q, turn, task } = fixture();
 	const readonly = {

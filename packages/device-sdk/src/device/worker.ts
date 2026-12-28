@@ -386,6 +386,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		if (!job.write) return true;
 		const path = job.path?.replace(/^\.\//, "");
 		return !!(
+			!options.readOnly &&
 			device.scope.write &&
 			path &&
 			targetInfo(journal.workspace, path)?.isFile() &&

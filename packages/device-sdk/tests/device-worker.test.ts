@@ -738,6 +738,18 @@ it("续接不得引用自身，租约更换后不得调换原作业", async () =
 	expect(h.execute).not.toHaveBeenCalled();
 });
 
+it("本机明确只读时，即使原配对可写且服务端返回写任务也拒绝开工", async () => {
+	const h = fixture(undefined, undefined, true);
+	h.job.write = true;
+	const permit = vi.fn(() => true);
+	const worker = await h.connect({ readOnly: true, allowWrite: permit });
+	await worker.poll();
+	expect(h.rejections.map((body) => JSON.parse(body).reason)).toEqual(["read_only"]);
+	expect(permit).not.toHaveBeenCalled();
+	expect(h.calls).not.toContain("start");
+	expect(h.execute).not.toHaveBeenCalled();
+});
+
 it.each([false, true])("仅写配对、宿主授权和普通文件交集允许写驱动，配对 %s", async (write) => {
 	const h = fixture(undefined, undefined, write);
 	h.job.write = true;
