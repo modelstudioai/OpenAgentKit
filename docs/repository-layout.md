@@ -266,6 +266,7 @@ assets/skills/
   三者共用现有公开类型，不复制协议实现、不引入第二套事件模型。
 - `kit-database` 指导 Kit Server 接入 SQLite、MySQL 和 PostgreSQL，依据服务端配置与迁移合同。
 - `kit-keycloak` 指导 Kit Server 接入员工和 Console 的 Keycloak OIDC，依据服务端认证与成员绑定合同。
+- `kit-computenest` 指导通过 `aliyun` CLI 与阿里云计算巢私有化部署完整套件（含 ROS 模板与自动化脚本）。
 - Skill 正文、参考、元数据、示例注释与示例界面文案使用中文；Skill ID、文件名、API
   标识符和协议值沿用公开合同。
 - `pnpm gen:skills` 从 `scripts/skills/src/` 及共享 copy-in 脚本和说明生成 `assets/skills/`、

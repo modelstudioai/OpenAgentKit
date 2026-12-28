@@ -1,0 +1,4 @@
+{
+  "name": "kit-computenest",
+  "description": "使用 aliyun CLI 与阿里云计算巢（Compute Nest）私有化部署 OpenAgentKit 完整套件（Kit Server、Web 体验页、Console 管理端）。适用于构建跨平台独立发布包、上传发布计算巢 File Artifact、创建或更新 ROS 私有化服务、部署并校验 HTTPS 实例以及清理计算巢资源。"
+}

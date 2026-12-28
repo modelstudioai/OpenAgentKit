@@ -1,0 +1,458 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Description:
+  zh-cn: 在阿里云 ECS（Ubuntu 24.04 + Node.js 24 + Nginx HTTPS）上私有化部署 OpenAgentKit 完整套件（Kit Server、Web 体验页、Console 管理端）。
+  en: Private deployment of OpenAgentKit full stack (Kit Server, Web chat UI, Console admin UI) on Alibaba Cloud ECS with HTTPS.
+
+Parameters:
+  ZoneId:
+    Type: String
+    Label:
+      zh-cn: 可用区
+      en: Availability Zone
+    AssociationProperty: ALIYUN::ECS::Instance::ZoneId
+    Default: cn-beijing-f
+  InstanceType:
+    Type: String
+    Label:
+      zh-cn: ECS 实例规格
+      en: ECS Instance Type
+    AssociationProperty: ALIYUN::ECS::Instance::InstanceType
+    Default: ecs.u1-c1m2.large
+  ImageId:
+    Type: String
+    Label:
+      zh-cn: 系统镜像 ID
+      en: System Image ID
+    Description:
+      zh-cn: 推荐使用目标地域最新的 Ubuntu 24.04 x64 官方公共镜像
+      en: Latest Ubuntu 24.04 x64 public image in target region
+    Default: ubuntu_24_04_x64_20G_alibase_20261123.vhd
+  InstancePassword:
+    Type: String
+    NoEcho: true
+    Label:
+      zh-cn: ECS 登录密码
+      en: ECS Root Password
+    AssociationProperty: ALIYUN::ECS::Instance::Password
+    MinLength: 8
+    MaxLength: 30
+  InternetMaxBandwidthOut:
+    Type: Number
+    Label:
+      zh-cn: 公网出带宽上限（Mbps）
+      en: Public Bandwidth (Mbps)
+    Default: 5
+    MinValue: 1
+    MaxValue: 100
+  BailianWorkspaceId:
+    Type: String
+    Label:
+      zh-cn: 百炼 Workspace ID
+      en: Bailian Workspace ID
+    Description:
+      zh-cn: 推荐填写（如 ws-xxxxxxxx），与 Base URL 二选一；填写此项时服务端自动拼接 /api/v1/agentstudio
+      en: Recommended Bailian Workspace ID (e.g. ws-xxxxxxxx); mutually exclusive with Base URL
+    Default: ''
+  BailianBaseUrl:
+    Type: String
+    Label:
+      zh-cn: 百炼 Base URL
+      en: Bailian Base URL
+    Description:
+      zh-cn: 可选，填写 Workspace ID 时请留空；若填自定义地址需包含完整 /api/v1/agentstudio 路径
+      en: Optional custom Bailian Base URL (leave empty when Workspace ID is set)
+    Default: ''
+  BailianApiKey:
+    Type: String
+    NoEcho: true
+    Label:
+      zh-cn: 百炼 API Key
+      en: Bailian API Key
+    Description:
+      zh-cn: 百炼 API Key（仅存服务端 /etc/openagentkit/server.env；留空则以 mock 模式启动）
+      en: Bailian API Key (server-side only; falls back to mock gateway if empty)
+    Default: ''
+  AdminUsername:
+    Type: String
+    Label:
+      zh-cn: 初始管理员用户名
+      en: Initial Admin Username
+    Default: admin
+  AdminPassword:
+    Type: String
+    NoEcho: true
+    Label:
+      zh-cn: 初始管理员密码
+      en: Initial Admin Password
+    Description:
+      zh-cn: 8-32位非空格 ASCII 字符，需同时包含大小写字母、数字和特殊字符，且不能包含用户名
+      en: 8-32 ASCII chars with uppercase, lowercase, digit, and special char, not containing username
+    MinLength: 8
+    MaxLength: 32
+  PackageUrl:
+    Type: String
+    NoEcho: true
+    Label:
+      zh-cn: 发布包下载地址
+      en: Release Package URL
+    Description:
+      zh-cn: 计算巢 File Artifact 预签名下载链接（openagentkit-release.tgz）
+      en: Pre-signed Compute Nest File Artifact download URL for openagentkit-release.tgz
+
+Metadata:
+  ALIYUN::ROS::Interface:
+    ParameterGroups:
+      - Parameters:
+          - ZoneId
+          - InstanceType
+          - ImageId
+          - InstancePassword
+          - InternetMaxBandwidthOut
+        Label:
+          zh-cn: 基础资源配置
+          en: Infrastructure Configuration
+      - Parameters:
+          - BailianWorkspaceId
+          - BailianBaseUrl
+          - BailianApiKey
+          - AdminUsername
+          - AdminPassword
+          - PackageUrl
+        Label:
+          zh-cn: OpenAgentKit 应用配置
+          en: OpenAgentKit Application Configuration
+
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      VpcName:
+        Fn::Sub: openagentkit-vpc-${ALIYUN::StackName}
+
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId:
+        Ref: Vpc
+      ZoneId:
+        Ref: ZoneId
+      CidrBlock: 10.0.1.0/24
+      VSwitchName:
+        Fn::Sub: openagentkit-vsw-${ALIYUN::StackName}
+
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      SecurityGroupName:
+        Fn::Sub: openagentkit-sg-${ALIYUN::StackName}
+      SecurityGroupIngress:
+        - PortRange: 443/443
+          Priority: 1
+          SourceCidrIp: 0.0.0.0/0
+          IpProtocol: tcp
+          NicType: intranet
+        - PortRange: 8443/8443
+          Priority: 1
+          SourceCidrIp: 0.0.0.0/0
+          IpProtocol: tcp
+          NicType: intranet
+        - PortRange: 80/80
+          Priority: 1
+          SourceCidrIp: 0.0.0.0/0
+          IpProtocol: tcp
+          NicType: intranet
+        - PortRange: 8080/8080
+          Priority: 1
+          SourceCidrIp: 0.0.0.0/0
+          IpProtocol: tcp
+          NicType: intranet
+        - PortRange: 22/22
+          Priority: 1
+          SourceCidrIp: 0.0.0.0/0
+          IpProtocol: tcp
+          NicType: intranet
+
+  EcsInstance:
+    Type: ALIYUN::ECS::Instance
+    Properties:
+      VpcId:
+        Ref: Vpc
+      VSwitchId:
+        Ref: VSwitch
+      SecurityGroupId:
+        Ref: SecurityGroup
+      ZoneId:
+        Ref: ZoneId
+      InstanceType:
+        Ref: InstanceType
+      ImageId:
+        Ref: ImageId
+      SystemDiskCategory: cloud_essd
+      SystemDiskSize: 40
+      Password:
+        Ref: InstancePassword
+      InternetChargeType: PayByTraffic
+      InternetMaxBandwidthOut:
+        Ref: InternetMaxBandwidthOut
+      AllocatePublicIP: true
+      InstanceName:
+        Fn::Sub: openagentkit-${ALIYUN::StackName}
+
+  InstallOpenAgentKit:
+    Type: ALIYUN::ECS::RunCommand
+    DependsOn: EcsInstance
+    Properties:
+      InstanceIds:
+        - Ref: EcsInstance
+      Type: RunShellScript
+      Sync: true
+      Timeout: 900
+      CommandContent:
+        Fn::Sub: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -y
+          apt-get install -y nginx openssl curl tar xz-utils ca-certificates
+
+          NODE_VERSION="v24.24.0"
+          if ! command -v node >/dev/null 2>&1 || ! node -v | grep -q "^v24\."; then
+            NODE_TAR="node-$NODE_VERSION-linux-x64.tar.xz"
+            curl -fSL --retry 3 "https://npmmirror.com/mirrors/node/$NODE_VERSION/$NODE_TAR" -o "/tmp/$NODE_TAR" \
+              || curl -fSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/$NODE_TAR" -o "/tmp/$NODE_TAR"
+            tar -xJf "/tmp/$NODE_TAR" -C /usr/local --strip-components=1
+            rm -f "/tmp/$NODE_TAR"
+          fi
+          node -v
+
+          ARTIFACT_URL='${PackageUrl}'
+          rm -rf /opt/openagentkit
+          mkdir -p /opt/openagentkit /var/lib/openagentkit/data /etc/openagentkit /etc/nginx/ssl
+          curl -fSL --retry 3 "$ARTIFACT_URL" -o /tmp/openagentkit-release.tgz
+          tar -xzf /tmp/openagentkit-release.tgz -C /opt/openagentkit
+          rm -f /tmp/openagentkit-release.tgz
+
+          PUBLIC_IP="${EcsInstance.PublicIp}"
+          BAILIAN_API_KEY_VAL='${BailianApiKey}'
+          BAILIAN_BASE_URL_VAL='${BailianBaseUrl}'
+          BAILIAN_WORKSPACE_ID_VAL='${BailianWorkspaceId}'
+          ADMIN_USER_VAL='${AdminUsername}'
+          ADMIN_PASS_VAL='${AdminPassword}'
+
+          # 若仅传入百炼工作空间裸域名（无路径），自动补齐 /api/v1/agentstudio，防止发布智能体 404
+          if [ -z "$BAILIAN_WORKSPACE_ID_VAL" ] && [ -n "$BAILIAN_BASE_URL_VAL" ]; then
+            STRIPPED_URL=$(printf '%s' "$BAILIAN_BASE_URL_VAL" | sed 's:/*$::')
+            if printf '%s' "$STRIPPED_URL" | grep -Eq '^https://ws-[a-zA-Z0-9-]+\.[^/]+$'; then
+              BAILIAN_BASE_URL_VAL="$STRIPPED_URL/api/v1/agentstudio"
+            fi
+          fi
+
+          GATEWAY_MODE="mock"
+          if [ -n "$BAILIAN_API_KEY_VAL" ] && { [ -n "$BAILIAN_WORKSPACE_ID_VAL" ] || [ -n "$BAILIAN_BASE_URL_VAL" ]; }; then
+            GATEWAY_MODE="sdk"
+          fi
+
+          umask 077
+          cat > /etc/openagentkit/server.env <<EOF
+          KIT_ENV_FILE=off
+          PORT=8787
+          KIT_DATA_DIR=/var/lib/openagentkit/data
+          KIT_DB_DRIVER=sqlite
+          KIT_GATEWAY=$GATEWAY_MODE
+          BAILIAN_API_KEY=$BAILIAN_API_KEY_VAL
+          BAILIAN_BASE_URL=$BAILIAN_BASE_URL_VAL
+          BAILIAN_WORKSPACE_ID=$BAILIAN_WORKSPACE_ID_VAL
+          KIT_SSO_ENABLED=false
+          KIT_MEMBER_PASSWORD_LOGIN_ENABLED=true
+          KIT_ADMIN_PASSWORD_LOGIN_ENABLED=true
+          KIT_MONGODB_URL=off
+          KIT_CORS_ORIGINS=https://$PUBLIC_IP,https://$PUBLIC_IP:8443
+          EOF
+          chmod 600 /etc/openagentkit/server.env
+          umask 022
+
+          set -a
+          . /etc/openagentkit/server.env
+          set +a
+
+          printf '%s\n' "$ADMIN_PASS_VAL" | /usr/local/bin/node /opt/openagentkit/server/dist/bin.js accounts init "$ADMIN_USER_VAL" || true
+
+          cat > /etc/systemd/system/openagentkit.service <<'EOF'
+          [Unit]
+          Description=OpenAgentKit Server
+          After=network.target
+
+          [Service]
+          Type=simple
+          WorkingDirectory=/opt/openagentkit/server
+          EnvironmentFile=/etc/openagentkit/server.env
+          ExecStart=/usr/local/bin/node /opt/openagentkit/server/dist/bin.js
+          Restart=always
+          RestartSec=3
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          systemctl daemon-reload
+          systemctl enable --now openagentkit.service
+
+          openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+            -keyout /etc/nginx/ssl/openagentkit.key \
+            -out /etc/nginx/ssl/openagentkit.crt \
+            -subj "/CN=$PUBLIC_IP" \
+            -addext "subjectAltName=IP:$PUBLIC_IP"
+          chmod 600 /etc/nginx/ssl/openagentkit.key
+
+          cat > /etc/nginx/sites-available/openagentkit <<'EOF'
+          server {
+              listen 80 default_server;
+              server_name _;
+              location = /healthz {
+                  proxy_pass http://127.0.0.1:8787;
+                  proxy_http_version 1.1;
+              }
+              location / {
+                  return 301 https://$host$request_uri;
+              }
+          }
+
+          server {
+              listen 8080 default_server;
+              server_name _;
+              location / {
+                  return 301 https://$host:8443$request_uri;
+              }
+          }
+
+          server {
+              listen 443 ssl http2 default_server;
+              server_name _;
+              ssl_certificate /etc/nginx/ssl/openagentkit.crt;
+              ssl_certificate_key /etc/nginx/ssl/openagentkit.key;
+              ssl_protocols TLSv1.2 TLSv1.3;
+
+              root /opt/openagentkit/sites/web;
+              index index.html;
+              client_max_body_size 100m;
+
+              add_header Referrer-Policy no-referrer always;
+              add_header X-Content-Type-Options nosniff always;
+
+              location ~ ^/(api(/|$)|healthz$|openapi\.json$) {
+                  proxy_pass http://127.0.0.1:8787;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host $http_host;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_buffering off;
+                  proxy_cache off;
+                  proxy_read_timeout 1h;
+              }
+
+              location ~ (^|/)\. { return 404; }
+              location ~* \.map$ { return 404; }
+              location ~ ^/(assets|brand)/ { try_files $uri =404; }
+              location = /index.html {
+                  expires -1;
+                  try_files /index.html =404;
+              }
+              location / {
+                  try_files $uri $uri/ /index.html;
+              }
+          }
+
+          server {
+              listen 8443 ssl http2 default_server;
+              server_name _;
+              ssl_certificate /etc/nginx/ssl/openagentkit.crt;
+              ssl_certificate_key /etc/nginx/ssl/openagentkit.key;
+              ssl_protocols TLSv1.2 TLSv1.3;
+
+              root /opt/openagentkit/sites/console;
+              index index.html;
+              client_max_body_size 100m;
+
+              add_header Referrer-Policy no-referrer always;
+              add_header X-Content-Type-Options nosniff always;
+
+              location ~ ^/(api(/|$)|healthz$|openapi\.json$) {
+                  proxy_pass http://127.0.0.1:8787;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host $http_host;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_buffering off;
+                  proxy_cache off;
+                  proxy_read_timeout 1h;
+              }
+
+              location ~ (^|/)\. { return 404; }
+              location ~* \.map$ { return 404; }
+              location /assets/ { try_files $uri =404; }
+              location = /index.html {
+                  expires -1;
+                  try_files /index.html =404;
+              }
+              location / {
+                  try_files $uri $uri/ /index.html;
+              }
+          }
+          EOF
+
+          rm -f /etc/nginx/sites-enabled/default
+          ln -sf /etc/nginx/sites-available/openagentkit /etc/nginx/sites-enabled/openagentkit
+          nginx -t
+          systemctl enable --now nginx
+          systemctl reload nginx
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://127.0.0.1:8787/healthz
+          echo ""
+          curl -skf https://127.0.0.1:443/api/config >/dev/null
+          curl -skf https://127.0.0.1:8443/api/config >/dev/null
+          echo "OpenAgentKit deployed successfully"
+
+Outputs:
+  WebUrl:
+    Description:
+      zh-cn: 员工体验页 HTTPS 地址
+      en: Employee Web HTTPS URL
+    Value:
+      Fn::Sub: https://${EcsInstance.PublicIp}
+  ConsoleUrl:
+    Description:
+      zh-cn: 管理端 Console HTTPS 地址
+      en: Admin Console HTTPS URL
+    Value:
+      Fn::Sub: https://${EcsInstance.PublicIp}:8443
+  HealthUrl:
+    Description:
+      zh-cn: 健康检查地址
+      en: Health Check URL
+    Value:
+      Fn::Sub: https://${EcsInstance.PublicIp}/healthz
+  PublicIp:
+    Description:
+      zh-cn: ECS 公网 IP
+      en: ECS Public IP
+    Value:
+      Fn::GetAtt:
+        - EcsInstance
+        - PublicIp
+  InstanceId:
+    Description:
+      zh-cn: ECS 实例 ID
+      en: ECS Instance ID
+    Value:
+      Ref: EcsInstance
