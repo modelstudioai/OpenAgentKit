@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createExampleDeviceWorker } from "../examples/device-worker-example.js";
 import {
 	assertWorkerSettled,
+	connectDeviceApplication,
 	createDeviceWorker,
 	type DeviceAssignment,
 	type DeviceWorkerOptions,
@@ -122,6 +123,7 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 		expect(auth).toBe(`Bearer ${token}`);
 		const status = rejection(endpoint);
 		if (status) return new Response(null, { status });
+		if (endpoint === "exchange") return response(body.input);
 		if (endpoint === "heartbeat") return heartbeat(body.ready);
 		if (endpoint === "claim") {
 			if (stateInfo.claim) leases.set(job.jobId, job.lease);
@@ -736,6 +738,18 @@ it("续接不得引用自身，租约更换后不得调换原作业", async () =
 	expect(h.execute).not.toHaveBeenCalled();
 });
 
+it("本机明确只读时，即使原配对可写且服务端返回写任务也拒绝开工", async () => {
+	const h = fixture(undefined, undefined, true);
+	h.job.write = true;
+	const permit = vi.fn(() => true);
+	const worker = await h.connect({ readOnly: true, allowWrite: permit });
+	await worker.poll();
+	expect(h.rejections.map((body) => JSON.parse(body).reason)).toEqual(["read_only"]);
+	expect(permit).not.toHaveBeenCalled();
+	expect(h.calls).not.toContain("start");
+	expect(h.execute).not.toHaveBeenCalled();
+});
+
 it.each([false, true])("仅写配对、宿主授权和普通文件交集允许写驱动，配对 %s", async (write) => {
 	const h = fixture(undefined, undefined, write);
 	h.job.write = true;
@@ -750,4 +764,39 @@ it.each([false, true])("仅写配对、宿主授权和普通文件交集允许�
 	expect(h.execute).toHaveBeenCalledTimes(Number(write));
 	if (write) expect(permit.mock.calls.length).toBeGreaterThanOrEqual(3);
 	else expect(permit).not.toHaveBeenCalled();
+});
+
+it("应用连接不依赖目录和执行器，后续绑定保持设备身份和目录指纹", async () => {
+	const f = fixture();
+	const options = { url: "https://relay.example", state: f.state };
+	const app = await connectDeviceApplication({ ...options, code: f.code });
+	expect(app.deviceId).toBe(f.job.deviceId);
+	await app.idleHeartbeat();
+	expect(f.ready).toEqual([[]]);
+	expect(await app.exchange({ v: 1 })).toEqual({ v: 1 });
+	expect(f.calls).toEqual(["pair", "heartbeat", "exchange"]);
+	app.close();
+	const worker = await f.connect({ code: undefined });
+	expect(worker.deviceId).toBe(app.deviceId);
+	worker.close();
+	const again = await connectDeviceApplication(options);
+	expect(again.deviceId).toBe(app.deviceId);
+	again.close();
+	const other = join(temp, "other");
+	mkdirSync(other);
+	await expect(f.connect({ workspace: other })).rejects.toMatchObject({ kind: "pairing_scope_changed" });
+});
+
+it("登录失效发送空心跳，不探测或领取，恢复后才重新领取", async () => {
+	const f = fixture();
+	f.stateInfo.claim = false;
+	let ready = false;
+	const worker = await f.connect({ isReady: async () => ready, locate: () => true });
+	await worker.poll();
+	expect(f.calls).toEqual(["pair", "heartbeat"]);
+	expect(worker.ready).toEqual([]);
+	ready = true;
+	await worker.poll();
+	expect(f.calls.at(-1)).toBe("claim");
+	expect(worker.ready).toEqual(["qoder"]);
 });

@@ -33,14 +33,16 @@ function database(dir: string, name: string) {
 	return new sqlite.DatabaseSync(path);
 }
 
-function isolated(workspace: string, state: string) {
-	const root = realpathSync(workspace);
-	ensure(root !== dirname(root) && root !== homedir() && lstatSync(root).isDirectory(), "unsafe_workspace");
+function isolated(workspace: string | undefined, state: string) {
+	const root = workspace === undefined ? "" : realpathSync(workspace);
+	if (workspace !== undefined)
+		ensure(root !== dirname(root) && root !== homedir() && lstatSync(root).isDirectory(), "unsafe_workspace");
 	mkdirSync(state, { recursive: true, mode: 0o700 });
 	const dir = realpathSync(state);
 	const info = lstatSync(state);
 	ensure(info.isDirectory() && (info.mode & 0o077) === 0 && info.uid === process.getuid?.(), "unsafe_state");
-	ensure(dir !== root && !root.startsWith(dir + sep) && !dir.startsWith(root + sep), "workspace_overlaps_state");
+	if (workspace !== undefined)
+		ensure(dir !== root && !root.startsWith(dir + sep) && !dir.startsWith(root + sep), "workspace_overlaps_state");
 	return { root, dir };
 }
 
@@ -79,10 +81,10 @@ export class Journal {
 	private readonly lock: DatabaseSync;
 	private readonly db: DatabaseSync;
 
-	constructor(workspace: string, state: string) {
+	constructor(workspace: string | undefined, state: string) {
 		const { root, dir } = isolated(workspace, state);
 		this.workspace = root;
-		this.fingerprint = workspaceIdentity(root);
+		this.fingerprint = root ? workspaceIdentity(root) : "";
 		// 独立数据库的进程锁由操作系统在崩溃时释放，不用 PID 或时间推断另一个 Worker 是否死掉。
 		this.lock = database(dir, "owner.sqlite");
 		try {
@@ -112,7 +114,13 @@ export class Journal {
 	load(origin: string): Identity | undefined {
 		const row = this.db.prepare("SELECT * FROM identity WHERE id=1").get();
 		if (!row) return;
-		ensure(row.origin === origin && row.root === this.fingerprint, "pairing_scope_changed");
+		ensure(row.origin === origin, "pairing_scope_changed");
+		if (this.fingerprint) {
+			if (row.root === "") {
+				// BEGIN EXCLUSIVE 排除了并发绑定。已有指纹永不因应用重连而覆盖。
+				this.db.prepare("UPDATE identity SET root=? WHERE id=1 AND root=''").run(this.fingerprint);
+			} else ensure(row.root === this.fingerprint, "pairing_scope_changed");
+		}
 		const credential: unknown = JSON.parse(String(row.credential));
 		identity(credential);
 		return credential;

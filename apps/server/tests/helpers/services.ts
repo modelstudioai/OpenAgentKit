@@ -1,7 +1,7 @@
 import type { KitRuntimeServices } from "../../src/app-env.ts";
 import type { ServerConfig } from "../../src/config.ts";
 import type { openDevices } from "../../src/module/device-runtime.ts";
-import { createGateway } from "../../src/module/gateways.ts";
+import { createProviderRuntime } from "../../src/module/gateways.ts";
 import { createInfrastructure } from "../../src/module/infrastructure.ts";
 import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../../src/service/admin/catalog/catalog.ts";
@@ -32,6 +32,7 @@ import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAdminAuthorizationService } from "../../src/service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
 import { OperationService } from "../../src/service/shared/operations.ts";
+import { ProviderSettingsService } from "../../src/service/shared/provider-settings.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
 import { SessionHistoryService } from "../../src/service/shared/session/session-history.ts";
 import { SessionIndexService } from "../../src/service/shared/session/session-index.ts";
@@ -87,8 +88,10 @@ export function createKitServices(
 	const core = createInfrastructure(config, database);
 	const { buffers, limiter, metrics } = core;
 	const usageSnapshots = new SessionUsageSnapshotService(database);
-	const gateway = createGateway(config, usageSnapshots);
+	const providerRuntime = createProviderRuntime(config, usageSnapshots);
+	const gateway = providerRuntime.gateway;
 	const audit = new AuditService(database);
+	const providerSettings = new ProviderSettingsService(config, providerRuntime, audit);
 	const branding = new BrandingService(database, audit);
 	const access = new AgentAccessService(database, config);
 	const catalog = new CatalogService(database, access);
@@ -204,6 +207,7 @@ export function createKitServices(
 		kitSessions,
 		...(deviceDispatch && { deviceDispatch }),
 		providerAdmin: new ProviderAdminService(gateway, templateCatalog, memberUsage),
+		providerSettings,
 		memberAuth,
 		oidcAuthService,
 		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService, adminSessions),
