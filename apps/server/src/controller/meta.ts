@@ -11,7 +11,8 @@ import type { KitRequest } from "../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../http/routes.ts";
 import { z } from "../http/schemas.ts";
 import { BrandingService } from "../service/shared/branding.ts";
-import { KIT_CONFIG, KIT_GATEWAY_MODE } from "../utils/injection-tokens.ts";
+import { ProviderSettingsService } from "../service/shared/provider-settings.ts";
+import { KIT_CONFIG } from "../utils/injection-tokens.ts";
 import { defaultSource } from "../utils/login-source.ts";
 
 const getHealthzRoute = defineRoute({
@@ -92,7 +93,7 @@ export class MetaController {
 	constructor(
 		@Inject(BrandingService) private readonly brandingService: BrandingService,
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
-		@Inject(KIT_GATEWAY_MODE) private readonly gatewayMode: ServerConfig["resolvedGateway"],
+		@Inject(ProviderSettingsService) private readonly providerSettings: ProviderSettingsService,
 	) {}
 
 	/**
@@ -103,7 +104,7 @@ export class MetaController {
 	 */
 	@KitRoute(getHealthzRoute)
 	getHealthz(@KitInput() request: KitRequest<typeof getHealthzRoute>) {
-		return request.json({ ok: true, gateway: this.gatewayMode }, 200);
+		return request.json({ ok: true, gateway: this.providerSettings.gatewayMode() }, 200);
 	}
 
 	/**
@@ -159,7 +160,7 @@ export class MetaController {
 				data: {
 					apiBaseUrl: origin,
 					protocolVersion: PROTOCOL_VERSION,
-					gateway: this.gatewayMode,
+					gateway: this.providerSettings.gatewayMode(),
 					auth,
 					...(redirectUri ? { adminAuth: { mode: "oidc", redirectUri } } : {}),
 					login: {

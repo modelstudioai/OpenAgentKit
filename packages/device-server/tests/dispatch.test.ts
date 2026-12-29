@@ -8,6 +8,29 @@ import { type DeviceDispatchHost, type DeviceRequest, openDeviceServer } from ".
 const input = { sessionId: "session", text: "检查本轮任务", clientMessageId: "m1" };
 const owner = "member";
 
+test("首次就绪前不受理新直连任务，暂停后只返回已受理任务的原回执", async () => {
+	const { service, token } = fixture();
+	const { deviceId } = service.devices(owner)[0]!;
+	const submit = service.bindDirect(owner, "test", {
+		active: () => true,
+		read: (chain) => ({ chain, deviceId, agent: "reader", project: "sample", objective: "核对", write: false }),
+		result: () => undefined,
+		save: () => {
+			throw Error("不应开工");
+		},
+	});
+	await expect(submit("early")).rejects.toMatchObject({ code: "conflict" });
+	expect(await submit("early", true)).toBeUndefined();
+	await service.heartbeat(token, { ready: ["reader"] });
+	expect(await service.claim(token, { waitMs: 0 })).toBeNull();
+	const ref = await submit("ready");
+	expect(ref).toBeDefined();
+	await service.heartbeat(token, { ready: [] });
+	expect(await submit("ready")).toEqual(ref);
+	await expect(submit("paused")).rejects.toMatchObject({ code: "conflict" });
+	expect(await service.jobs(owner)).toHaveLength(1);
+});
+
 test("成员检查期间取消直派，不会出现迟到的开工许可", async () => {
 	const { service, host } = fixture();
 	const device = service.devices(owner)[0]!;
@@ -104,6 +127,33 @@ test("受信应用直派只使用原队列，重启、重复提交和续接均�
 	await expect(service.ack(h.token, { jobId: next.jobId, lease: next.lease })).rejects.toThrow();
 	requests.set("m3", { ...task, write: true, path: "test.txt" });
 	await expect(resume("m3")).rejects.toMatchObject({ code: "forbidden" });
+});
+
+test("MA 在设备降权后才返回写请求时，关闭原轮次且不再等待审批", async () => {
+	const { service, queue, host } = fixture();
+	const device = service.pair(
+		service.invite(owner, {
+			name: "writer",
+			project: "sample",
+			agents: ["reader"],
+			defaultAgent: "reader",
+			write: true,
+		}),
+	);
+	await service.heartbeat(device.token, { ready: ["reader"] });
+	vi.spyOn(host, "discover").mockImplementationOnce(async ({ round, targets }) => {
+		await service.heartbeat(device.token, { ready: ["reader"], readOnly: true });
+		return {
+			requestEventId: "request",
+			callId: "call",
+			task: { round, target: targets[0]!.target, objective: "修改标题", write: true, path: "demo.txt" },
+		};
+	});
+	const sent = await service.submit(owner, { ...input, deviceId: device.deviceId });
+	await tick();
+	expect(service.isCancelled(owner, { sessionId: input.sessionId, ...sent })).toBe(true);
+	expect(queue.turns()).toEqual([]);
+	expect(await service.jobs(owner)).toEqual([]);
 });
 
 test("直派修改仍需批准，规划作业不降级成普通任务", async () => {

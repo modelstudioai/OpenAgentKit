@@ -16,6 +16,7 @@ export class WorkerError extends Error {
 	constructor(
 		public readonly kind: string,
 		public readonly status?: number,
+		public readonly networkCode?: string,
 	) {
 		super(kind);
 	}
@@ -69,7 +70,10 @@ export async function post(origin: string, endpoint: Endpoint, body: unknown, si
 			redirect: "error",
 			headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
 			body: JSON.stringify(body),
-			signal: AbortSignal.any([signal, AbortSignal.timeout(endpoint === "claim" ? 25000 : 10000)]),
+			signal: AbortSignal.any([
+				signal,
+				AbortSignal.timeout(endpoint === "claim" ? 25000 : endpoint === "exchange" ? 55000 : 10000),
+			]),
 		});
 		if (!response.ok) {
 			await response.body?.cancel();
@@ -80,6 +84,25 @@ export async function post(origin: string, endpoint: Endpoint, body: unknown, si
 		return value.data;
 	} catch (error) {
 		if (error instanceof WorkerError) throw error;
-		throw new WorkerError("connection_lost");
+		const reason = error instanceof Error ? (error.cause as { code?: unknown })?.code : undefined;
+		const networkCode =
+			typeof reason === "string" &&
+			[
+				"EBADF",
+				"EACCES",
+				"EPERM",
+				"EHOSTUNREACH",
+				"ENETUNREACH",
+				"ETIMEDOUT",
+				"ECONNREFUSED",
+				"ECONNRESET",
+				"CERT_HAS_EXPIRED",
+				"DEPTH_ZERO_SELF_SIGNED_CERT",
+				"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+				"ERR_TLS_CERT_ALTNAME_INVALID",
+			].includes(reason)
+				? reason
+				: undefined;
+		throw new WorkerError("connection_lost", undefined, networkCode);
 	}
 }

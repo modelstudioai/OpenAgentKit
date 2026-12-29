@@ -42,6 +42,10 @@ export type WorkerApplication = (
 export interface DeviceWorkerOptions {
 	/** 仅限本机受信宿主，可选独立通道。与领单循环并行，不暴露设备令牌。 */
 	application?: WorkerApplication;
+	/** 明确收紧本次配对的写入范围。只有支持此能力的宿主可以设置。 */
+	readOnly?: boolean;
+	/** 每次空闲领单前复核已注册的执行器。失效时继续对账，停止新领取和路径探测。 */
+	isReady?: (agent: DeviceAgent) => Promise<boolean>;
 	url: string;
 	state: string;
 	workspace: string;
@@ -183,6 +187,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			timeoutMs <= 900000,
 		"invalid_timing",
 	);
+	ensure(text(options.workspace, 4096), "unsafe_workspace");
 	const journal = new Journal(options.workspace, options.state);
 	const stopped = new AbortController();
 	let device: Identity;
@@ -207,6 +212,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		throw error;
 	}
 
+	const registered = [...ready];
 	const request = (route: Exclude<Parameters<typeof post>[1], "pair">, body: unknown, signal: AbortSignal) =>
 		post(origin, route, body, signal, device.token);
 	const retryMs = Math.max(1000, heartbeatMs);
@@ -224,11 +230,16 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 	async function heartbeat(signal: AbortSignal, ref?: DeviceRef) {
 		const reply = (await request(
 			"heartbeat",
-			{ ready, ref, ...(!ref && locate && { lookup: true, match }) },
+			{
+				ready,
+				ref,
+				...(options.readOnly && { readOnly: true }),
+				...(!ref && ready.length > 0 && locate && { lookup: true, match }),
+			},
 			signal,
 		)) as { cancelled: boolean; supportsPlanning?: boolean; lookup?: { id: string; path: string } };
 		if (!ref) planningSupported = reply?.supportsPlanning === true;
-		if (!ref && locate) {
+		if (!ref && ready.length && locate) {
 			match = undefined;
 			const query = reply?.lookup;
 			if (query && text(query.id, 80) && text(query.path, 1024) && !/[\\:]/.test(query.path)) {
@@ -329,6 +340,21 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 	}
 	async function claim(signal: AbortSignal, continuous: boolean) {
 		journal.verifyWorkspace();
+		if (options.isReady) {
+			const probe = options.isReady;
+			const live = await Promise.all(
+				registered.map(async (agent) => {
+					try {
+						return await probe(agent);
+					} catch {
+						return false;
+					}
+				}),
+			);
+			ready = registered.filter((_, index) => live[index]);
+			if (!ready.length) match = undefined;
+			signal.throwIfAborted();
+		}
 		await heartbeat(signal);
 		if (!ready.length) return false;
 		const job = await request(
@@ -360,6 +386,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		if (!job.write) return true;
 		const path = job.path?.replace(/^\.\//, "");
 		return !!(
+			!options.readOnly &&
 			device.scope.write &&
 			path &&
 			targetInfo(journal.workspace, path)?.isFile() &&
@@ -514,7 +541,9 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 	return {
 		deviceId: device.deviceId,
 		scope: structuredClone(device.scope),
-		ready: [...ready],
+		get ready() {
+			return [...ready];
+		},
 		/** 本实例最近一次收到有效心跳响应的本机时间。配对、启动和失败重试均不刷新。 */
 		get lastHeartbeatAt() {
 			return lastHeartbeatAt;

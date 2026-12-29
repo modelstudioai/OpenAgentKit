@@ -113,7 +113,7 @@ export class DeviceDispatchService {
 	}
 	async locate(owner: string, path: string) {
 		await this.host.requireActive(owner);
-		const devices = this.queue.devices(owner).filter((d) => !d.revoked && this.queue.online(d));
+		const devices = this.queue.devices(owner).filter((d) => !d.revoked && d.ready.length > 0 && this.queue.online(d));
 		const found = await this.lookups.find(
 			devices.map((d) => d.deviceId),
 			path,
@@ -121,7 +121,7 @@ export class DeviceDispatchService {
 		await this.host.requireActive(owner);
 		return this.queue
 			.devices(owner)
-			.filter((d) => !d.revoked && found.includes(d.deviceId))
+			.filter((d) => !d.revoked && d.ready.length && this.queue.online(d) && found.includes(d.deviceId))
 			.map((d) => d.deviceId);
 	}
 	invite(owner: string, scope: DeviceScope) {
@@ -148,12 +148,19 @@ export class DeviceDispatchService {
 	}
 	async heartbeat(
 		token: string,
-		input: { ready: DeviceAgent[]; ref?: DeviceRef; lookup?: boolean; match?: { id: string; found: boolean } },
+		input: {
+			ready: DeviceAgent[];
+			readOnly?: boolean;
+			ref?: DeviceRef;
+			lookup?: boolean;
+			match?: { id: string; found: boolean };
+		},
 	) {
 		const d = this.queue.authenticate(token);
 		await this.host.requireActive(d.owner);
-		const state = this.queue.heartbeat(d.deviceId, input.ready, input.ref);
-		const lookup = input.lookup && !input.ref ? this.lookups.poll(d.deviceId, input.match) : undefined;
+		const state = this.queue.heartbeat(d.deviceId, input.ready, input.ref, input.readOnly);
+		const lookup =
+			input.ready.length && input.lookup && !input.ref ? this.lookups.poll(d.deviceId, input.match) : undefined;
 		return { ...state, ...(!input.ref && { supportsPlanning: true }), ...(lookup && { lookup }) };
 	}
 	/** 可信宿主在启动时绑定一次。策略不能替换设备授权、写许可或用户审批。 */
@@ -221,7 +228,13 @@ export class DeviceDispatchService {
 	private candidates(owner: string, round: string, deviceId?: string, previous?: DeviceJob) {
 		const devices = this.queue
 			.devices(owner)
-			.filter((d) => !d.revoked && d.owner === owner && (!deviceId || d.deviceId === deviceId));
+			.filter(
+				(d) =>
+					!d.revoked &&
+					(!this.routing || d.ready.length > 0) &&
+					d.owner === owner &&
+					(!deviceId || d.deviceId === deviceId),
+			);
 		if (!devices.length || devices.length > 60) throw invalid();
 		if (!this.routing && !previous && devices.length !== 1)
 			throw new DeviceError("invalid_request", "请指定一台已配对的设备");
@@ -609,8 +622,10 @@ export class DeviceDispatchService {
 	async preview(owner: string, id: string) {
 		return this.describe(this.queue.job(owner, id));
 	}
-	async approve(owner: string, id: string) {
+	/** 受托审批在异步原文核验后、写入前再次同步检查调用设备身份。 */
+	async approve(owner: string, id: string, verifyCaller?: () => void) {
 		await this.current(this.queue.job(owner, id));
+		verifyCaller?.();
 		return this.queue.approve(owner, id);
 	}
 	async cancel(owner: string, id: string) {
