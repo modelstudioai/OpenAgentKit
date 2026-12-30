@@ -239,3 +239,15 @@ it("两端同名目标展开和折叠都有来源，标签不影响状态和原�
 	expect(html.match(/title="README.md"/g)).toHaveLength(2);
 	expect(html).toContain("执行失败");
 });
+
+it("无预览徽标的失败行只有状态文案带 ml-auto，箭头跟随其后而不是平分剩余空间", () => {
+	const failed = renderToStaticMarkup(<ToolCallCard part={toolPart({ name: "bash", status: "error" })} />);
+	expect(failed).toContain("执行失败");
+	expect(failed).toMatch(/class="ml-auto inline-flex[^"]*"[^>]*>执行失败/);
+	expect(failed).not.toMatch(/class="ml-auto grid h-/);
+
+	// 完成态不展示状态文案，由展开箭头自己 ml-auto 顶到最右。
+	const done = renderToStaticMarkup(<ToolCallCard part={toolPart({ name: "bash", status: "done" })} />);
+	expect(done).not.toContain("执行失败");
+	expect(done).toMatch(/class="ml-auto grid h-/);
+});
