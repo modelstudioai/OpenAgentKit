@@ -12,6 +12,12 @@ export type DeviceOutput = { output: string; is_error: boolean };
 /** 受信宿主负责会话身份、额度、原始待办和历史。路由策略不能获得此接口。 */
 export interface DeviceDispatchHost {
 	requireActive(owner: string): Promise<void>;
+	/** 受信宿主核验写入意图、原轮和目标后返回同步复核函数。证据不足或已中断时不返回作业 ID。 */
+	approveNextWrite?(
+		owner: string,
+		deviceId: string,
+		signal: AbortSignal,
+	): Promise<(() => string | undefined) | undefined>;
 	authorize(owner: string, sessionId: string): Promise<void>;
 	readyToSend(sessionId: string): Promise<void>;
 	/** 真正发出请求前必须调用 beforeSend，之后失败一律待核对。 */

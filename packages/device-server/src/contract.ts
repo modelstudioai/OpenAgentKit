@@ -94,7 +94,8 @@ export interface DeviceStore {
 	jobs(owner: string, sessionId?: string): DeviceJob[];
 	approve(owner: string, jobId: string): DeviceJob;
 	cancel(owner: string, jobId: string): DeviceJob;
-	claim(deviceId: string, supportsResume?: boolean): DeviceRef | null;
+	/** autoJobId 只来自受信宿主当次复核。仅当领到该写任务时批准，开工前租约过期须重审。 */
+	claim(deviceId: string, supportsResume?: boolean, autoJobId?: string): DeviceRef | null;
 	acknowledge(deviceId: string, ref: DeviceRef): void;
 	reject(deviceId: string, ref: DeviceRef, digest: string): DeviceJob;
 	start(deviceId: string, ref: DeviceRef): void;

@@ -244,7 +244,7 @@ export class DeviceQueue implements DeviceStore {
 				.prepare("DELETE FROM invitations WHERE codeHash=? AND expiresAt>? RETURNING owner, scope")
 				.get(hash(code), now);
 			if (!invitation) unauthorized();
-			const scope = DeviceScopeSchema.parse(JSON.parse(String(invitation.scope)));
+			const scope: DeviceScope = DeviceScopeSchema.parse(JSON.parse(String(invitation.scope)));
 			const nameKey = scope.name.normalize("NFKC").toLowerCase();
 			const deviceId = randomUUID();
 			const token = secret();
@@ -268,10 +268,10 @@ export class DeviceQueue implements DeviceStore {
 		this.update(() => {
 			const d = this.device(deviceId, owner);
 			if (!d.agents.includes(agent)) conflict();
-			const { name, project, agents, write } = d;
+			const { name, project, agents, write, autoWrite } = d;
 			this.db
 				.prepare("UPDATE devices SET scope=? WHERE owner=? AND deviceId=? AND revoked=0")
-				.run(JSON.stringify({ name, project, agents, write, defaultAgent: agent }), owner, deviceId);
+				.run(JSON.stringify({ name, project, agents, write, autoWrite, defaultAgent: agent }), owner, deviceId);
 		});
 	}
 	devices(owner: string) {
@@ -654,16 +654,22 @@ export class DeviceQueue implements DeviceStore {
 		});
 	}
 
-	claim(deviceId: string, supportsResume = false) {
+	/** autoJobId 只来自受信宿主当次复核。仅当领到该写任务时批准，开工前租约过期须重审。 */
+	claim(deviceId: string, supportsResume = false, autoJobId?: string) {
 		return this.update((now) => {
 			const device = this.device(deviceId);
 			if (!this.online(device, now) || !device.ready.length) return null;
 			const lease = secret();
+			// approved=2 只绑定本次实际领取的作业和租约。若领到队首其他任务，候选仍须等待审批。
+			const candidate = device.write && device.autoWrite === true && typeof autoJobId === "string" ? autoJobId : null;
 			const row = this.db
-				.prepare(`UPDATE jobs SET state='claimed',leaseHash=?,leaseUntil=min(?,expiresAt)
+				.prepare(`UPDATE jobs SET state='claimed',leaseHash=?,leaseUntil=min(?,expiresAt),
+				approved=CASE WHEN state='awaiting_approval' THEN 2 ELSE approved END
 				WHERE jobId=(
-					SELECT jobId FROM jobs WHERE deviceId=? AND owner=? AND state='queued'
-					AND (previousJobId IS NULL OR ?=1) AND project=? AND (write=0 OR ?=1) AND (approvalRequired=0 OR approved=1)
+					SELECT jobId FROM jobs WHERE deviceId=? AND owner=?
+					AND ((state='queued' AND (approvalRequired=0 OR approved=1))
+						OR (state='awaiting_approval' AND write=1 AND approvalRequired=1 AND jobId=?))
+					AND (previousJobId IS NULL OR ?=1) AND project=? AND (write=0 OR ?=1)
 					AND agent IN (SELECT value FROM json_each(?)) AND expiresAt>?
 					AND NOT EXISTS (SELECT 1 FROM jobs WHERE deviceId=? AND state IN ('claimed','acked','running'))
 					ORDER BY rowid LIMIT 1
@@ -673,6 +679,7 @@ export class DeviceQueue implements DeviceStore {
 					now + this.leaseMs,
 					deviceId,
 					device.owner,
+					candidate,
 					Number(supportsResume === true),
 					device.project,
 					Number(device.write),
@@ -725,7 +732,8 @@ export class DeviceQueue implements DeviceStore {
 			const row = this.lease(deviceId, ref);
 			if (row.state !== "acked" || Number(row.leaseUntil) <= now || Number(row.expiresAt) <= now) conflict();
 			const task = taskOf(row);
-			if (task.approvalRequired && row.approved !== 1) conflict();
+			const autoApproved = row.approved === 2 && task.write && device.autoWrite === true;
+			if (task.approvalRequired && row.approved !== 1 && !autoApproved) conflict();
 			if (
 				!this.online(device, now) ||
 				!device.ready.includes(task.agent) ||
@@ -812,9 +820,11 @@ export class DeviceQueue implements DeviceStore {
 			.prepare(`UPDATE jobs SET state='expired',leaseUntil=NULL WHERE expiresAt<=?
 			AND state IN ('awaiting_approval','queued','claimed','acked','running','unknown','result') RETURNING deviceId`)
 			.all(now);
-		// 开工前租约丢失，清空旧租约后重新可领。开工后保留租约摘要供迟到回执核对。
+		// 开工前租约丢失须重新核验自动写入。人工批准绑定作业，可在重领时沿用。
 		const requeued = this.db
-			.prepare(`UPDATE jobs SET state='queued',leaseHash=NULL,leaseUntil=NULL
+			.prepare(`UPDATE jobs SET leaseHash=NULL,leaseUntil=NULL,
+			state=CASE WHEN approved=2 THEN 'awaiting_approval' ELSE 'queued' END,
+			approved=CASE WHEN approved=2 THEN 0 ELSE approved END
 			WHERE state IN ('claimed','acked') AND leaseUntil<=? RETURNING deviceId`)
 			.all(now);
 		const unknown = this.db

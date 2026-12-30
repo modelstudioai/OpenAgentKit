@@ -59280,6 +59280,12 @@
                   },
                   "write": {
                     "type": "boolean"
+                  },
+                  "autoWrite": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
                   }
                 },
                 "required": [
@@ -59451,6 +59457,12 @@
                           },
                           "write": {
                             "type": "boolean"
+                          },
+                          "autoWrite": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
                           },
                           "deviceId": {
                             "type": "string",
@@ -60454,6 +60466,12 @@
                             },
                             "write": {
                               "type": "boolean"
+                            },
+                            "autoWrite": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
                             }
                           },
                           "required": [
@@ -60583,6 +60601,9 @@
                       "pattern": "^[a-z][a-z0-9_-]{0,63}$"
                     },
                     "maxItems": 32
+                  },
+                  "readOnly": {
+                    "type": "boolean"
                   },
                   "ref": {
                     "type": "object",
@@ -60773,16 +60794,22 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "waitMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15000
+                  },
                   "supportsResume": {
                     "type": "boolean"
                   },
                   "supportsPlanning": {
                     "type": "boolean"
                   },
-                  "waitMs": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 15000
+                  "autoWrite": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
                   }
                 },
                 "additionalProperties": false

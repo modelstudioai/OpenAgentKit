@@ -32,6 +32,9 @@ test("嵌入式设备入口仅开放主动领单操作，不能凭设备令牌�
 		};
 		const service = server.start(host);
 		const scope = { name: "A", project: "demo", agents: ["test"], defaultAgent: "test", write: true };
+		expect(() => service.invite("member", { ...scope, write: false, autoWrite: true })).toThrowError(
+			expect.objectContaining({ code: "invalid_request" }),
+		);
 		const { code } = service.invite("member", scope);
 		const device = await dispatchWorkerRequest(service, "pair", "", { code });
 		if (!device || !("token" in device)) throw Error();
@@ -41,7 +44,10 @@ test("嵌入式设备入口仅开放主动领单操作，不能凭设备令牌�
 		await request("heartbeat", { ready: [], readOnly: false });
 		expect(service.devices("member")[0]?.write).toBe(false);
 		await expect(request("claim", { waitMs: 0 })).resolves.toBeNull();
-		await expect(request("claim", { owner: "member" })).rejects.toMatchObject({ code: "invalid_request" });
+		await expect(request("claim", { autoWrite: true })).resolves.toBeNull();
+		for (const body of [{ owner: "member" }, { autoWrite: false }, { autoWrite: true, autoJobId: device.deviceId }]) {
+			await expect(request("claim", body)).rejects.toMatchObject({ code: "invalid_request" });
+		}
 		for (const op of ["approve", "invite", "cancel", "exchange", "constructor"]) {
 			await expect(request(op, {})).rejects.toMatchObject({ code: "not_found" });
 		}

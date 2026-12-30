@@ -57,8 +57,9 @@ async function setup(enabled = true, deviceApplication?: import("@openagentkit/d
 		const auth = await readLogin(await request("/api/kit/auth/login", loginHeaders, credentials));
 		return { owner: auth.member.member_id, headers: testHeaders(auth.credential) };
 	}
-	async function pair(headers: Record<string, string>, name = scope.name) {
-		const invite = await request(`${ownerRoute}/invite`, headers, { ...scope, name });
+	async function pair(headers: Record<string, string>, name = scope.name, autoWrite = false) {
+		const invitation = { ...scope, name, ...(autoWrite && { autoWrite: true }) };
+		const invite = await request(`${ownerRoute}/invite`, headers, invitation);
 		expect(invite.status).toBe(200);
 		expect(invite.headers.get("cache-control")).toContain("no-store");
 		const {
@@ -68,7 +69,7 @@ async function setup(enabled = true, deviceApplication?: import("@openagentkit/d
 		expect(response.status).toBe(200);
 		expect(response.headers.get("cache-control")).toContain("no-store");
 		const { data } = (await response.json()) as { data: { deviceId: string; token: string; scope: typeof scope } };
-		expect(data.scope).toEqual({ ...scope, name });
+		expect(data.scope).toEqual(invitation);
 		return { headers: bearer(data.token), deviceId: data.deviceId, code };
 	}
 	return { app, services, request, login, pair, config, env, directory, database: app.get(StoreDatabase) };
@@ -148,6 +149,8 @@ it("邀请码一次消费，员工、设备和浏览器来源相互隔离，撤�
 		{ project: "src/other" },
 		{ agents: ["codex", "codex"] },
 		{ defaultAgent: "qwenwork" },
+		{ write: false, autoWrite: true },
+		{ autoWrite: false },
 	]) {
 		expect((await request(invite, a.headers, { ...scope, ...invalid })).status).toBe(400);
 	}
@@ -178,12 +181,12 @@ it("邀请码一次消费，员工、设备和浏览器来源相互隔离，撤�
 	expect((await request(heartbeat, d.headers, { ready: [] })).status).toBe(401);
 });
 
-async function stageWrite() {
+async function stageWrite(autoWrite = false) {
 	const harness = await setup();
 	const { request, login, pair, services } = harness;
 	const a = await login("dispatch-owner");
 	const b = await login("dispatch-observer");
-	const device = await pair(a.headers);
+	const device = await pair(a.headers, scope.name, autoWrite);
 	await request(`${worker}/heartbeat`, device.headers, { ready: ["codex", "qoder"] });
 	await services.catalog.upsert({ slug: "device", display_name: "Device", remote_agent_id: "agent_mock_assistant" });
 	await services.catalog.setStatus("device", "listed");
@@ -274,6 +277,20 @@ async function stageWrite() {
 	expect(await (await request(`${worker}/claim`, device.headers, {})).json()).toEqual({ data: null });
 	return { ...harness, a, b, device, jobPath, readJobs, output, preview };
 }
+
+it("未提供宿主审批策略时，自动写入请求仍待人工批准，设备可以主动收紧权限", async () => {
+	const { request, device, readJobs, a } = await stageWrite(true);
+	const claim = (body: unknown) => request(`${worker}/claim`, device.headers, body);
+	expect((await claim({ autoWrite: true, autoJobId: randomUUID() })).status).toBe(400);
+	expect(await (await claim({ autoWrite: true })).json()).toEqual({ data: null });
+	expect((await readJobs())[0]?.state).toBe("awaiting_approval");
+	const heartbeat = await request(`${worker}/heartbeat`, device.headers, { ready: ["qoder"], readOnly: true });
+	expect(heartbeat.status).toBe(200);
+	expect((await readJobs())[0]?.state).toBe("revoked");
+	const { data } = (await (await request(ownerRoute, a.headers)).json()) as { data: (typeof scope)[] };
+	expect(data[0]).toMatchObject({ deviceId: device.deviceId, write: false });
+	expect(data[0]).not.toHaveProperty("autoWrite");
+});
 
 it("审批前只能本人预览，领取和开工绑定设备与租约，终态重复提交只回填一次", async () => {
 	const { a, device, request, pair, jobPath, readJobs, output, preview } = await stageWrite();

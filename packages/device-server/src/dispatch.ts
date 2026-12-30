@@ -12,6 +12,7 @@ import { z } from "zod";
 import type {
 	DeviceAgent,
 	DeviceAssignment,
+	DeviceInfo,
 	DeviceIntent,
 	DeviceJob,
 	DeviceRef,
@@ -663,9 +664,14 @@ export class DeviceDispatchService {
 			...(job.previousJobId && { previousJobId: job.previousJobId }),
 		};
 	}
+	private async prepareClaim(device: DeviceInfo, autoWrite: true | undefined, signal: AbortSignal) {
+		await this.host.requireActive(device.owner);
+		if (autoWrite !== true || device.autoWrite !== true || !device.write || signal.aborted) return;
+		return this.host.approveNextWrite?.(device.owner, device.deviceId, signal);
+	}
 	async claim(
 		token: string,
-		input: { waitMs?: number; supportsResume?: boolean; supportsPlanning?: boolean },
+		input: { waitMs?: number; supportsResume?: boolean; supportsPlanning?: boolean; autoWrite?: true },
 		disconnect?: AbortSignal,
 	): Promise<DeviceAssignment | null> {
 		const q = this.queue,
@@ -675,10 +681,11 @@ export class DeviceDispatchService {
 		const signal = disconnect ? AbortSignal.any([disconnect, poll.signal]) : poll.signal;
 		this.polling.set(device.deviceId, poll);
 		try {
-			await this.host.requireActive(device.owner);
+			const recheck = await this.prepareClaim(device, input.autoWrite, signal);
 			const until = Date.now() + Math.min(15000, input.waitMs ?? 0);
 			while (!signal.aborted) {
-				const ref = q.claim(device.deviceId, input.supportsResume);
+				// 长轮询唤醒后也须同步核验，不能沿用等待前的授权。
+				const ref = q.claim(device.deviceId, input.supportsResume, recheck?.());
 				if (ref) {
 					const job = await this.assignment(device.owner, token, ref, signal);
 					if (job?.plan && !input.supportsPlanning) {

@@ -1,7 +1,8 @@
 import { Controller, Inject } from "@nestjs/common";
 import {
+	DeviceClaimSchema,
 	type DeviceDispatchService,
-	DeviceReadySchema,
+	DeviceHeartbeatSchema,
 	DeviceRefSchema,
 	DeviceScopeSchema,
 	DeviceSecretSchema,
@@ -56,22 +57,13 @@ const pairRoute = workerRoute(
 );
 const heartbeatRoute = workerRoute(
 	"/api/kit/device-worker/heartbeat",
-	z.strictObject({
-		ready: DeviceReadySchema,
-		ref: DeviceRefSchema.optional(),
-		lookup: z.boolean().optional(),
-		match: z.strictObject({ id: z.uuid(), found: z.boolean() }).optional(),
-	}),
+	DeviceHeartbeatSchema,
 	heartbeat,
 	"更新就绪状态并核对取消信号",
 );
 const claimRoute = workerRoute(
 	"/api/kit/device-worker/claim",
-	z.strictObject({
-		supportsResume: z.boolean().optional(),
-		supportsPlanning: z.boolean().optional(),
-		waitMs: z.number().int().min(0).max(15000).optional(),
-	}),
+	DeviceClaimSchema,
 	assignment,
 	"领取当前设备任务，暂无任务时返回 null",
 );
