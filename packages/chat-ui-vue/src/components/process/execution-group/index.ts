@@ -1,9 +1,20 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
-import { computed, defineComponent, h, onScopeDispose, ref, watch } from "vue";
+import { computed, defineComponent, h, onScopeDispose, type PropType, ref, watch } from "vue";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
-import { ProcessDots } from "../step/index.ts";
+import { ProcessDots, stepChevron } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
+import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
+import {
+	compactArrow,
+	compactDuration,
+	compactSteps,
+	compactSummary,
+	compactTrigger,
+	reasoningKey,
+	type ToolWaits,
+	waitLabel,
+} from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 export { type ExecutionGroupStrings, executionGroupStrings };
@@ -26,6 +37,8 @@ function formatDuration(ms: number): string {
 export const ExecutionGroup = defineComponent({
 	name: "ExecutionGroup",
 	props: {
+		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
+		toolWaits: { type: Map as PropType<ToolWaits>, default: undefined },
 		parts: { type: Array as () => ProcessPart[], required: true },
 		createdAt: { type: String, default: undefined },
 		messageStreaming: { type: Boolean, default: false },
@@ -34,28 +47,40 @@ export const ExecutionGroup = defineComponent({
 		strings: { type: Object as () => Partial<ExecutionGroupStrings>, default: undefined },
 	},
 	setup(props) {
-		const strings = computed(() => resolveStrings(executionGroupStrings, useKitLocale(), props.strings));
 		const now = ref(Date.now());
+		const steps = computed(() =>
+			props.processDisplay === "compact" ? compactSteps(props.parts, props.ended) : props.parts,
+		);
+		const expanded = ref(false);
+		watch(
+			() => props.processDisplay,
+			() => {
+				expanded.value = false;
+			},
+		);
 		const running = computed(() =>
-			props.parts.some(
+			steps.value.some(
 				(part) =>
 					(part.type === "tool" && part.status === "running") ||
 					(part.type === "reasoning" && part.status === "streaming"),
 			),
 		);
 		const failed = computed(() =>
-			props.parts.some(
+			steps.value.some(
 				(part) =>
 					(part.type === "tool" && part.status === "error") || (part.type === "reasoning" && part.status === "failed"),
 			),
 		);
 		let timer: ReturnType<typeof setInterval> | undefined;
 		watch(
-			running,
+			() => running.value && (props.processDisplay !== "compact" || expanded.value),
 			(on) => {
 				if (timer) clearInterval(timer);
 				timer = undefined;
-				if (on) timer = setInterval(() => (now.value = Date.now()), 1000);
+				if (on) {
+					now.value = Date.now();
+					timer = setInterval(() => (now.value = Date.now()), 1000);
+				}
 			},
 			{ immediate: true },
 		);
@@ -63,11 +88,11 @@ export const ExecutionGroup = defineComponent({
 			if (timer) clearInterval(timer);
 		});
 		const elapsed = computed(() => {
-			const start = props.parts.find((part) => part.startedAt)?.startedAt ?? props.createdAt;
+			const start = steps.value.find((part) => part.startedAt)?.startedAt ?? props.createdAt;
 			if (!start) return null;
 			const from = Date.parse(start);
 			if (Number.isNaN(from)) return null;
-			const end = props.parts.reduce<number>((latest, part) => {
+			const end = steps.value.reduce<number>((latest, part) => {
 				if (part.type !== "tool" || !part.endedAt) return latest;
 				const time = Date.parse(part.endedAt);
 				return Number.isNaN(time) ? latest : Math.max(latest, time);
@@ -78,68 +103,112 @@ export const ExecutionGroup = defineComponent({
 		});
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 执行容器按头部与时间线结构平铺，与 React 版保持同一阅读顺序
 		return () => {
-			const label = running.value ? strings.value.running : failed.value ? strings.value.failed : strings.value.done;
+			const locale = useKitLocale();
+			const strings = resolveStrings<Required<ExecutionGroupStrings>>(executionGroupStrings, locale, props.strings);
+			const sources = sourceSummary(steps.value, toolSummaryStrings[locale]);
+			const interrupted = steps.value.some((part) => part.type === "reasoning" && part.status === "interrupted");
+			const label = running.value
+				? strings.running
+				: failed.value
+					? strings.failed
+					: interrupted
+						? strings.interrupted
+						: strings.done;
+			const brief =
+				props.processDisplay === "compact"
+					? compactSummary(
+							steps.value,
+							strings,
+							props.messageStreaming && !props.ended,
+							props.toolWaits,
+							toolSummaryStrings[locale].source,
+						)
+					: null;
 			const open = running.value || (props.messageStreaming && !props.ended);
 			return h(
 				"details",
 				{
-					open,
-					"aria-label": strings.value.aria,
-					class: `kit-collapse group/exec my-2 min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`,
+					key: brief ? "compact" : "detailed",
+					open: brief ? undefined : open,
+					onToggle: brief
+						? (event: Event) => {
+								expanded.value = (event.currentTarget as HTMLDetailsElement).open;
+							}
+						: undefined,
+					"aria-label": strings.aria,
+					class: `kit-collapse group/exec min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`,
 				},
 				[
-					h(
-						"summary",
-						{
-							class:
-								"flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
-						},
-						[
-							h(
-								"span",
+					brief
+						? h("summary", { class: compactTrigger }, [
+								h(
+									"span",
+									{
+										"data-source-summary": brief.includesSources ? "" : undefined,
+										class: brief.failed ? "text-[var(--kit-danger)]" : undefined,
+									},
+									brief.label,
+								),
+								!brief.includesSources && sources
+									? h("span", { "data-source-summary": "", class: "min-w-0 truncate group-open/exec:hidden" }, sources)
+									: null,
+								stepChevron(compactArrow),
+							])
+						: h(
+								"summary",
 								{
 									class:
-										"inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)]",
+										"flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-thinking-bg)] -ml-1 py-1 pl-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
 								},
 								[
-									running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
-									running.value ? h(ProcessDots) : null,
-								],
-							),
-							elapsed.value
-								? h(
+									stepChevron("mx-1 group-open/exec:rotate-90"),
+									h(
 										"span",
 										{
-											class: `shrink-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] tabular-nums ${running.value ? "kit-shimmer-text" : ""}`,
+											class: `inline-flex shrink-0 items-center gap-1 leading-[var(--kit-leading-label)] ${failed.value && !running.value ? "text-[var(--kit-danger)]" : ""}`,
 										},
-										elapsed.value,
-									)
-								: null,
-							h(
-								"svg",
-								{
-									viewBox: "0 0 24 24",
-									fill: "none",
-									stroke: "currentColor",
-									"stroke-width": "1.5",
-									"aria-hidden": "true",
-									class: "size-4 shrink-0 transition-transform group-open/exec:rotate-90",
-								},
-								[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
+										[
+											running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
+											running.value ? h(ProcessDots) : null,
+										],
+									),
+									sources
+										? h(
+												"span",
+												{
+													"data-source-summary": "",
+													class:
+														"min-w-0 truncate text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] group-open/exec:hidden",
+												},
+												sources,
+											)
+										: null,
+									elapsed.value
+										? h(
+												"span",
+												{
+													class: `shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] tabular-nums ${running.value ? "kit-shimmer-text" : ""}`,
+												},
+												elapsed.value,
+											)
+										: null,
+								],
 							),
-						],
-					),
-					// 竖线占 32px 槽位贴槽右缘（设计稿 312:14842 rail），步骤行再缩进 8px 起排；
-					// 步骤间 8px，为消息块 16px 节奏的次级一档（思考卡与工具行裸叠会贴死）。
-					h("div", { class: "my-1 ml-8 space-y-2 border-l border-[var(--kit-border)] pl-2" }, [
-						...props.parts.map((part, index) =>
+					// 时间线对齐展开箭头的中线。
+					h("div", { class: "my-1 ml-3 space-y-1 border-l border-[var(--kit-border)] pl-3" }, [
+						brief && elapsed.value ? h("span", { class: compactDuration }, elapsed.value) : null,
+						...steps.value.map((part, index) =>
 							part.type === "reasoning"
 								? h(ReasoningBlock, {
-										key: part.id ?? `reasoning:${index}`,
+										key: reasoningKey(part, steps.value[index - 1]),
 										text: part.text,
 										status: part.status,
 									})
-								: h(ToolCallCard, { key: part.id ?? `tool:${part.toolId}:${index}`, part }),
+								: h(ToolCallCard, {
+										key: part.id ?? part.toolId,
+										part,
+										waitingLabel: brief ? waitLabel(part, strings, props.toolWaits) : undefined,
+									}),
 						),
 					]),
 				],

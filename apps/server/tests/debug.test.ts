@@ -76,6 +76,24 @@ async function readUntilReady(response: Response) {
 }
 
 describe("管理员调试合同", () => {
+	it("调试消息也复核自动写入目标，不能静默丢弃限制后发送", async () => {
+		const { app, services, create } = await setup();
+		const session = await create();
+		const send = vi.spyOn(services.gateway, "sendMessage");
+		const response = await app.request(`/api/admin/debug/sessions/${session.session_id}/messages`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				text: "把 notes.md 改成今天的日期。",
+				write_target: { location: "confirm", source: "inferred" },
+			}),
+		});
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({
+			error: { code: "invalid_request", message: expect.stringContaining("选择") },
+		});
+		expect(send).not.toHaveBeenCalled();
+	});
 	it("从已发布目标建会话，消息/审批复用运行时且不产生 Catalog 或员工 Credits", async () => {
 		const { app, create, services, db, resolve } = await setup();
 		const session = await create({ title: "调试" });

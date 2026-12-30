@@ -94,8 +94,8 @@ it("turnRunning 且无流式助手消息时显示生成中指示，流式中只�
 	expect(streaming.match(/生成中…/g)).toHaveLength(1);
 });
 
-// 审批卡内嵌消息流末尾；输入区只留等待提示，避免与列表首帧等待指示叠加。
-it("有待审批时卡片进消息流，输入区只留等待提示且不叠加生成中指示", () => {
+// 审批卡内嵌消息流末尾；卡片自身展示进度，输入区不推断待办状态。
+it("审批卡进消息流，输入区不重复显示等待或生成中指示", () => {
 	const user: ChatMessage = {
 		id: "u",
 		role: "user",
@@ -104,6 +104,47 @@ it("有待审批时卡片进消息流，输入区只留等待提示且不叠加�
 	};
 	const html = renderToStaticMarkup(<Chat messages={[user]} turnRunning approvals={<div>工具审批 write_file</div>} />);
 	expect(html).toContain("工具审批 write_file");
-	expect(html).toContain("等待审批");
+	expect(html).not.toContain("等待审批");
 	expect(html).not.toContain("生成中…");
+});
+
+it("宿主替换消息正文、历史入口和底部操作后保留原审批区与用户消息", () => {
+	const html = renderToStaticMarkup(
+		<Chat
+			variant="workspace"
+			messages={[
+				{ id: "request", role: "user", parts: [{ type: "text", text: "询问" }], status: "done" },
+				{ id: "result", role: "assistant", parts: [{ type: "text", text: "内置正文" }], status: "done" },
+			]}
+			approvals={<section>审批内容</section>}
+			historyHeader={<button type="button">查看更早</button>}
+			renderMessageContent={(m) => (m.role === "assistant" ? <article>自定义正文</article> : undefined)}
+			renderDockAction={() => <button type="button">定位审批</button>}
+		/>,
+	);
+	for (const text of ["询问", "审批内容", "查看更早", "自定义正文", "定位审批"]) expect(html).toContain(text);
+	expect(html).not.toContain("内置正文");
+	expect(html.indexOf("查看更早")).toBeLessThan(html.indexOf("询问"));
+});
+
+it("分页锚点显示实际回合号，加载入口不占序号", () => {
+	const messages: ChatMessage[] = [4, 5].map((n) => ({
+		id: `u${n}`,
+		role: "user",
+		status: "done",
+		parts: [{ type: "text", text: `问题${n}` }],
+	}));
+	const html = renderToStaticMarkup(
+		<Chat
+			messages={messages}
+			variant="workspace"
+			anchorRail
+			firstTurnNumber={4}
+			historyHeader={<span>上一页</span>}
+			historyCursor="4"
+		/>,
+	);
+	expect(html).toContain("第 4 回合：问题4");
+	expect(html).toContain("第 5 回合：问题5");
+	expect(html).toContain('data-turn="0"');
 });

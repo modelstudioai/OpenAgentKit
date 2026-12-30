@@ -16,11 +16,47 @@ const request: ChatToolApproval = {
 const callbacks = { onDecision: async () => undefined, onRefresh: async () => undefined, onStop: () => undefined };
 
 describe("工具审批展示", () => {
+	it.each([true, false])("云写直接展示真实完整路径和纯文本内容，冲突时禁止批准（%s）", (blocked) => {
+		const args = { file_path: "/mnt/session/outputs/TODO.md", content: "<script>check()</script>\nline 2" };
+		const approval = {
+			...request,
+			name: "write",
+			arguments: blocked ? JSON.stringify(args) : args,
+			...(blocked ? { write_blocked: true, write_target: { location: "local" as const, path: "docs/TODO.md" } } : {}),
+		};
+		const html = renderToStaticMarkup(
+			<ToolApprovalGroup approvals={[approval]} onDenyAndDraft={async () => undefined} {...callbacks} />,
+		);
+		const preview = html.split("<details")[0]!;
+		expect(preview).toContain("实际写入位置 · 云端沙箱");
+		expect(preview).toContain(args.file_path);
+		expect(preview).toContain("&lt;script&gt;check()&lt;/script&gt;\nline 2");
+		expect(html).not.toContain("<script>");
+		expect(html).toContain(">拒绝并改为本机任务<");
+		expect(/<button[^>]*disabled[^>]*>允许<\/button>/.test(html)).toBe(blocked);
+		if (blocked) {
+			expect(preview).toContain("docs/TODO.md");
+			expect(preview).toContain("无法批准");
+		}
+	});
+	it("同名 MCP 工具展示服务来源和所属线程", () => {
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard
+				approval={{ ...request, tool_type: "mcp", server_label: "docs", session_thread_id: "sthr_2" }}
+				{...callbacks}
+			/>,
+		);
+		expect(html).toContain("docs · sthr_2");
+	});
 	// 保护不能审批的状态：未知合同、提交中、已提交不能提供决定入口或恢复操作。
 	it.each(["submitting", "submitted"] as const)("%s 只显示状态，不提供任何操作", (status) => {
-		const html = renderToStaticMarkup(<ToolApprovalCard approval={{ ...request, status }} {...callbacks} />);
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard approval={{ ...request, status, actionable: false }} {...callbacks} />,
+		);
 		expect(html).not.toMatch(/>允许<|>拒绝</);
 		expect(html).not.toContain("刷新审批状态");
+		expect(html).not.toContain("停止执行");
+		expect(html).not.toContain("审批请求信息不完整");
 	});
 	// 结果不明与过期必须保留刷新恢复；连接恢复不自动重发，刷新是唯一入口。
 	it.each(["uncertain", "stale"] as const)("%s 保留刷新恢复，不提供批准", (status) => {
@@ -47,6 +83,7 @@ describe("工具审批展示", () => {
 		);
 		expect(readonly).not.toMatch(/>允许<|>拒绝</);
 		expect(readonly).toContain("停止执行");
+		expect(readonly).toContain("刷新审批状态");
 	});
 });
 

@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { Module, type Type } from "@nestjs/common";
 import { AdminAgentAccessController } from "../controller/admin/admin-agent-access.ts";
 import { AdminAgentVersionsController } from "../controller/admin/admin-agent-versions.ts";
 import { AdminAuditController } from "../controller/admin/admin-audit.ts";
@@ -27,6 +27,7 @@ import { AdminMetricsController } from "../controller/admin/admin-metrics.ts";
 import { AdminOperationsController } from "../controller/admin/admin-operations.ts";
 import { AdminPresetPacksController } from "../controller/admin/admin-preset-packs.ts";
 import { AdminProviderController } from "../controller/admin/admin-provider.ts";
+import { AdminProviderSettingsController } from "../controller/admin/admin-provider-settings.ts";
 import { AdminQuotaController } from "../controller/admin/admin-quota.ts";
 import { AdminRemoteSkillsController } from "../controller/admin/admin-remote-skills.ts";
 import { AdminResourceDraftsController } from "../controller/admin/admin-resource-drafts.ts";
@@ -51,7 +52,6 @@ import { ToolApprovalsController } from "../controller/staff/tool-approvals.ts";
 import { StaffUsageLimitsController } from "../controller/staff/usage-limits.ts";
 
 const staffControllers = [
-	MemberAuthController,
 	SessionDirectoryController,
 	SessionThreadsController,
 	LocalToolsController,
@@ -95,6 +95,7 @@ const adminControllers = [
 	AdminCatalogController,
 	AdminAgentAccessController,
 	AdminProviderController,
+	AdminProviderSettingsController,
 	AdminOperationsController,
 	AdminMetricsController,
 	AdminEvalController,
@@ -107,12 +108,19 @@ const adminControllers = [
 	AdminWebhookController,
 ];
 
-@Module({ controllers: staffControllers })
+@Module({})
 class StaffHttpModule {}
 
 @Module({ controllers: adminControllers })
 class AdminHttpModule {}
 
 export const publicControllers = [MetaController, KitWebhooksController];
-export const routeControllers = [...publicControllers, ...staffControllers, ...adminControllers];
-export const httpModules = [StaffHttpModule, AdminHttpModule];
+
+/** 每个应用独立选择扩展。Nest 和 OpenAPI 始终消费同一份已启用的控制器清单。 */
+export function httpControllers(extra: readonly Type[] = []) {
+	const staff = [MemberAuthController, ...extra, ...staffControllers];
+	return {
+		routeControllers: [...publicControllers, ...staff, ...adminControllers],
+		httpModules: [{ module: StaffHttpModule, controllers: staff }, AdminHttpModule],
+	};
+}

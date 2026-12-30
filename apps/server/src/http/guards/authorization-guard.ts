@@ -6,7 +6,7 @@ import type { AdminSessionService } from "../../service/shared/admin-session.ts"
 import type { MemberAuthService } from "../../service/shared/member-auth.ts";
 import type { Metrics } from "../../utils/metrics.ts";
 import { resolveAdminIdentity, resolveIdentity } from "../identity.ts";
-import { cookieToken, sessionIdHeader, sessionTransport } from "../member-cookie.ts";
+import { cookieToken, sessionHeader, sessionIdHeader, sessionTransport } from "../member-cookie.ts";
 import { getRequest, type KitRequest, readOnlyMethods } from "../request.ts";
 import { type RouteAccess, routeContract } from "../routes.ts";
 
@@ -40,6 +40,21 @@ async function authenticateAdmin(
 	return session.identity;
 }
 
+function checkWorkerCredentials(request: KitRequest, credential: "pair" | "device") {
+	if (
+		["origin", "sec-fetch-site", "cookie", sessionHeader, sessionIdHeader].some(
+			(key) => request.header(key) !== undefined,
+		)
+	)
+		throw new KitError("forbidden", "设备通道只允许独立 Worker 请求");
+	if (credential === "pair") {
+		if (request.header("authorization") !== undefined) throw new KitError("unauthorized", "配对只接受一次性邀请码");
+	} else {
+		// 在读取正文之前校验 Bearer 格式，撤销后的迟到结果由设备服务单独处理。
+		void request.workerToken;
+	}
+}
+
 export class KitAuthorizationGuard implements CanActivate {
 	constructor(private readonly services: KitAuthorizationDependencies) {}
 
@@ -50,6 +65,15 @@ export class KitAuthorizationGuard implements CanActivate {
 
 		const http = context.switchToHttp();
 		const request = getRequest(http.getRequest());
+		if (
+			(access.kind === "worker" || (access.kind === "member" && access.requiresDeviceWorker)) &&
+			!this.services.config.deviceWorker
+		)
+			throw new KitError("not_found", "路由不存在");
+		if (access.kind === "worker") {
+			checkWorkerCredentials(request, access.credential);
+			return true;
+		}
 		if (access.kind === "member") {
 			request.identity = await resolveIdentity(request, this.services.config, this.services.memberAuth, access.session);
 			return true;

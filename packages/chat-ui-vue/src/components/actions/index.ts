@@ -6,7 +6,7 @@ export { type ActionsStrings, actionsStrings };
 
 function actionClass(variant: "borderless" | "outlined" | "filled"): string {
 	return [
-		"inline-flex items-center justify-center gap-1.5 rounded-[var(--kit-radius-sm)] border px-2 py-1.5 text-[length:var(--kit-text-caption)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50",
+		"inline-flex items-center justify-center gap-1.5 rounded-[var(--kit-radius-sm)] border px-2 py-1.5 text-[length:var(--kit-text-caption)] transition-colors focus-visible:bg-[var(--kit-nav-active)] focus-visible:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50",
 		variant === "outlined" ? "border-[var(--kit-border)]" : "border-transparent",
 		variant === "filled" ? "bg-[var(--kit-bg-subtle)]" : "bg-transparent",
 		"enabled:hover:bg-[var(--kit-bg-subtle)]",

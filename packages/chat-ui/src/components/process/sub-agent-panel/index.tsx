@@ -83,13 +83,19 @@ export function SubAgentPanel({
 	return (
 		<>
 			{groups.length > 0 ? (
-				<AsidePanelSection title={strings.label} count={groups.length} collapsible className={className}>
+				<AsidePanelSection
+					sectionId="sub-agents"
+					title={strings.label}
+					count={groups.length}
+					collapsible
+					className={className}
+				>
 					<ul className="m-0 flex list-none flex-col p-0">
 						{groups.map((group) => (
 							<li key={group.name}>
 								<details className="kit-collapse group/sa">
 									<summary
-										className={`flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`}
+										className={`-mx-1 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-1 py-1.5 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`}
 									>
 										<FlowIcon className="size-4 shrink-0 text-[var(--kit-fg-muted)]" />
 										<span className="min-w-0 truncate text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg)]">
@@ -191,9 +197,9 @@ function SubAgentTaskDialog({
 				{/* 保留调用方的主题作用域（与 ConfirmDialog 同款容器技巧）。 */}
 				{container ? (
 					<Dialog.Portal container={container}>
-						<Dialog.Overlay className="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 data-[state=closed]:[animation:var(--kit-animate-overlay-out)] data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
+						<Dialog.Overlay className="fixed inset-0 z-50 grid grid-cols-1 place-items-center bg-[var(--kit-overlay)] p-4 data-[state=closed]:[animation:var(--kit-animate-overlay-out)] data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
 							<Dialog.Content
-								className="flex max-h-[min(72vh,640px)] w-full max-w-[680px] flex-col rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow)] outline-none data-[state=closed]:[animation:var(--kit-animate-dialog-out)] data-[state=open]:[animation:var(--kit-animate-dialog-in)]"
+								className="flex max-h-[min(72dvh,640px)] w-full min-w-0 max-w-[680px] flex-col rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow)] outline-none [overflow-wrap:anywhere] data-[state=closed]:[animation:var(--kit-animate-dialog-out)] data-[state=open]:[animation:var(--kit-animate-dialog-in)]"
 								onOpenAutoFocus={() => {
 									const focused = container.ownerDocument.activeElement;
 									opener.current = focused instanceof HTMLElement ? focused : null;
@@ -204,20 +210,25 @@ function SubAgentTaskDialog({
 									if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
 								}}
 							>
-								<header className="flex shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-5 pb-3 pt-4">
-									<Dialog.Title className="min-w-0 truncate text-[length:var(--kit-text-heading)] font-semibold">
-										{thread.name}
-									</Dialog.Title>
-									<span
-										className={`ml-auto shrink-0 text-[length:var(--kit-text-caption)] tabular-nums ${failed ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`}
-									>
-										{statusLabel}
-									</span>
+								<header className="flex shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4 py-3 sm:px-5">
+									<div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">
+										<Dialog.Title
+											title={thread.name}
+											className="min-w-0 truncate text-[length:var(--kit-text-heading)] font-semibold"
+										>
+											{thread.name}
+										</Dialog.Title>
+										<span
+											className={`min-w-0 text-[length:var(--kit-text-caption)] tabular-nums ${failed ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`}
+										>
+											{statusLabel}
+										</span>
+									</div>
 									<Dialog.Close asChild>
 										<button
 											type="button"
 											aria-label={strings.close}
-											className={`grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${rowTransition}`}
+											className={`grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${rowTransition}`}
 										>
 											<svg
 												aria-hidden="true"
@@ -234,7 +245,7 @@ function SubAgentTaskDialog({
 									</Dialog.Close>
 								</header>
 								{/* 时间线行间 8px，与执行组时间线同节奏。 */}
-								<div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-4 pt-3">
+								<div className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4 pt-3 sm:px-5">
 									<Dialog.Description className="max-h-40 overflow-y-auto pb-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 										<span className="text-[var(--kit-fg-muted)]">{strings.mainTaskPrefix}</span>
 										{thread.task ?? strings.noTask}

@@ -110,6 +110,7 @@ export const AttachmentFileCard = defineComponent({
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 卡片状态与说明按展示顺序平铺，拆分反而割裂阅读顺序
 		return () => {
 			const item = props.item;
+			const suffix = item.name.match(/.(\.[a-z0-9]{1,10})$/i)?.[1];
 			const uploading = item.status === "uploading";
 			const failed = item.status === "error";
 			const removable = Boolean(props.onRemove) && !uploading && !props.disabled;
@@ -253,7 +254,12 @@ export const AttachmentFileCard = defineComponent({
 											class:
 												"min-w-0 truncate text-[length:var(--kit-text-base)] font-medium leading-[1.571] text-[var(--kit-fg)]",
 										},
-										item.name,
+										suffix
+											? h("span", { class: "flex min-w-0" }, [
+													h("span", { class: "truncate" }, item.name.slice(0, -suffix.length)),
+													h("span", { class: "max-w-full shrink-0 truncate" }, suffix),
+												])
+											: item.name,
 									),
 									failed
 										? h(

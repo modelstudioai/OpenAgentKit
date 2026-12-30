@@ -17,7 +17,7 @@ const messageAnchorRailStrings: KitStringTable<MessageAnchorRailStrings> = {
 		turnAria: "第 {{index}} 回合：{{label}}",
 	},
 	en: {
-		toolsCount: "Used {{count}} tools",
+		toolsCount: "Tool calls: {{count}}",
 		attachmentMessage: "Attachment message",
 		newTurn: "New turn",
 		railAria: "Turn anchors",

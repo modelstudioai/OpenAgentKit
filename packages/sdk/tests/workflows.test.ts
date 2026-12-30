@@ -206,6 +206,29 @@ it("search cancels stale requests while input is debouncing and ignores late res
 	await vi.waitFor(() => expect(search.getSnapshot().sessions[0]?.session_id).toBe("new"));
 });
 
+it("创建会话过程中修改草稿不能改变首发绑定与实际消息的写入限制", async () => {
+	const client = createKitClient({
+		request: request(vi.fn<typeof fetch>(async () => payload(detail))),
+		operations: { createSession: { buildRequest: () => ({ path: "/create" }), mapResponse: result } },
+	});
+	const composer = own(createComposer(client));
+	const initial = { location: "local" as const, path: "items.md", source: "inferred" as const };
+	const onSessionCreated = vi.fn();
+	const send = vi.fn();
+	composer.setTarget("demo", null);
+	const pending = composer.send(
+		"保存",
+		{ agentSlug: "demo", sessionId: null, files: [], send, onSessionCreated },
+		undefined,
+		initial,
+	);
+	initial.path = "other.md";
+	await pending;
+	const frozen = onSessionCreated.mock.calls[0]?.[1];
+	expect(frozen).toEqual({ ...initial, path: "items.md" });
+	expect(send.mock.calls[0]?.[1].writeTarget).toBe(frozen);
+});
+
 it("Composer creates once, rejects duplicate sends and failures, and consumes only accepted file IDs", async () => {
 	let release: (() => void) | undefined;
 	const fetchImpl = vi.fn<typeof fetch>(async () => payload(detail));

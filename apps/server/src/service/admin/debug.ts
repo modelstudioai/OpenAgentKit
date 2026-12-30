@@ -120,6 +120,7 @@ export class DebugService {
 		// 管理员调试不调用员工 quota.chargeTurn；共享服务仍等待订阅就绪并拒绝未处理审批。
 		const result = await this.sessions.send(sessionId, {
 			text: input.text,
+			...(input.write_target ? { writeTarget: input.write_target } : {}),
 			clientMessageId: input.client_message_id,
 			...(input.skills?.length ? { skills: input.skills } : {}),
 		});

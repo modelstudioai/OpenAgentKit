@@ -1,6 +1,6 @@
 # ExecutionGroup 执行过程组
 
-将连续思考与工具分片归入同一执行过程，展示状态、数量与耗时。
+将连续思考与工具分片归入同一执行过程，展示状态与耗时。收起时按首次出现顺序展示不重复的工具来源，展开后显示各步的来源。
 
 - `parts` 只接收 reasoning / tool 分片，Message 负责相邻分片分组。
 - `messageStreaming` / `ended` 决定生命周期展开与收起，用户仍可手动切换。
@@ -12,6 +12,8 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
+| `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
+| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking" \| "unknown" \| "receipt" \| "verify">` | 否 | — | 简洁模式下按分片 `id` 提供本机等待或核对状态。云端审批由分片的 `approvalStatus` 展示，审批卡独立可见。 |
 | `parts` | `ProcessPart[]` | 是 | — | 同一段连续执行过程中的 reasoning / tool 消息分片。 |
 | `createdAt` | `string` | 否 | — | 所属消息的创建时间；分片缺少 startedAt 时作为计时起点。 |
 | `messageStreaming` | `boolean` | 否 | `false` | 所属消息仍在流式输出：最后一组保持展开等待后续步骤，已结束的组照常收起。 |

@@ -35,6 +35,26 @@ function renderTokens(nodes: RootContent[]): Array<VNode | string> {
 	return out;
 }
 
+/** 输入与语言不变时复用高亮节点，工具详情和代码块各自管理外层排版。 */
+export const HighlightTokens = defineComponent({
+	name: "HighlightTokens",
+	props: {
+		text: { type: String, required: true },
+		language: { type: String, required: true },
+	},
+	setup(props) {
+		return () => {
+			const { language, text } = props;
+			if (text.length > maxHighlightLength || !highlighter.registered(language)) return text;
+			try {
+				return renderTokens(highlighter.highlight(language, text).children);
+			} catch {
+				return text;
+			}
+		};
+	},
+});
+
 /** 只渲染语法树与原文；未知语言保留为纯文本，不执行代码或插入 HTML。 */
 export const CodeHighlighter = defineComponent({
 	name: "CodeHighlighter",
@@ -130,7 +150,7 @@ export const CodeHighlighter = defineComponent({
 			]);
 		};
 
-		const renderBody = (code: string, language: string, highlighted: Array<VNode | string> | string) =>
+		const renderBody = (code: string, language: string) =>
 			h(
 				"pre",
 				{
@@ -158,7 +178,7 @@ export const CodeHighlighter = defineComponent({
 							"data-language": language,
 							class: "block min-w-0 flex-1 whitespace-pre rounded-none border-0 bg-transparent p-0 text-inherit",
 						},
-						Array.isArray(highlighted) ? highlighted : [highlighted],
+						[h(HighlightTokens, { language, text: code })],
 					),
 				],
 			);
@@ -166,16 +186,6 @@ export const CodeHighlighter = defineComponent({
 		return () => {
 			const code = slotText(slots.default?.());
 			const language = props.lang?.trim().toLowerCase() || "text";
-			const highlighted =
-				code.length > maxHighlightLength || !highlighter.registered(language)
-					? code
-					: (() => {
-							try {
-								return renderTokens(highlighter.highlight(language, code).children);
-							} catch {
-								return code;
-							}
-						})();
 			const label = typeof props.header === "string" ? props.header : language;
 			return h(
 				"section",
@@ -188,7 +198,7 @@ export const CodeHighlighter = defineComponent({
 							: "rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)]"
 					} ${props.className ?? ""}`,
 				},
-				[renderHeader(code, label), renderBody(code, language, highlighted)],
+				[renderHeader(code, label), renderBody(code, language)],
 			);
 		};
 	},

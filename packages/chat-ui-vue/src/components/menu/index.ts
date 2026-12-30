@@ -104,16 +104,14 @@ export const MenuContent = defineComponent({
 							};
 							void nextTick(() => requestAnimationFrame(focusFirst));
 						},
-						// 兜底：焦点若停在菜单容器上，Enter 仍执行首项，而不是被吞掉。
+						// 只处理源自容器的 Enter。子项处理后可能已关闭菜单，不能用此时的焦点判断。
 						onKeydown: (event: KeyboardEvent) => {
-							if (event.key !== "Enter") return;
-							const content = event.currentTarget as HTMLElement | null;
-							const active = document.activeElement;
-							if (content && active && active !== content && content.contains(active)) return;
-							const item = document.querySelector<HTMLElement>('[role="menu"] [data-reka-collection-item]');
-							if (!item) return;
+							if (event.key !== "Enter" || event.defaultPrevented || event.target !== event.currentTarget) return;
+							const menu = event.currentTarget as HTMLElement;
+							const first = menu.querySelector<HTMLElement>("[data-reka-collection-item]");
+							if (!first) return;
 							event.preventDefault();
-							item.click();
+							first.click();
 						},
 					},
 					slots,

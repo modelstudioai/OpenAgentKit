@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { KitLocaleProvider } from "../../kit-i18n/index.ts";
 import { SubAgentPanel } from "./index.tsx";
 
 type Thread = ChatMultiAgent["threads"][number];
@@ -55,14 +57,26 @@ describe("右栏子 Agent 分区", () => {
 				])}
 			/>,
 		);
-		expect(html).toContain("子 Agent");
-		expect(html).toContain("子 Agent 2");
+		const summary = new DOMParser().parseFromString(html, "text/html").querySelector("summary");
+		expect(summary?.textContent).toMatch(/^子 Agent\s*2$/);
 		expect(html).toContain("research");
 		expect(html).toContain("slide-maker");
 		expect(html).toContain("2 次");
 		expect(html).toContain("1 次");
 		expect(html.indexOf("补充价格对比")).toBeLessThan(html.indexOf("调研基准变化"));
 		expect(html).toContain("48s");
+	});
+
+	it("英文列表中的单次和多次派发使用同一计数格式", () => {
+		const html = renderToStaticMarkup(
+			<KitLocaleProvider locale="en">
+				<SubAgentPanel
+					multiAgent={multiAgent([thread(), thread({ id: "second" }), thread({ id: "editor", name: "Report Editor" })])}
+				/>
+			</KitLocaleProvider>,
+		);
+		const groups = new DOMParser().parseFromString(html, "text/html").querySelectorAll("li > details > summary");
+		expect(Array.from(groups, (group) => group.textContent)).toEqual(["research×2", "Report Editor×1"]);
 	});
 
 	it("运行中、失败与缺任务行有对应标记", () => {

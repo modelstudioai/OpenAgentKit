@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
 	ClarificationArgumentsSchema,
 	clarificationFunctionName,
+	isDirectLocalTool,
+	isLocalExtension,
 	KitError,
 	type LocalToolCall,
 	LocalToolDefinitionSchema,
 	type SessionEvent,
 } from "@openagentkit/sdk/protocol";
 import { z } from "zod";
-import type { ProviderGateway } from "../types.ts";
+import type { GatewayLocalTools, ProviderGateway } from "../types.ts";
 
 type Selection = Pick<LocalToolCall, "name" | "arguments">;
 
@@ -17,6 +19,7 @@ export interface MockFunctionState {
 	stopReason?: string;
 	localPreset?: boolean;
 	clarification?: boolean;
+	writeProtection?: GatewayLocalTools["writeProtection"];
 	localSelection?: Selection;
 	localCall?: LocalToolCall;
 }
@@ -95,6 +98,8 @@ export function beginMockFunction<T extends MockFunctionState>(session: T, text:
 	if (!session.localPreset) return false;
 	const selected = request(text);
 	if (!selected) return false;
+	if (isDirectLocalTool(selected.name)) return enqueue(session, selected, push);
+	if (!isLocalExtension(selected.name)) return false;
 	session.localSelection = selected;
 	return enqueue(session, { name: "kit_local_catalog", arguments: {} }, push);
 }
@@ -128,6 +133,7 @@ export function mockLocalToolGateway<T extends MockFunctionState>(
 				requiresAction: session.stopReason === "requires_action",
 				mode: session.localPreset ? "preset" : "unsupported",
 				...(session.clarification ? { clarification: true } : {}),
+				...(session.writeProtection ? { writeProtection: session.writeProtection } : {}),
 				pendingIds: session.localCall ? [session.localCall.call_id] : [],
 			};
 		},

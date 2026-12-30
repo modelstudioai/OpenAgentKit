@@ -1,5 +1,6 @@
 import type { ServerConfig } from "../config.ts";
 import { redactSecrets } from "../config.ts";
+import { readStoredProviderSettings, storedToCredentials } from "../utils/provider-settings.ts";
 import { ensureWebhookSigningSecret, readWebhookSettings } from "../utils/webhook-endpoint.ts";
 
 /**
@@ -18,19 +19,21 @@ export async function prepareWebhookEndpoint(config: ServerConfig, env: NodeJS.P
 	}
 	const webhookPublicUrl = config.webhookPublicUrl;
 	if (config.sessionMessageSyncMode !== "webhook" || !webhookPublicUrl || config.webhookSigningSecret) return;
-	if (config.resolvedGateway !== "sdk") {
-		console.error("[kit-server] Mock 网关不登记百炼 Webhook 端点");
-		return;
-	}
-	if (!config.bailian) {
-		console.error("[kit-server] 已有回调对外入口，但缺少百炼凭据，终态回调未启用");
+	const storedProvider = readStoredProviderSettings(config.dataDir);
+	const effectiveCredentials = storedProvider
+		? storedToCredentials(storedProvider)
+		: config.resolvedGateway === "sdk"
+			? config.bailian
+			: undefined;
+	if (!effectiveCredentials) {
+		console.error("[kit-server] Mock 网关或缺少百炼凭据，不登记百炼 Webhook 端点");
 		return;
 	}
 	try {
 		config.webhookSigningSecret = await ensureWebhookSigningSecret({
 			dataDir: config.dataDir,
 			publicUrl: webhookPublicUrl,
-			credentials: config.bailian,
+			credentials: effectiveCredentials,
 		});
 		config.webhookPublicUrl = webhookPublicUrl;
 		config.sessionMessageSync = true;

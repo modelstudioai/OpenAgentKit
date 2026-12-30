@@ -1,6 +1,7 @@
 import type { KitRuntimeServices } from "../../src/app-env.ts";
 import type { ServerConfig } from "../../src/config.ts";
-import { createGateway } from "../../src/module/gateways.ts";
+import type { openDevices } from "../../src/module/device-runtime.ts";
+import { createProviderRuntime } from "../../src/module/gateways.ts";
 import { createInfrastructure } from "../../src/module/infrastructure.ts";
 import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../../src/service/admin/catalog/catalog.ts";
@@ -31,6 +32,7 @@ import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAdminAuthorizationService } from "../../src/service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
 import { OperationService } from "../../src/service/shared/operations.ts";
+import { ProviderSettingsService } from "../../src/service/shared/provider-settings.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
 import { SessionHistoryService } from "../../src/service/shared/session/session-history.ts";
 import { SessionIndexService } from "../../src/service/shared/session/session-index.ts";
@@ -80,14 +82,16 @@ function fixtureDatabase(connection: DatabaseConnection, defaultMonthly: number 
 export function createKitServices(
 	config: ServerConfig,
 	connection: DatabaseConnection,
-	options: { messages?: SessionMessageStore } = {},
+	options: { messages?: SessionMessageStore; devices?: ReturnType<typeof openDevices> } = {},
 ): KitRuntimeServices & { close(): Promise<void> } {
 	const database = fixtureDatabase(connection, config.quotaDefaultMonthly);
 	const core = createInfrastructure(config, database);
 	const { buffers, limiter, metrics } = core;
 	const usageSnapshots = new SessionUsageSnapshotService(database);
-	const gateway = createGateway(config, usageSnapshots);
+	const providerRuntime = createProviderRuntime(config, usageSnapshots);
+	const gateway = providerRuntime.gateway;
 	const audit = new AuditService(database);
+	const providerSettings = new ProviderSettingsService(config, providerRuntime, audit);
 	const branding = new BrandingService(database, audit);
 	const access = new AgentAccessService(database, config);
 	const catalog = new CatalogService(database, access);
@@ -106,8 +110,9 @@ export function createKitServices(
 	const history = new SessionHistoryService(gateway);
 	const runtime = new SessionRuntimeService();
 	const memberUsage = new MemberUsageService(usageSnapshots, memberDirectory, gateway, sessionIndex, database);
+	const accounting = new UsageAccountingService(database);
 	const usageLimits = new UsageLimitService(
-		new UsageAccountingService(database),
+		accounting,
 		memberDirectory,
 		sessionIndex,
 		usageSnapshots,
@@ -119,13 +124,7 @@ export function createKitServices(
 		database,
 		runtime,
 	);
-	const sessionMessageSync = new SessionMessageSyncService(
-		database,
-		config,
-		gateway,
-		sessionIndex,
-		options.messages,
-	);
+	const sessionMessageSync = new SessionMessageSyncService(database, config, gateway, sessionIndex, options.messages);
 	const sessions = new SessionService(
 		gateway,
 		history,
@@ -156,6 +155,22 @@ export function createKitServices(
 		deletion,
 		database,
 	);
+	const kitSessions = new KitSessionService(
+		audit,
+		access,
+		staffCatalog,
+		files,
+		gate,
+		gateway,
+		quota,
+		sessionIndex,
+		sessions,
+		usageLimits,
+		resources,
+		memberDirectory,
+	);
+	if (Boolean(config.deviceWorker) !== Boolean(options.devices)) throw new Error("设备测试装配与配置不一致");
+	const deviceDispatch = options.devices?.createDispatch(kitSessions, gateway, history, accounting);
 	return {
 		config,
 		buffers,
@@ -169,6 +184,7 @@ export function createKitServices(
 		operations,
 		async close() {
 			try {
+				await options.devices?.close();
 				await sessions.closeStreams();
 				await sessionMessageSync.onModuleDestroy();
 			} finally {
@@ -188,20 +204,10 @@ export function createKitServices(
 		adminCatalog,
 		adminAgentAccess: new AdminAgentAccessService(database, access, audit),
 		staffCatalog,
-		kitSessions: new KitSessionService(
-			audit,
-			access,
-			staffCatalog,
-			files,
-			gate,
-			gateway,
-			quota,
-			sessionIndex,
-			sessions,
-			usageLimits,
-			resources,
-		),
+		kitSessions,
+		...(deviceDispatch && { deviceDispatch }),
 		providerAdmin: new ProviderAdminService(gateway, templateCatalog, memberUsage),
+		providerSettings,
 		memberAuth,
 		oidcAuthService,
 		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService, adminSessions),

@@ -8,7 +8,7 @@ export interface MarkdownStrings {
 
 const markdownStrings: KitStringTable<MarkdownStrings> = {
 	"zh-CN": { table: "表格", scrollHint: "左右滚动查看更多" },
-	en: { table: "Table", scrollHint: "Scroll horizontally to see more" },
+	en: { table: "Table", scrollHint: "Scroll to see more" },
 };
 
 export default markdownStrings;

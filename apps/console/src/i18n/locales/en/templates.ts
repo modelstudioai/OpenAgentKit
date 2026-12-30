@@ -443,7 +443,7 @@ export default {
 			row: "• {{type}}: {{name}}\n  {{action}} · {{resource}}",
 			summary: "\n  {{summary}}",
 			agentLocalTools:
-				"{{reason}} · Kit automatically registers kit_ask_user, kit_local_catalog, and kit_local_call. Users must still authorize local tools for each session.",
+				"{{reason}} · Kit registers seven local tools, two functions for discovering and calling Skills and MCP tools, and a clarification tool. Local tools require authorization in each session.",
 			fallbackType: "Resource",
 		},
 	},
@@ -622,6 +622,16 @@ export default {
 		mismatch: "The selected local resources do not belong to the published project. Select them again.",
 	},
 	agent: {
+		managedTools: {
+			current:
+				"Kit has registered seven local tools, two functions for Skills and MCP tools, and a clarification tool.",
+			legacy: "This version uses older local tool declarations. You can upgrade a copy in the base configuration.",
+			descriptions: "The tool descriptions need updating. You can upgrade a copy in the base configuration.",
+			copyHint:
+				"Saving creates a copy. Kit registers the latest tools when you publish it. The original agent and existing sessions stay unchanged.",
+			upgrade: "Upgrade a copy",
+			cancelUpgrade: "Cancel copy",
+		},
 		models: {
 			balanced: "Balanced",
 			economy: "Economy",
@@ -740,7 +750,7 @@ export default {
 			askEveryTime: "Ask every time",
 			hint: "Tools without their own setting follow the default approval policy.",
 			localToolsHint:
-				"Kit adds local tool support when you publish a new agent. Users must connect and authorize their tools in each conversation.",
+				"Publishing a new agent registers seven local file and terminal tools, two functions for discovering and calling Skills and MCP tools, and a clarification tool. Users still connect and authorize local tools in each session.",
 			caption: "Built-in tool permission configuration",
 			colName: "Tool name",
 			colEnabled: "Enabled",

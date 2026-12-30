@@ -1,33 +1,29 @@
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
 import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
-import { computed, defineComponent, h, type PropType, ref } from "vue";
+import { computed, defineComponent, h, type PropType, ref, watch } from "vue";
+import { ToolIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { paramSummary, serialize, writeDetails } from "./presentation.ts";
 import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings.ts";
 
 export { type ToolApprovalCardStrings, toolApprovalCardStrings };
 
-const QUIET_BUTTON =
-	"rounded-[var(--kit-radius-sm)] px-2 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
-
-function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
-	try {
-		return JSON.stringify(value, null, 2) ?? strings.noParams;
-	} catch {
-		return strings.paramError;
-	}
-}
-
-function paramSummary(args: unknown): string | undefined {
-	const truncate = (text: string) => {
-		const compact = text.replace(/\s+/g, " ").trim();
-		return compact.length > 40 ? `${compact.slice(0, 40)}…` : compact;
-	};
-	if (!args || typeof args !== "object" || Array.isArray(args))
-		return typeof args === "string" && args.trim() ? truncate(args) : undefined;
-	for (const [key, value] of Object.entries(args)) {
-		if (typeof value === "string" && value.length > 0) return `${key}: ${truncate(value)}`;
-	}
-	return undefined;
+function writePreview(approval: ChatToolApproval, strings: ToolApprovalCardStrings) {
+	const { path, content, target } = writeDetails(approval, strings);
+	return h("div", { class: "grid min-w-0 gap-1" }, [
+		h("p", { class: "font-medium" }, strings.cloudWrite),
+		h("code", { dir: "ltr", class: "whitespace-pre-wrap" }, path),
+		target ? h("p", { class: "text-[var(--kit-fg-muted)]" }, [strings.guard[target.location], " ", target.path]) : null,
+		h(
+			"pre",
+			{
+				tabindex: 0,
+				class:
+					"max-h-[min(25dvh,12lh)] min-w-0 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]",
+			},
+			content,
+		),
+	]);
 }
 
 /** HITL 审批卡：允许与拒绝都一步直提；结果不明或过期时提供刷新入口。 */
@@ -36,129 +32,136 @@ export const ToolApprovalCard = defineComponent({
 	props: {
 		approval: { type: Object as () => ChatToolApproval, required: true },
 		onDecision: { type: Function as PropType<(decision: ToolApprovalDecision) => Promise<void>>, required: true },
+		onDenyAndDraft: { type: Function as PropType<(approval: ChatToolApproval) => Promise<void>>, default: undefined },
 		onRefresh: { type: Function as PropType<() => Promise<void>>, required: true },
 		onStop: { type: Function as PropType<() => void>, default: undefined },
 		strings: { type: Object as () => Partial<ToolApprovalCardStrings>, default: undefined },
 	},
 	setup(props) {
 		const strings = computed(() => resolveStrings(toolApprovalCardStrings, useKitLocale(), props.strings));
-		const busy = ref(false);
-		const error = ref<"submitFailed" | "refreshFailed" | null>(null);
-		const decide = async (result: "allow" | "deny") => {
-			if (busy.value) return;
-			busy.value = true;
-			error.value = null;
-			try {
-				await props.onDecision({ batch_id: props.approval.batch_id, call_id: props.approval.call_id, result });
-			} catch {
-				error.value = "submitFailed";
-			} finally {
-				busy.value = false;
-			}
+		const parameters = computed(() => serialize(props.approval.arguments, strings.value));
+		const summary = computed(() => paramSummary(props.approval.arguments));
+		const requestKey = computed(() => {
+			const { batch_id, call_id, request_event_id } = props.approval;
+			return JSON.stringify([batch_id, call_id, request_event_id]);
+		});
+		type Action = "allow" | "deny" | "refresh" | "draft";
+		const progress = ref<{ busy?: Action; error?: "submitFailed" | "refreshFailed" }>({});
+		// 单卡也可独立复用；旧请求的异步结果只写入它自己的状态。
+		watch(requestKey, () => {
+			progress.value = {};
+		});
+		const perform = (action: Action) => {
+			if (action === "refresh") return props.onRefresh();
+			if (action === "draft") return props.onDenyAndDraft?.(props.approval);
+			const { batch_id, call_id } = props.approval;
+			return props.onDecision({ batch_id, call_id, result: action });
 		};
-		const refresh = async () => {
-			busy.value = true;
-			error.value = null;
+		const run = async (action: Action) => {
+			const state = progress.value;
+			const { status, actionable } = props.approval;
+			if (action === "allow" && props.approval.write_blocked) return;
+			if (state.busy || (action !== "refresh" && (status !== "pending" || !actionable || state.error))) return;
+			state.busy = action;
 			try {
-				await props.onRefresh();
+				await perform(action);
+				state.error = undefined;
 			} catch {
-				error.value = "refreshFailed";
+				state.error = action === "refresh" ? "refreshFailed" : "submitFailed";
 			} finally {
-				busy.value = false;
+				state.busy = undefined;
 			}
 		};
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 审批卡按头部、参数、动作结构平铺，与 React 版保持同一阅读顺序
 		return () => {
 			const approval = props.approval;
-			const parameters = serialize(approval.arguments, strings.value);
-			const summary = paramSummary(approval.arguments);
-			const actionable = approval.actionable && approval.status === "pending";
+			const { busy, error } = progress.value;
+			const name = approval.name || strings.value.unknownTool;
+			const cloudWrite = approval.tool_type === "builtin" && (approval.name === "write" || approval.name === "edit");
+			const origin = [
+				approval.server_label?.trim(),
+				approval.session_thread_id !== "thrd_main" && approval.session_thread_id,
+			]
+				.filter(Boolean)
+				.join(" · ");
+			const pending = approval.status === "pending";
+			const actionable = approval.actionable && pending && !error;
+			const incomplete = !approval.actionable && pending;
+			const recoverable = pending || approval.status === "uncertain" || approval.status === "stale";
 			const actions = actionable
-				? h("div", { class: "kit-approval-actions mt-3" }, [
+				? h("div", { class: "kit-approval-actions" }, [
 						h(
 							"button",
-							{ type: "button", disabled: busy.value, onClick: () => void decide("deny") },
-							strings.value.deny,
+							{ type: "button", disabled: !!busy, onClick: () => void run("deny") },
+							busy === "deny" ? strings.value.submitting : strings.value.deny,
 						),
+						cloudWrite && props.onDenyAndDraft
+							? h(
+									"button",
+									{ type: "button", disabled: !!busy, onClick: () => void run("draft") },
+									busy === "draft" ? strings.value.submitting : strings.value.denyAndDraft,
+								)
+							: null,
 						h(
 							"button",
 							{
 								type: "button",
 								class: "kit-approval-primary",
-								disabled: busy.value,
-								onClick: () => void decide("allow"),
+								disabled: !!busy || approval.write_blocked,
+								onClick: () => void run("allow"),
 							},
-							busy.value ? strings.value.submitting : strings.value.allow,
+							busy === "allow" ? strings.value.submitting : strings.value.allow,
 						),
 					])
-				: h("div", { class: "mt-3 flex items-center justify-end gap-2" }, [
-						!approval.actionable && props.onStop
-							? h(
-									"button",
-									{ type: "button", class: QUIET_BUTTON, onClick: () => props.onStop?.() },
-									strings.value.stop,
-								)
-							: null,
-						approval.status === "uncertain" || approval.status === "stale"
-							? h(
-									"button",
-									{ type: "button", class: QUIET_BUTTON, disabled: busy.value, onClick: () => void refresh() },
-									busy.value ? strings.value.refreshing : strings.value.refresh,
-								)
-							: null,
-					]);
+				: recoverable
+					? h("div", { class: "kit-approval-actions" }, [
+							incomplete && props.onStop
+								? h("button", { type: "button", onClick: () => props.onStop?.() }, strings.value.stop)
+								: null,
+							h(
+								"button",
+								{ type: "button", disabled: !!busy, onClick: () => void run("refresh") },
+								busy === "refresh" ? strings.value.refreshing : strings.value.refresh,
+							),
+						])
+					: null;
 			return h(
 				"section",
 				{
-					"aria-label": format(strings.value.aria, { name: approval.name }),
+					key: requestKey.value,
+					"aria-label": format(strings.value.aria, { name }),
 					class:
-						"my-2 min-w-0 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-4 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]",
+						"grid min-w-0 gap-3 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] motion-safe:animate-[var(--kit-animate-in)] sm:p-4",
 				},
 				[
-					h("div", { class: "flex min-w-0 items-center gap-2" }, [
-						h(
-							"svg",
-							{
-								viewBox: "0 0 24 24",
-								fill: "none",
-								stroke: "currentColor",
-								"stroke-width": "1.5",
-								"aria-hidden": "true",
-								class: "size-4 shrink-0 text-[var(--kit-warning-fg)]",
-							},
-							[
-								h("path", {
-									"stroke-linecap": "round",
-									"stroke-linejoin": "round",
-									d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z M12 9v4 M12 17h.01",
-								}),
-							],
-						),
-						h(
-							"p",
-							{ class: "min-w-0 flex-1 font-semibold text-[var(--kit-fg)] [overflow-wrap:anywhere]" },
-							format(strings.value.request, { name: approval.name || strings.value.unknownTool }),
-						),
-						h(
-							"span",
-							{
-								class:
-									"shrink-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] px-1.5 py-0.5 font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
-							},
-							approval.tool_type || strings.value.unknownType,
-						),
-						h(
-							"span",
-							{
-								role: "status",
-								class: "ml-auto shrink-0 text-[length:var(--kit-text-caption)] font-normal text-[var(--kit-fg-muted)]",
-							},
-							strings.value.status[approval.status],
-						),
+					h("div", { class: "flex min-w-0 items-start gap-2" }, [
+						h(ToolIcon, { size: 16, class: "mt-1 shrink-0 text-[var(--kit-warning-fg)]" }),
+						h("div", { class: "min-w-0 flex-1" }, [
+							h("p", { class: "font-semibold text-[var(--kit-fg)]" }, format(strings.value.request, { name })),
+							h(
+								"p",
+								{
+									class:
+										"text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]",
+								},
+								[h("span", approval.tool_type || strings.value.unknownType), origin ? ` · ${origin}` : null],
+							),
+							!pending || (actionable && !busy)
+								? h(
+										"span",
+										{ role: "status", class: pending ? "sr-only" : "block text-[var(--kit-fg-muted)]" },
+										strings.value.status[approval.status],
+									)
+								: null,
+						]),
 					]),
+					approval.write_blocked
+						? h("p", { role: "alert", class: "text-[var(--kit-danger)]" }, strings.value.blocked)
+						: null,
+					cloudWrite ? writePreview(approval, strings.value) : null,
 					h(
 						"details",
-						{ class: "kit-collapse group mt-3 min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]" },
+						{ class: "kit-collapse group min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]" },
 						[
 							h(
 								"summary",
@@ -167,19 +170,21 @@ export const ToolApprovalCard = defineComponent({
 										"flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden",
 								},
 								[
+									!cloudWrite && summary.value
+										? h(
+												"span",
+												{
+													class:
+														"min-w-0 flex-1 truncate font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg)]",
+												},
+												summary.value,
+											)
+										: null,
 									h(
 										"span",
 										{
 											class:
-												"min-w-0 flex-1 truncate font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg)]",
-										},
-										summary,
-									),
-									h(
-										"span",
-										{
-											class:
-												"flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors group-hover:text-[var(--kit-fg)]",
+												"flex min-w-0 items-center gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors group-hover:text-[var(--kit-fg)]",
 										},
 										[
 											strings.value.viewParams,
@@ -191,7 +196,8 @@ export const ToolApprovalCard = defineComponent({
 													stroke: "currentColor",
 													"stroke-width": "1.5",
 													"aria-hidden": "true",
-													class: "size-3.5 transition-transform group-open:rotate-90",
+													class:
+														"size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none",
 												},
 												[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
 											),
@@ -202,27 +208,18 @@ export const ToolApprovalCard = defineComponent({
 							h(
 								"pre",
 								{
+									tabindex: 0,
 									class:
-										"group-open:animate-[var(--kit-animate-expand)] border-t border-[var(--kit-border)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]",
+										"group-open:motion-safe:animate-[var(--kit-animate-expand)] max-h-[min(25dvh,12lh)] sm:max-h-[min(35dvh,15lh)] overflow-auto overscroll-contain border-t border-[var(--kit-border)] px-3 py-2 leading-[var(--kit-leading-caption)] whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]",
 								},
-								parameters,
+								parameters.value,
 							),
 						],
 					),
-					!approval.actionable
-						? h(
-								"p",
-								{ class: "mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]" },
-								strings.value.notActionable,
-							)
-						: null,
+					incomplete ? h("p", { class: "text-[var(--kit-fg-muted)]" }, strings.value.notActionable) : null,
 					actions,
-					error.value
-						? h(
-								"p",
-								{ role: "alert", class: "mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-danger)]" },
-								strings.value[error.value],
-							)
+					error && (pending || error === "refreshFailed")
+						? h("p", { role: "alert", class: "text-[var(--kit-danger)]" }, strings.value[error])
 						: null,
 				],
 			);

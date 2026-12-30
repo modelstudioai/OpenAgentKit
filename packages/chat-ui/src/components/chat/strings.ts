@@ -2,6 +2,7 @@ import type { KitStringTable } from "../kit-i18n/index.ts";
 
 export interface ChatStrings {
 	sending: string;
+	/** @deprecated 审批卡自行展示进度，保留文案键兼容现有调用方。 */
 	awaitingApproval: string;
 	backToBottom: string;
 }

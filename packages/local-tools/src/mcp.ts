@@ -3,6 +3,7 @@ import { dirname, extname, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 import { parse } from "smol-toml";
 import { z } from "zod";
 import { LocalError, type Privacy, type ReportIssue, type Tool, toolName } from "./tools.js";
@@ -99,12 +100,61 @@ function transport(config: z.output<typeof server>, file: string, cwd: string, p
 
 // 不把配置里的 URL、headers、env、命令行或远端返回的示例默认值放入 Function 声明。
 function parameters(input: Record<string, unknown>, privacy: Privacy) {
-	const encoded = JSON.stringify(input, (key, value) => {
-		if (["default", "examples", "$schema"].includes(key)) return undefined;
+	// properties 等映射内的键是业务字段名。只移除 Schema 注解，保留同名参数的类型和约束。
+	const fieldMaps = new WeakSet<object>();
+	const encoded = JSON.stringify(input, function (key, value) {
+		if (!fieldMaps.has(this)) {
+			if (["default", "examples", "$schema"].includes(key)) return undefined;
+			if (
+				value &&
+				typeof value === "object" &&
+				["properties", "patternProperties", "dependentSchemas", "$defs", "definitions"].includes(key)
+			)
+				fieldMaps.add(value);
+		}
 		return typeof value === "string" ? privacy.clean(value, 1024) : value;
 	});
 	if (Buffer.byteLength(encoded) > 32768) throw new LocalError("MCP 工具声明过大。");
 	return JSON.parse(encoded) as Record<string, unknown>;
+}
+
+function localMcpTool(client: Client, service: string, tool: McpTool, privacy: Privacy): Tool {
+	const id = `mcp:${service}:${tool.name}`;
+	// 分开清洗，长服务名也要给实际操作名留出位置。
+	const label = `${privacy.clean(service, 80)} / ${privacy.clean(tool.name, 96)}`;
+	const summary = privacy.clean(
+		tool.description?.trim() || tool.title?.trim() || tool.annotations?.title?.trim() || "",
+		768,
+	);
+	return {
+		id,
+		label,
+		title: label,
+		summary,
+		kind: "mcp",
+		description: `${label}：${summary || "调用本机 MCP 工具"}`,
+		actions: [
+			{
+				spec: {
+					type: "function",
+					name: toolName("mcp", id),
+					description: summary ? `本机 MCP ${label}：${summary}` : `本机 MCP ${label}`,
+					parameters: parameters(tool.inputSchema, privacy),
+				},
+				confirmation: true,
+				async run(args, signal) {
+					const reply = await client.callTool({ name: tool.name, arguments: args }, undefined, {
+						timeout: 55000,
+						signal,
+					});
+					const output =
+						reply.structuredContent ??
+						(Array.isArray(reply.content) ? reply.content.filter((part) => part.type === "text") : []);
+					return { output: JSON.stringify(output ?? []), is_error: reply.isError === true };
+				},
+			},
+		],
+	};
 }
 
 async function discover(
@@ -124,38 +174,7 @@ async function discover(
 				(config.enabled_tools && !config.enabled_tools.includes(tool.name))
 			)
 				continue;
-			const id = `mcp:${name}:${tool.name}`;
-			const label = privacy.clean(`${name} / ${tool.name}`, 180);
-			const description = privacy.clean(`${label}：${tool.description ?? "调用本机 MCP 工具"}`, 768);
-			result.push({
-				id,
-				label,
-				title: label,
-				summary: privacy.clean(tool.description ?? "", 768),
-				kind: "mcp",
-				description,
-				actions: [
-					{
-						spec: {
-							type: "function",
-							name: toolName("mcp", id),
-							description,
-							parameters: parameters(tool.inputSchema, privacy),
-						},
-						confirmation: true,
-						async run(args, signal) {
-							const reply = await client.callTool({ name: tool.name, arguments: args }, undefined, {
-								timeout: 55000,
-								signal,
-							});
-							const output =
-								reply.structuredContent ??
-								(Array.isArray(reply.content) ? reply.content.filter((part) => part.type === "text") : []);
-							return { output: JSON.stringify(output ?? []), is_error: reply.isError === true };
-						},
-					},
-				],
-			});
+			result.push(localMcpTool(client, name, tool, privacy));
 			if (result.length >= 200) return result;
 		}
 		cursor = page.nextCursor;

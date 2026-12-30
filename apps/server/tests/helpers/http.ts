@@ -3,6 +3,7 @@ import { Global, type INestApplication, Module } from "@nestjs/common";
 import { afterEach } from "vitest";
 import type { KitRuntimeServices } from "../../src/app-env.ts";
 import { createHttpApplication } from "../../src/module/application.ts";
+import { loadDeviceModule } from "../../src/module/device-host.ts";
 import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../../src/service/admin/catalog/catalog.ts";
 import { PresetPackService } from "../../src/service/admin/catalog/preset-packs.ts";
@@ -22,6 +23,7 @@ import { ConfidentialOidcService } from "../../src/service/shared/confidential-o
 import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
+import { ProviderSettingsService } from "../../src/service/shared/provider-settings.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
 import { SessionMessageSyncService } from "../../src/service/shared/session/session-message-sync.ts";
 import { SessionService } from "../../src/service/shared/session/sessions.ts";
@@ -31,6 +33,7 @@ import { StaffCatalogService } from "../../src/service/staff/catalog.ts";
 import { KitSessionService } from "../../src/service/staff/kit-sessions.ts";
 import {
 	KIT_CONFIG,
+	KIT_DEVICE_DISPATCH,
 	KIT_EVENT_BUFFERS,
 	KIT_GATEWAY_MODE,
 	KIT_METRICS,
@@ -56,6 +59,7 @@ async function listen(services: KitRuntimeServices) {
 		[FileService, services.files],
 		[GroupService, services.groups],
 		[KitSessionService, services.kitSessions],
+		...(services.deviceDispatch ? [[KIT_DEVICE_DISPATCH, services.deviceDispatch] as const] : []),
 		[MemberAuthService, services.memberAuth],
 		[OidcAuthService, services.oidcAuthService],
 		[ConfidentialOidcService, services.confidentialOidc],
@@ -63,6 +67,7 @@ async function listen(services: KitRuntimeServices) {
 		[MemberService, services.members],
 		[PresetPackService, services.presetPacks],
 		[ProviderAdminService, services.providerAdmin],
+		[ProviderSettingsService, services.providerSettings],
 		[QuotaService, services.quota],
 		[ResourceDraftService, services.resourceDrafts],
 		[SessionService, services.sessions],
@@ -76,11 +81,16 @@ async function listen(services: KitRuntimeServices) {
 		[KIT_METRICS, services.metrics],
 		[KIT_RATE_LIMITER, services.limiter],
 	] as const;
-	const app = await createHttpApplication({
-		module: FixtureModule,
-		providers: providers.map(([provide, useValue]) => ({ provide, useValue })),
-		exports: providers.map(([provide]) => provide),
-	});
+	const controllers = services.deviceDispatch ? (await loadDeviceModule()).deviceControllers : undefined;
+	const app = await createHttpApplication(
+		{
+			module: FixtureModule,
+			providers: providers.map(([provide, useValue]) => ({ provide, useValue })),
+			exports: providers.map(([provide]) => provide),
+		},
+		undefined,
+		controllers,
+	);
 	try {
 		await app.listen(0, "127.0.0.1");
 		const address = (app.getHttpServer() as Server).address();

@@ -12,7 +12,7 @@ export interface MessageHeaderProps {
 	className?: string;
 }
 
-/** 消息头部（模型体验稿）：24px 头像 + 名称 + 时间，单行 4px 间距；纯展示，跳转等业务行为由调用方通过 name/avatar 节点自带。 */
+/** 消息头部（模型体验稿）：24px 头像 + 名称 + 时间，单行 8px 间距；纯展示，跳转等业务行为由调用方通过 name/avatar 节点自带。 */
 export function MessageHeader({ avatar, avatarUrl, name, time, className }: MessageHeaderProps) {
 	const avatarNode =
 		avatar ??
@@ -22,15 +22,15 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 			</span>
 		) : null);
 	return (
-		<div className={`flex min-w-0 items-center gap-1 ${className ?? ""}`}>
+		<div className={`flex min-w-0 items-center gap-2 ${className ?? ""}`}>
 			{avatarNode}
 			{name != null ? (
-				<span className="min-w-0 text-[length:var(--kit-text-base)] font-medium leading-[var(--kit-leading-label)] text-[var(--kit-fg)]">
+				<span className="min-w-0 truncate text-[length:var(--kit-text-base)] font-semibold leading-[var(--kit-leading-label)] text-[var(--kit-fg)]">
 					{name}
 				</span>
 			) : null}
 			{time != null ? (
-				<span className="shrink-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]">
+				<span className="shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-tertiary)]">
 					{time}
 				</span>
 			) : null}

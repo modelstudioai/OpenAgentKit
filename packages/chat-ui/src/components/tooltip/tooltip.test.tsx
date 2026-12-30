@@ -70,9 +70,7 @@ describe("resolveTransform", () => {
 	});
 });
 
-// 翻转摆位：触发器贴近视口边缘时，夹回安全区会把气泡压回触发器上（预览面板头部按钮的 top
-// 方位气泡盖住按钮）——气泡矩形与触发器相交即翻转到对侧；对侧同样放不下时维持请求方位。
-// transform 始终相对请求方位的锚点表达，组件 coords 原点不随翻转改变。
+// 翻转时预留箭头间隙，坐标原点保持为首选方向的锚点。
 describe("resolvePlacement", () => {
 	const trigger = { left: 500, top: 40, right: 540, bottom: 72, width: 40, height: 32 };
 
@@ -84,6 +82,12 @@ describe("resolvePlacement", () => {
 			transform: "translate(-100px, 44px)",
 			arrowOffset: 100,
 		});
+	});
+
+	it("主体能放下但箭头压住触发器时翻转，刚好有完整间距时不翻转", () => {
+		// 上方可用空间为 40 - 8 = 32，28px 的气泡只给箭头留下 4px。
+		expect(resolvePlacement("top", trigger, 200, 28, 1024, 500).side).toBe("bottom");
+		expect(resolvePlacement("top", trigger, 200, 20, 1024, 500).side).toBe("top");
 	});
 
 	it("对侧也放不下时维持请求方位", () => {

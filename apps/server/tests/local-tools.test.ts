@@ -1,5 +1,6 @@
 import {
 	ClarificationStateSchema,
+	clarificationFunction,
 	eventDataOf,
 	kitLocalFunctions,
 	type LocalToolDefinition,
@@ -9,6 +10,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localSourceRule } from "../src/gateway/bailian/sdk-write-protection.ts";
 import { createSdkGateway } from "../src/module/gateways.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
@@ -69,23 +71,14 @@ async function setup(preset = true) {
 	const submit = (output: LocalToolOutput) =>
 		app.request(`${path}/outputs`, { method: "POST", headers, body: JSON.stringify(output) });
 	const pending = async () => {
-		expect((await message("请用本地工具读取 README.md")).status).toBe(202);
-		const { mode, pending } = await get();
+		const sent = await message("请用本地工具读取 README.md");
+		expect(sent.status).toBe(202);
+		const { mode, pending, turn_event_id } = await get();
 		expect(mode).toBe("preset");
-		expect(pending).toMatchObject([{ name: "kit_local_catalog", arguments: {} }]);
-		const { request_event_id: eventId, call_id: callId } = pending[0]!;
-		const catalog = await submit({
-			request_event_id: eventId,
-			call_id: callId,
-			output: JSON.stringify({ tools: [read] }),
-			is_error: false,
-		});
-		expect(catalog.status).toBe(202);
-		const [call] = (await get()).pending;
-		expect(call).toMatchObject({
-			name: "kit_local_call",
-			arguments: { name: read.name, arguments: { path: "README.md" } },
-		});
+		expect(turn_event_id).toBeTruthy();
+		expect(await sent.json()).toMatchObject({ data: { event_ids: [turn_event_id] } });
+		expect(pending).toMatchObject([{ name: read.name, arguments: { path: "README.md" } }]);
+		const [call] = pending;
 		// 主会话的本机请求不得指向不存在的子线程，否则界面会额外加载一条 404。
 		expect(call?.session_thread_id).toBeUndefined();
 		const { request_event_id, call_id, session_thread_id } = call!;
@@ -152,8 +145,8 @@ describe("员工会话本地 Function", () => {
 		await vi.waitFor(async () => expect((await services.gateway.getSession(id))?.stop_reason?.type).toBe("end_turn"));
 		const { events } = await services.gateway.listEvents(id);
 		const outputs = events.filter((event) => event.type === "function_call_output");
-		expect(outputs).toHaveLength(2);
-		expect(outputs[1]).toMatchObject({ role: "tool", content: [{ type: "data", data: { output: result.output } }] });
+		expect(outputs).toHaveLength(1);
+		expect(outputs[0]).toMatchObject({ role: "tool", content: [{ type: "data", data: { output: result.output } }] });
 		expect(await get()).toEqual({ mode: "preset", pending: [] });
 	});
 
@@ -220,7 +213,7 @@ describe("员工会话本地 Function", () => {
 
 		const { events } = await gateway.listEvents(id);
 		const statuses = events.filter((event) => event.type === "session_status");
-		expect(statuses).toHaveLength(4);
+		expect(statuses).toHaveLength(2);
 		const history = gateway.listEvents;
 		gateway.listEvents = (sid, options) => history(sid, { ...options, limit: 2 });
 		const latest = structuredClone(statuses.at(-1)!);
@@ -253,8 +246,8 @@ describe("员工会话本地 Function", () => {
 					{
 						call_id: result.call_id,
 						request_event_id: result.request_event_id,
-						name: "kit_local_call",
-						arguments: { name: read.name, arguments: { path: "README.md" } },
+						name: read.name,
+						arguments: { path: "README.md" },
 					},
 				]);
 				expect((await submit(result)).status).toBe(202);
@@ -268,7 +261,7 @@ describe("员工会话本地 Function", () => {
 		}
 	});
 
-	it("分页历史中的旧调用、直接工具名、已有输出和平台审批都不能激活本地工具", async () => {
+	it("分页历史中的旧调用、扩展直接工具名、已有输出和平台审批都不能激活本地工具", async () => {
 		const { services, id, get } = await setup();
 		const pending = ["old", "done", "direct", "call"];
 		services.gateway.getLocalTools = async () => ({
@@ -287,7 +280,7 @@ describe("员工会话本地 Function", () => {
 			event("old", "function_call"),
 			{ event_id: "user", type: "message", role: "user" },
 			event("done", "function_call"),
-			event("direct", "function_call", read.name),
+			event("direct", "function_call", "kit_local_mcp_test"),
 			event("call", "function_call"),
 		];
 		const second: SessionEvent[] = [
@@ -329,6 +322,7 @@ describe("员工会话本地 Function", () => {
 		};
 		expect(await get()).toEqual({
 			mode: "preset",
+			turn_event_id: "user",
 			pending: [{ name: "kit_local_catalog", call_id: "call", request_event_id: "function_call_call", arguments: {} }],
 		});
 		expect(await services.kitSessions.approvals("owner", id)).toMatchObject({
@@ -374,6 +368,198 @@ describe("员工会话本地 Function", () => {
 	});
 });
 
+describe("本机请求的轮次和已回填清单", () => {
+	const user = (event_id: string): SessionEvent => ({ event_id, type: "message", role: "user" });
+	const request = (call_id: string, thread_id?: string, catalog = false): SessionEvent => ({
+		event_id: `req_${call_id}`,
+		type: "function_call",
+		role: "assistant",
+		metadata: { thread_id },
+		content: [
+			{
+				type: "data",
+				data: {
+					call_id,
+					name: catalog ? "kit_local_catalog" : "kit_local_call",
+					arguments: catalog
+						? "{}"
+						: JSON.stringify({ name: "kit_local_mcp_lookup", arguments: { path: "README.md" } }),
+				},
+			},
+		],
+	});
+	const output = (call_id: string, session_thread_id?: string): SessionEvent => ({
+		event_id: `out_${call_id}`,
+		type: "function_call_output",
+		role: "tool",
+		metadata: { session_thread_id },
+		content: [{ type: "data", data: { call_id, output: JSON.stringify({ tools: [read] }) } }],
+	});
+	async function history() {
+		const { services, get } = await setup();
+		return async (events: SessionEvent[], pendingIds = ["read"]) => {
+			services.gateway.getLocalTools = async () => ({
+				mode: "preset",
+				status: "idle",
+				requiresAction: true,
+				pendingIds,
+			});
+			services.gateway.listEvents = async () => ({
+				events: [
+					...events,
+					{
+						type: "session_status",
+						event_id: "status",
+						metadata: {
+							status: "idle",
+							stop_reason: { type: "requires_action", pending_function_call_ids: pendingIds },
+						},
+					},
+				],
+				next_page_token: null,
+			});
+			return get();
+		};
+	}
+
+	it.each(["扩展", "读", "写"] as const)("%s 待办仍可见时，错误、未完成或歧义事件不能转成本机操作", async (group) => {
+		const query = await history();
+		const turn = user("u1");
+		const call = request("read");
+		const data = eventDataOf(call)!;
+		if (group !== "扩展") {
+			data.name = group === "读" ? "kit_local_read" : "kit_local_write";
+			data.arguments = group === "读" ? { path: "a.txt" } : { path: "a.txt", content: "test" };
+		}
+		expect((await query([turn, call])).pending).toHaveLength(1);
+		for (const invalid of [
+			{ ...call, is_error: true },
+			{ ...call, metadata: { is_error: true } },
+			{ ...call, metadata: { event_status: "failed" } },
+			{ ...call, content: [{ type: "data", data: { ...data, is_error: true } }] },
+			{ ...call, content: [...call.content!, ...call.content!] },
+		])
+			expect((await query([turn, invalid])).pending).toEqual([]);
+		for (const invalid of [
+			{ ...turn, is_error: true },
+			{ ...turn, metadata: { event_status: "in_progress" } },
+		])
+			expect((await query([invalid, call])).pending).toEqual([]);
+	});
+
+	it("动态主线程的清单请求、回执和具体调用必须使用同一原始线程", async () => {
+		const query = await history();
+		const round = (id: string) => ({ ...user(id), metadata: { thread_id: id } });
+		const cat = request("cat", "thrd_A", true);
+		const first = round("thrd_A");
+		const second = round("thrd_B");
+		const next = request("read", "thrd_B");
+		// A 的清单和调用彼此匹配，但当前用户轮属于 B，不能沿用 A 的授权。
+		for (const stale of [request("read", "thrd_A"), request("read", "thrd_A", true)]) {
+			const state = await query([first, cat, output("cat", "thrd_A"), second, stale]);
+			expect(state.pending).toEqual([]);
+			expect(state.catalogs).toBeUndefined();
+		}
+		expect((await query([first, cat, output("cat", "thrd_A"), second, next])).catalogs).toBeUndefined();
+		expect((await query([first, cat, output("cat", "thrd_B"), second, next])).catalogs).toBeUndefined();
+		expect((await query([first, cat, output("cat", "thrd_A"), request("read", "thrd_A")])).catalogs).toEqual([
+			expect.objectContaining({ session_thread_id: "thrd_A" }),
+		]);
+	});
+
+	it("等待完整的主用户轮次，不从历史空页、缺 ID 或中断前的请求推断待办", async () => {
+		const query = await history();
+		const call = request("read");
+		for (const events of [
+			[],
+			[call],
+			[user(""), call],
+			[user("u1"), call, user("u2")],
+			[user("u1"), call, { type: "interrupt", event_id: "stop" }],
+		]) {
+			expect(await query(events)).toEqual({ mode: "preset", pending: [] });
+		}
+		expect(await query([user("u2"), call])).toEqual({
+			mode: "preset",
+			turn_event_id: "u2",
+			pending: [expect.objectContaining({ call_id: "read" })],
+		});
+	});
+
+	it("沿用上一轮清单，逐请求选择当时的最近回填，主线程缺省与 thrd_main 兼容且保留原身份", async () => {
+		const query = await history();
+		const events: SessionEvent[] = [
+			user("u1"),
+			request("first", "thrd_main", true),
+			output("first"),
+			request("child", "sthr_a", true),
+			output("child", "sthr_a"),
+			user("u2"),
+			{ ...user("other"), metadata: { thread_id: "sthr_b" } },
+			request("read"),
+			request("in_a", "sthr_a"),
+			request("in_b", "sthr_b"),
+			request("next", undefined, true),
+			output("next", "thrd_main"),
+			request("later", "thrd_main"),
+		];
+		const state = await query(events, ["read", "in_a", "in_b", "later"]);
+		expect(state.turn_event_id).toBe("u2");
+		expect(state.pending).toHaveLength(4);
+		expect(state.catalogs).toEqual([
+			{
+				request_event_id: "req_read",
+				catalog_request_event_id: "req_first",
+				catalog_call_id: "first",
+				session_thread_id: "thrd_main",
+			},
+			{
+				request_event_id: "req_in_a",
+				catalog_request_event_id: "req_child",
+				catalog_call_id: "child",
+				session_thread_id: "sthr_a",
+			},
+			{ request_event_id: "req_later", catalog_request_event_id: "req_next", catalog_call_id: "next" },
+		]);
+	});
+
+	it("同批清单回填和后续新清单不追认先前请求，重叠分页不改变请求位置", async () => {
+		const query = await history();
+		const call = request("read");
+		const sameBatch = [user("u1"), request("cat", undefined, true), call];
+		const before = await query(sameBatch, ["cat", "read"]);
+		expect(before.pending).toHaveLength(2);
+		expect(before.catalogs).toBeUndefined();
+		const after = await query([...sameBatch, output("cat"), request("other", undefined, true), output("other"), call]);
+		expect(after.pending).toHaveLength(1);
+		expect(after.catalogs).toBeUndefined();
+	});
+
+	it("不采用错误、缺失、跨线程或身份冲突的清单证据", async () => {
+		const query = await history();
+		const catalog = request("cat", undefined, true);
+		const result = output("cat");
+		for (const events of [
+			[result],
+			[catalog],
+			[result, catalog],
+			[catalog, { ...result, is_error: true }],
+			[catalog, { ...result, metadata: { event_status: "in_progress" } }],
+			[catalog, { ...result, metadata: { event_status: "failed" } }],
+			[catalog, { ...result, content: [{ type: "data", data: { call_id: "cat" } }] }],
+			[catalog, output("cat", "sthr_a")],
+			[catalog, { ...result, event_id: catalog.event_id }],
+			[catalog, { ...request("other", undefined, true), event_id: catalog.event_id }, result],
+			[catalog, { ...catalog, event_id: "another-request" }, result],
+			[catalog, result, { ...result, event_id: "another-output" }],
+		]) {
+			const state = await query([user("u1"), ...events, request("read")]);
+			expect(state.pending).toHaveLength(1);
+			expect(state.catalogs).toBeUndefined();
+		}
+	});
+});
+
 describe("百炼预置工具合同", () => {
 	const gateway = () =>
 		createSdkGateway({ apiKey: "fixture", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
@@ -382,7 +568,7 @@ describe("百炼预置工具合同", () => {
 		id: "sesn_1",
 		status: "idle",
 		environment_id: "env_1",
-		agent: { id: "agent_1", version: 3, tools },
+		agent: { id: "agent_1", version: 3, tools, system: localSourceRule },
 	});
 
 	it.each([
@@ -415,7 +601,9 @@ describe("百炼预置工具合同", () => {
 				writes.push(JSON.parse(String(init.body)));
 				return Response.json({ data: [{ id: "accepted" }] });
 			}
-			return Response.json(session([...source, ...kitLocalFunctions()]));
+			const tools = [...source, ...kitLocalFunctions(), clarificationFunction()];
+			if (String(input).includes("/agents/")) return Response.json({ id: "agent_1", version: 3, tools });
+			return Response.json(session(tools));
 		});
 		const sdk = gateway();
 		expect(await sdk.getLocalTools("sesn_1")).toMatchObject({ mode: "preset", pendingIds: [] });

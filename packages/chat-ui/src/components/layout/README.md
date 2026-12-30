@@ -21,7 +21,7 @@
 | `aside` | `ReactNode \| ((controls: LayoutAsideControls) => ReactNode)` | 否 | — | 右侧资源面板；桌面为页头之下的停靠右列（与正文同面白色），移动端为全屏覆盖层 |
 | `asideOpen` | `boolean` | 否 | `true` | 面板受控开合；桌面收起时列宽过渡到 0，内容保持挂载并置 `inert` |
 | `asideLabel` | `string` | 否 | `"资源面板"` | 面板的无障碍名称，用于覆盖层标题与关闭按钮 |
-| `onAsideOpenChange` | `((open: boolean) => void)` | 否 | — | 面板关闭（Esc / 移动端关闭按钮 / 跨到移动断点）时回传；打开由调用方置位 |
+| `onAsideOpenChange` | `((open: boolean) => void)` | 否 | — | 面板开合回调；移动端默认标题栏可打开面板，自定义页头自行提供入口。关闭按钮、Esc 和切入移动断点回传 `false` |
 | `fitViewport` | `boolean` | 否 | `true` | 移动端随可视视口限高，软键盘弹出后收缩；宿主自管高度时关闭 |
 | `children` | `ReactNode` | 是 | — | 主内容区（Chat、广场、用量页等） |
 | `className` | `string` | 否 | — | 追加到根节点的 Tailwind 工具类。 |

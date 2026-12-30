@@ -26,7 +26,7 @@ async function respond(response: ClarificationResponse) {
 </script>
 
 <template>
-	<div v-if="pending.length" class="mb-2 grid max-h-[55dvh] w-full min-w-0 gap-2 overflow-y-auto overscroll-contain">
+	<div v-if="pending.length" class="peer/clarification mb-2 grid max-h-[calc(var(--kit-viewport-height,100dvh)*0.55)] w-full min-w-0 auto-rows-max gap-2 overflow-y-auto overscroll-contain">
 		<ClarificationCard v-for="call in pending" :key="call.request_event_id" :call="call" :on-response="respond" />
 	</div>
 </template>

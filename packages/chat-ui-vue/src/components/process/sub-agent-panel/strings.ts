@@ -33,7 +33,7 @@ const subAgentPanelStrings: KitStringTable<SubAgentPanelStrings> = {
 	},
 	en: {
 		label: "Sub-agents",
-		timesCount: "{{count}} times",
+		timesCount: "×{{count}}",
 		statusRunning: "Running",
 		statusError: "Error",
 		failed: "Execution failed",

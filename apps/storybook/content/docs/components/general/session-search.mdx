@@ -42,21 +42,22 @@ pnpm kit:add session-search
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
 | `open` | 受控显隐 | `boolean` | — |
-| `onOpenChange` | 显隐回调：选择行后组件先自行请求关闭，再回传选中项 | `(open: boolean) => void` | — |
+| `onOpenChange` | 显隐回调，选择行后请求关闭 | `(open: boolean) => void` | — |
 | `query` | 受控查询词：输入框变更逐字符回传，防抖与取消归调用方 | `string` | — |
 | `onQueryChange` | 查询词变更回调 | `(value: string) => void` | — |
 | `items` | 结果行数据（已按调用方口径清洗） | [`SessionSearchItem[]`](#sessionsearchitem) | — |
-| `loading` | 首屏检索中：结果区展示「正在搜索…」 | `boolean` | `false` |
+| `loading` | 初次检索中，结果区显示加载指示并暂停选择 | `boolean` | `false` |
 | `loadingMore` | 翻页加载中 | `boolean` | `false` |
 | `hasMore` | 是否还有下一页；`items` 非空且非加载中时渲染「加载更多会话」按钮 | `boolean` | `false` |
 | `error` | 检索错误文案；渲染错误态与重试 | `string \| null` | — |
 | `onRetry` | 错误重试回调 | `() => void` | — |
 | `onLoadMore` | 加载更多回调 | `() => void` | — |
-| `onSelect` | 确认选择（Enter 或点击行）：回传选中项；组件已先请求关闭 | `(item: SessionSearchItem) => void` | — |
+| `onSelect` | 按 Enter 或点击结果时回传选中项 | `(item: SessionSearchItem) => void` | — |
+| `emptyContent` | 自定义空态，Vue 对应 `empty` 插槽 | `ReactNode` | — |
 | `strings` | 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN | `Partial<SessionSearchStrings>` | — |
 
-状态互斥：`error` 优先展示错误态；其余按 loading → 空态 → 结果排列。空态只在查询非空且无结果时
-展示「没有匹配的会话」；查询为空不出提示，是否展示初始列表由调用方决定（可注入最近会话）。
+请求新结果时保留当前列表，加载指示期间暂停选择。加载更多时已有结果仍可选择。
+空查询没有最近会话时显示「暂无最近会话」，有查询但无匹配时显示「没有匹配的会话」。
 
 ### SessionSearchItem
 
@@ -74,9 +75,9 @@ pnpm kit:add session-search
 | 遮罩 | 全屏 `--kit-overlay` + 模糊，点击关闭；入场用 `--kit-animate-overlay-in` |
 | 弹卡 | 720×696 上限（85vh），24px 圆角、`--kit-shadow-modal` 三层阴影；标题只读屏幕（sr-only） |
 | 检索框 | `role="combobox"` 接 listbox：`aria-expanded` / `aria-controls` / `aria-activedescendant`，焦点常驻输入框 |
-| 结果行 | 44px 三列（标题弹性 + 次要信息约半宽 + 日期），`role="option"` + `aria-selected`；`tabIndex -1` 保持焦点在输入框，悬停即选中 |
+| 结果行 | 桌面三列，窄屏标题与元信息分行。行使用 `role="option"` 与 `aria-selected`，输入框保留键盘焦点 |
 | kbd 提示 | ↑↓ 选择、Enter 打开与结果计数；键盘操作经输入框 keydown 处理，方向键不滚动页面 |
-| 加载与空态 | `role="status"` 文案行；空态区分「查询为空」与「无匹配」 |
+| 加载与空态 | 检索加载指示与追加进度均使用 `role="status"`，空态区分「无最近会话」和「无匹配」 |
 | 关闭 | Escape、遮罩点击与选择行都会请求关闭；关闭后调用方自行清空查询词 |
 
 ## 主题变量（Design Token）

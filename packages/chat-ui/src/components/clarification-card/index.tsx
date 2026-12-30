@@ -2,7 +2,6 @@ import type { ClarificationCall, ClarificationResponse } from "@openagentkit/sdk
 import { type FormEvent, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "../confirm-dialog/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
-import { PillButton } from "../pill-button/index.tsx";
 import { clarificationFormResponse, clarificationInputClass, clarificationOptionClass } from "./form.ts";
 import clarificationCardStrings, { type ClarificationCardStrings } from "./strings.ts";
 
@@ -131,45 +130,45 @@ export function ClarificationCard({
 			aria-labelledby={heading}
 			onSubmit={submit}
 			aria-busy={busy}
-			className="w-full min-w-0 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[length:var(--kit-text-label)] text-[var(--kit-fg)]"
+			className="flex max-h-[calc(var(--kit-viewport-height,100dvh)*0.55)] w-full min-w-0 flex-col rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[length:var(--kit-text-label)] text-[var(--kit-fg)]"
 		>
-			<h2 id={heading} className="px-4 pt-3 font-semibold">
+			<h2 id={heading} className="shrink-0 px-4 pt-3 pb-1 font-semibold">
 				{strings.title}
 			</h2>
-			{call.questions ? (
-				<fieldset
-					disabled={busy}
-					className="max-h-[40dvh] min-w-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
-				>
-					{call.questions.map((question) => (
-						<Question key={question.id} question={question} strings={strings} />
-					))}
-					<label className="block space-y-1 border-t border-[var(--kit-border-subtle)] pt-3">
-						<span className="block text-[var(--kit-fg-muted)]">{strings.note}</span>
-						<textarea name="note" rows={2} maxLength={2000} className={clarificationInputClass} />
-					</label>
-				</fieldset>
-			) : (
-				<p className="px-4 py-3">{strings.invalid}</p>
-			)}
-			{error && (
-				<p role="alert" className="px-4 text-[var(--kit-danger)]">
-					{strings[error]}
-				</p>
-			)}
-			<div className="flex flex-wrap justify-end gap-2 px-4 pb-3">
-				<PillButton chevron={false} disabled={busy} onClick={() => void respond(clarificationFormResponse(call))}>
-					{strings.skip}
-				</PillButton>
-				{call.questions && (
-					<button
-						type="submit"
+			<div className="min-h-0 min-w-0 scroll-py-2 overflow-y-auto px-4 py-2 md:max-h-[40dvh]">
+				{call.questions ? (
+					<fieldset
 						disabled={busy}
-						className="inline-flex h-8 items-center rounded-full bg-[var(--kit-accent)] px-3 font-medium text-[var(--kit-accent-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50"
+						className="min-w-0 space-y-2 md:space-y-3 max-md:[&_textarea]:field-sizing-content max-md:[&_textarea]:min-h-10 max-md:[&_textarea]:max-h-[var(--kit-composer-pane-max-height)]"
 					>
-						{busy ? strings.sending : strings.submit}
-					</button>
+						{call.questions.map((question) => (
+							<Question key={question.id} question={question} strings={strings} />
+						))}
+						<label className="block space-y-1 border-t border-[var(--kit-border-subtle)] pt-2 md:pt-3">
+							<span className="block text-[var(--kit-fg-muted)]">{strings.note}</span>
+							<textarea name="note" rows={2} maxLength={2000} className={clarificationInputClass} />
+						</label>
+					</fieldset>
+				) : (
+					<p className="text-balance">{strings.invalid}</p>
 				)}
+			</div>
+			<div className="mx-4 shrink-0 space-y-2 border-t border-[var(--kit-border-subtle)] py-3">
+				{error && (
+					<p role="alert" className="text-balance text-[var(--kit-danger)]">
+						{strings[error]}
+					</p>
+				)}
+				<div className="kit-approval-actions">
+					<button type="button" disabled={busy} onClick={() => void respond(clarificationFormResponse(call))}>
+						{strings.skip}
+					</button>
+					{call.questions && (
+						<button type="submit" disabled={busy} className="kit-approval-primary">
+							{busy ? strings.sending : strings.submit}
+						</button>
+					)}
+				</div>
 			</div>
 			{partial && (
 				<ConfirmDialog

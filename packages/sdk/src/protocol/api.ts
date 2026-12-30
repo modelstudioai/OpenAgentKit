@@ -4,6 +4,7 @@ import type { SessionEvent } from "./events.ts";
 import { MemberOidcBindingInputSchema, MemberOidcBindingSchema } from "./oidc.ts";
 import { PublicationErrorDetailsSchema, PublicationReportSchema } from "./publication.ts";
 import { MemberUsageSummarySchema, SessionStatsSchema, SessionUsageSchema } from "./session-usage.ts";
+import { WriteTargetSchema } from "./write-target.ts";
 
 /** 线上一律 snake_case（与 Provider 对齐）；camelCase 仅 kit 自有对象的 TS 侧。 */
 
@@ -161,6 +162,7 @@ export const CreateSessionRequestSchema = z.object({
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SendMessageRequestSchema = z.object({
+	write_target: WriteTargetSchema.optional(),
 	text: z.string().min(1).max(32000),
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */
 	skills: z.array(z.string().min(1).max(240)).max(10).optional(),

@@ -1,20 +1,22 @@
 import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hooks";
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
-import type { ChatSnapshot } from "@openagentkit/sdk/chat";
+import type { ChatSnapshot, ChatToolApproval } from "@openagentkit/sdk/chat";
 import { type UseChatResult, useComposer } from "@openagentkit/sdk/chat/hooks";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
-import type { AgentSummary, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
+import type { AgentSummary, SessionDetail, SessionSummary, WriteTarget } from "@openagentkit/sdk/protocol";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
 import { hasClarificationRequest, type PendingSessionAction } from "@openagentkit/sdk/sessions";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
+	ArtifactPreviewProvider,
 	AsidePanel,
 	Chat,
 	ConfirmDialog,
 	EmptyState,
 	ErrorState,
 	MessageHeader,
+	MessageList,
 	MessageListSkeleton,
 	message,
 	NotificationViewport,
@@ -34,10 +36,11 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
-import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-panel.tsx";
+import { AsidePanelSections, AsidePanelSkeleton, useAsideSections } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { Clarifications } from "./features/chat/clarifications.tsx";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
@@ -47,7 +50,9 @@ import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
 import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
+import { WriteTargetButton } from "./features/chat/write-target-button.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
+import { ProcessDisplayProvider, useProcessDisplay } from "./features/layout/process-display.tsx";
 import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
@@ -59,9 +64,19 @@ import {
 	requestCompletionNotificationPermission,
 	showCompletionNotification,
 } from "./lib/browser-notifications.ts";
+import { directoryView } from "./lib/directory-view.ts";
 import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
-import { createLocalWorkspace, LocalToolsSendError, type LocalWorkspace } from "./lib/local-tools.ts";
+import {
+	checkWriteTarget,
+	createLocalWorkspace,
+	denyAndDraft,
+	draftWriteTarget,
+	LocalToolsSendError,
+	type LocalWorkspace,
+} from "./lib/local-tools.ts";
+import { toolWaits } from "./lib/process-display.ts";
+import { canPreviewSessionArtifact } from "./lib/session-artifacts.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -168,6 +183,7 @@ interface PendingFirstMessage {
 	agentSlug: string;
 	text: string;
 	skills?: string[];
+	target?: WriteTarget;
 }
 
 /** 助手消息头部时间（模型体验稿 HH:mm）；无效或缺失时间返回空串，MessageHeader 不渲染时间位。 */
@@ -267,16 +283,18 @@ function chatDirectoryFallback(
 	return null;
 }
 
-/** 聊天区骨架：复用 MessageList 的阅读列宽（max-w）+ 左右内边距，目录/会话详情未回时占位不跳版。 */
+/** 目录与历史回放共用消息列表的布局，加载完成时阅读列不跳动。 */
 function ChatAreaSkeleton() {
 	return (
-		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-			<div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 md:px-2.5">
-				<div className="mx-auto flex min-h-full w-full min-w-0 max-w-[var(--kit-chat-width)] flex-col gap-8 pt-6 pb-[var(--kit-dock-clearance)] md:pt-8">
-					<MessageListSkeleton />
-				</div>
-			</div>
-		</div>
+		<MessageList
+			variant="workspace"
+			anchorRail
+			messages={[]}
+			empty={<MessageListSkeleton />}
+			autoScroll={false}
+			scrollBottomButton={false}
+			tailFade={false}
+		/>
 	);
 }
 
@@ -368,8 +386,9 @@ function chatApprovalGroup(
 	readOnly: boolean,
 	workspace: LocalWorkspace,
 	local: ReturnType<typeof useLocalChat>,
+	onDenyAndDraft: (approval: ChatToolApproval) => Promise<void>,
 ) {
-	const waiting = local.state.awaitingConnection;
+	const waiting = local.state.awaitingConnection || local.state.errorCode === "targetChanged";
 	if (readOnly || (!chat.approvals.length && !local.state.pending && !waiting)) return null;
 	return (
 		<>
@@ -377,6 +396,7 @@ function chatApprovalGroup(
 				<ToolApprovalGroup
 					approvals={chat.approvals}
 					onDecision={chat.submitApproval}
+					onDenyAndDraft={onDenyAndDraft}
 					onRefresh={chat.refreshApprovals}
 					onStop={() => void local.stop()}
 				/>
@@ -391,6 +411,9 @@ function chatApprovalGroup(
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	local,
+	writeTarget,
+	retainProtection,
+	setWriteTarget,
 	chatProvider,
 	navigate,
 	agentSlug,
@@ -411,6 +434,9 @@ function ChatView({
 	...account
 }: {
 	local: LocalWorkspace;
+	writeTarget?: WriteTarget;
+	retainProtection: boolean;
+	setWriteTarget: (target?: WriteTarget) => void;
 	navigate: NavigateFn;
 	/** 路由深链的 agent slug（/chat/<slug> 段）与会话 id（末段）；切换即重订阅。 */
 	agentSlug: string | null;
@@ -433,6 +459,7 @@ function ChatView({
 	branding: Branding;
 } & MemberExperienceProps) {
 	const client = useKitClient();
+	const { mode } = useProcessDisplay();
 	const { t } = useTranslation(["chat", "common", "layout"]);
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
@@ -566,7 +593,11 @@ function ChatView({
 
 	/** 发送失败分流：配额耗尽 → QuotaBanner + 禁用输入；其余 → 通知卡。 */
 	const handleComposerError = useCallback(
-		(error: unknown) => {
+		(error: unknown, target?: WriteTarget) => {
+			if (target && error instanceof KitError && error.code === "invalid_request") {
+				push({ title: t("writeTarget.unsupported") });
+				return;
+			}
 			if (error instanceof LocalToolsSendError) {
 				push({ title: error.message });
 				return;
@@ -587,10 +618,13 @@ function ChatView({
 		agentSlug: agent?.slug ?? null,
 		sessionId,
 		files: stagedFiles,
-		onAccepted: consumeStagedFiles,
+		onAccepted: (ids) => {
+			consumeStagedFiles(ids);
+			setWriteTarget();
+		},
 		send: tools.send,
-		onSessionCreated: (id) => {
-			local.prepareFirstSend(id);
+		onSessionCreated: (id, target) => {
+			local.prepareFirstSend(id, target);
 			// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
 			if (agent) attachments.continueInChat(agent.slug, id);
 			reloadSessions();
@@ -598,25 +632,66 @@ function ChatView({
 	});
 
 	const delivering = composer.pending;
+	const review = useRef({ sessionId, draftScope, chat, occupied: false });
+	useLayoutEffect(() => {
+		review.current = {
+			sessionId: canExecute ? sessionId : null,
+			draftScope,
+			chat,
+			occupied: Boolean(
+				draft ||
+					writeTarget ||
+					delivering ||
+					scanningFiles ||
+					stagedFiles.length ||
+					pendingFiles.length ||
+					failedFiles.length,
+			),
+		};
+		return () => {
+			review.current.sessionId = null;
+		};
+	});
+	function rejectCloudWrite(approval: ChatToolApproval) {
+		return denyAndDraft(approval, {
+			provider: chatProvider,
+			current: () => ({
+				...review.current.chat,
+				sessionId: review.current.draftScope === draftScope ? review.current.sessionId : null,
+				occupied: review.current.occupied,
+			}),
+			submit: chat.submitApproval,
+			notify: (title, variant) => {
+				if (variant === "success") message.success({ title });
+				else push({ title });
+			},
+			fill: (text, target) => {
+				setWriteTarget(target);
+				setDraft(text);
+			},
+		});
+	}
 	const sendViaComposer = useCallback(
-		async (text: string, skills?: string[]) => {
+		async (text: string, skills?: string[], first?: PendingFirstMessage) => {
 			if (!canExecute) return false;
-			// 在发送这一用户手势内申请权限；浏览器不支持或已拒绝时静默跳过。
-			void requestCompletionNotificationPermission();
+			const state = local.controller.getSnapshot();
+			const target = first ? first.target : draftWriteTarget(text, state.enabled, writeTarget, retainProtection);
 			try {
-				await composer.send(text.trim(), skills);
+				checkWriteTarget(target, state);
+				void requestCompletionNotificationPermission();
+				await composer.send(text.trim(), skills, target);
 				directory.refreshStatuses();
 				return true;
 			} catch (error) {
-				handleComposerError(error);
+				handleComposerError(error, target);
 				return false;
 			}
 		},
-		[composer.send, directory.refreshStatuses, handleComposerError, canExecute],
+		[composer.send, directory.refreshStatuses, handleComposerError, canExecute, local, writeTarget, retainProtection],
 	);
 	const sendDraft = useCallback(
-		async (text: string, skills?: string[]) => {
-			if (await sendViaComposer(text, skills)) setDraft((current) => (current === text ? "" : current));
+		async (text: string, skills?: string[], first?: PendingFirstMessage) => {
+			if (await sendViaComposer(text, skills, first)) setDraft((current) => (current === text ? "" : current));
 		},
 		[sendViaComposer, setDraft],
 	);
@@ -628,12 +703,14 @@ function ChatView({
 		if (pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
 		attemptedFirstMessage.current = pending;
 		onConsumePendingFirstMessage();
-		void sendDraft(pending.text, pending.skills);
+		void sendDraft(pending.text, pending.skills, pending);
 	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
 	const {
 		preview,
 		artifacts,
 		loading: artifactsLoading,
+		error: artifactsError,
+		retry: retryArtifacts,
 		open,
 		download,
 	} = useConversationArtifacts({
@@ -641,6 +718,7 @@ function ChatView({
 		sessionId: readableSessionId,
 		running: chat.turnRunning,
 		delivered: chat.artifacts,
+		asideOpen,
 		host,
 	});
 	const openArtifact = useCallback(
@@ -653,19 +731,11 @@ function ChatView({
 		[download, pushSendError, t],
 	);
 
-	/** 资源面板：桌面为内容区容器内的圆角卡片右列（Layout 提供卡片壳与右上常驻开关，标题行
-	 * 不注入关闭按钮），移动端保留全屏覆盖层标题行。卡内间距（内边距 16、标题行 32/16-500、
-	 * 分区 12/8、分区间 gap 12 + 9px 虚线、行高 36/6-12）统一由 AsidePanel 家族提供，业务侧
-	 * 只组装分区内容（设计稿 68:28061）。分区
-	 * （Agent 信息 / 记忆库 / 会话产物）用
-	 * details + .kit-collapse 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，
-	 * 点击预览、行尾按钮直接下载（与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；
-	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
-	// 切会话窗口：会话详情未回（readableSessionId 为空）时面板走整体骨架；
-	// 详情已回、产物仍在拉时只让「产物」分区占位。面板壳始终挂载，不收起再展开。
+	// 折叠偏好归工作区持有，切换会话、打开手机弹层时复用，不持久化业务数据。
+	const sectionState = useAsideSections();
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
-		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton}>
-			{sessionId !== null && !readableSessionId ? (
+		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton} {...sectionState}>
+			{!asideOpen ? null : sessionId !== null && !readableSessionId ? (
 				<AsidePanelSkeleton />
 			) : agent ? (
 				<AsidePanelSections
@@ -675,8 +745,10 @@ function ChatView({
 					multiAgent={chat.multiAgent}
 					artifacts={artifacts}
 					artifactsLoading={artifactsLoading}
-					onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
-					onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
+					artifactsError={artifactsError}
+					onArtifactsRetry={retryArtifacts}
+					onArtifactOpen={openArtifact}
+					onArtifactDownload={downloadArtifact}
 				/>
 			) : null}
 		</AsidePanel>
@@ -685,7 +757,7 @@ function ChatView({
 	const shellProps = {
 		view: "chat" as const,
 		navigate,
-		directory,
+		directory: directoryView(directory, sessionDetail, readableSessionId, agentSlug),
 		agents,
 		agentSlug,
 		sessionId,
@@ -758,7 +830,21 @@ function ChatView({
 					)}
 				<ExperienceSender
 					key={draftScope}
-					localTools={<LocalToolsButton workspace={local} locked={delivering || chat.turnRunning} />}
+					localTools={
+						<LocalToolsButton
+							workspace={local}
+							locked={delivering || chat.turnRunning}
+							writeProtection={
+								<WriteTargetButton
+									key={draftScope}
+									value={writeTarget}
+									preview={draftWriteTarget(draft, tools.state.enabled, writeTarget, retainProtection)}
+									onChange={setWriteTarget}
+									locked={delivering || chat.turnRunning}
+								/>
+							}
+						/>
+					}
 					items={attachmentItems}
 					skills={senderSkills}
 					mcpServers={senderMcpServers}
@@ -808,6 +894,8 @@ function ChatView({
 				>
 					<Chat
 						variant="workspace"
+						processDisplay={mode}
+						toolWaits={toolWaits(mode, readOnly, chat.messages.at(-1), tools.state)}
 						messages={chat.messages}
 						multiAgent={chat.multiAgent}
 						turnRunning={chat.turnRunning}
@@ -827,7 +915,7 @@ function ChatView({
 								/>
 							) : null
 						}
-						approvals={chatApprovalGroup(chat, readOnly, local, tools)}
+						approvals={chatApprovalGroup(chat, readOnly, local, tools, rejectCloudWrite)}
 						scrollKey={sessionId}
 						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 						onArtifactDownload={(id) => void downloadArtifact(id)}
@@ -860,6 +948,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const client = useKitClient();
 	const local = useMemo(() => createLocalWorkspace(client), [client]);
+	const localEnabled = useSyncExternalStore(local.controller.subscribe, () => local.controller.getSnapshot().enabled);
 	useLayoutEffect(() => local.listen(), [local]);
 	const { t } = useTranslation("chat");
 	const { notifications, dismiss } = useNotifications();
@@ -887,10 +976,17 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 		/>
 	);
 	const [draft, setDraft] = useState("");
+	const [retainProtection, setRetainProtection] = useState(false);
+	const hasDraft = Boolean(draft.trim());
+	useLayoutEffect(() => {
+		if (!hasDraft || localEnabled) setRetainProtection(hasDraft && localEnabled);
+	}, [hasDraft, localEnabled]);
+	const [writeTarget, setWriteTarget] = useState<WriteTarget>();
 	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
 	const consumeFirstMessage = useCallback(() => setPendingFirstMessage(null), []);
 	const leaveDraft = useCallback(() => {
 		local.disconnect();
+		setWriteTarget(undefined);
 		setDraft("");
 		consumeFirstMessage();
 	}, [consumeFirstMessage, local]);
@@ -902,6 +998,9 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			<>
 				<ChatView
 					local={local}
+					writeTarget={writeTarget}
+					retainProtection={retainProtection}
+					setWriteTarget={setWriteTarget}
 					navigate={navigate}
 					branding={branding}
 					{...account}
@@ -941,6 +1040,13 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				/* 新任务页的首条消息与附件一起交给对应的聊天草稿。 */
 				<NewChatView
 					local={local}
+					writeProtection={
+						<WriteTargetButton
+							value={writeTarget}
+							preview={draftWriteTarget(draft, localEnabled, writeTarget, retainProtection)}
+							onChange={setWriteTarget}
+						/>
+					}
 					agents={agents}
 					agentsLoading={agentsLoading}
 					agentsLoaded={agentsLoaded}
@@ -950,7 +1056,13 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 					draft={draft}
 					onDraftChange={setDraft}
 					onSend={(agentSlug, text, skills) => {
-						setPendingFirstMessage({ agentSlug, text, skills });
+						const target = draftWriteTarget(
+							text,
+							local.controller.getSnapshot().enabled,
+							writeTarget,
+							retainProtection,
+						);
+						setPendingFirstMessage({ agentSlug, text, skills, target });
 						attachments.continueInChat(agentSlug, null);
 					}}
 				/>
@@ -962,11 +1074,31 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	);
 }
 
-export function App({ controller, branding }: { controller: MemberAuthController; branding: Branding }) {
+export function App({
+	controller,
+	branding,
+	baseUrl,
+}: {
+	baseUrl: string;
+	controller: MemberAuthController;
+	branding: Branding;
+}) {
 	useEffect(() => {
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	}, [branding.productName]);
 	return (
-		<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
+		<ArtifactPreviewProvider canPreview={(filename, type) => canPreviewSessionArtifact(filename, type, true)}>
+			<MemberAuthGate controller={controller}>
+				{(account) => (
+					<ProcessDisplayProvider
+						key={JSON.stringify([baseUrl, account.member?.member_id])}
+						baseUrl={baseUrl}
+						memberId={account.member?.member_id}
+					>
+						<Shell branding={branding} {...account} />
+					</ProcessDisplayProvider>
+				)}
+			</MemberAuthGate>
+		</ArtifactPreviewProvider>
 	);
 }

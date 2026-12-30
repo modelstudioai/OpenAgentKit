@@ -31,13 +31,16 @@ export function PromptDialog({
 	const strings = resolveStrings(promptDialogStrings, useKitLocale(), stringsOverride);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
 	const opener = useRef<HTMLElement | null>(null);
-	const inputRef = useRef<HTMLInputElement>(null);
 	const [value, setValue] = useState(initialValue);
 	// 输入框经 portal 二段渲染才挂载，ref callback 在挂载瞬间聚焦全选，早于任何 effect 时机。
 	// 必须 useCallback 固定身份：内联函数 ref 每次重渲染都会 detach/reattach，select() 会在
 	// 每次输入后重新全选，下一个字符把选区整体替换（输入框吞字）。
 	const attachInput = useCallback((element: HTMLInputElement | null) => {
-		inputRef.current = element;
+		// 在转移焦点前保存调用入口，否则关闭时会试图聚焦已卸载的输入框。
+		if (element) {
+			const focused = element.ownerDocument.activeElement;
+			if (focused !== element) opener.current = focused instanceof HTMLElement ? focused : null;
+		}
 		element?.focus();
 		element?.select();
 	}, []);
@@ -66,11 +69,7 @@ export function PromptDialog({
 									event.stopPropagation();
 									if (!busy) onCancel();
 								}}
-								onOpenAutoFocus={(event) => {
-									event.preventDefault();
-									const focused = container.ownerDocument.activeElement;
-									opener.current = focused instanceof HTMLElement ? focused : null;
-								}}
+								onOpenAutoFocus={(event) => event.preventDefault()}
 								onCloseAutoFocus={(event) => {
 									// 兼容条件渲染的既有调用方：没有 Radix Trigger，需自行还原焦点。
 									event.preventDefault();

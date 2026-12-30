@@ -167,7 +167,7 @@ export const Mermaid = defineComponent({
 			);
 			return h("div", { class: "flex flex-wrap items-center justify-between gap-2 px-1 text-xs" }, [
 				h("div", { class: "min-w-0 truncate text-[var(--kit-fg-muted)]" }, label),
-				h("div", { class: "flex items-center gap-1" }, [
+				h("div", { class: "flex min-w-0 flex-wrap items-center gap-1" }, [
 					...toggles,
 					props.copyable
 						? h(

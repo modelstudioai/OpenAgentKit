@@ -1,4 +1,4 @@
-import { type ComponentPropsWithoutRef, createContext, type MouseEvent, useContext } from "react";
+import { type ComponentPropsWithoutRef, createContext, type MouseEvent, memo, useContext } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -122,14 +122,14 @@ const defaultComponents: Components = {
 	),
 };
 
-/** prose 变体：模型体验正文排版。块间 12px、正文 14/22、左 8 右 32 缩进、行内 code 13/20
+/** prose 变体：模型体验正文排版。段落、标题与代码卡共用阅读列边线，嵌套内容只保留语义缩进、行内 code 13/20
  * 6% 底（点击复制）、链接语义色、表格卡片。 */
 const proseComponents: Components = {
 	...defaultComponents,
 	code: ({ node, ...props }) => (
 		<code
 			{...props}
-			className="cursor-pointer rounded-[var(--kit-radius-xs)] bg-[var(--kit-fill-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] transition-colors [overflow-wrap:anywhere] hover:bg-[var(--kit-fill-muted)]"
+			className="cursor-pointer rounded-[var(--kit-radius-xs)] bg-[var(--kit-fill-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] transition-colors [overflow-wrap:anywhere] hover:bg-[var(--kit-fill-muted)]"
 		/>
 	),
 	a: ({ node, ...props }) => (
@@ -143,10 +143,10 @@ const proseComponents: Components = {
 	blockquote: ({ node, ...props }) => (
 		<blockquote
 			{...props}
-			className="m-0 border-l-4 border-[var(--kit-border)] py-0 pl-3 pr-8 text-[var(--kit-fg-muted)]"
+			className="m-0 space-y-2 border-l-2 border-[var(--kit-border)] pl-3 text-[var(--kit-fg-muted)]"
 		/>
 	),
-	hr: ({ node, ...props }) => <hr {...props} className="m-0 ml-2 mr-8 border-0 border-t border-[var(--kit-border)]" />,
+	hr: ({ node, ...props }) => <hr {...props} className="m-0 border-0 border-t border-[var(--kit-border)]" />,
 	img: ({ node, ...props }) => (
 		// biome-ignore lint/a11y/useAltText: alt 由 hast 属性经 props 透传，静态分析不可见。
 		<img {...props} className="m-0 h-auto max-w-full" />
@@ -159,48 +159,34 @@ const proseComponents: Components = {
 		/>
 	),
 	td: MarkdownTableCell,
-	p: ({ node, ...props }) => <p {...props} className="m-0 pl-2 pr-8" />,
+	p: ({ node, ...props }) => <p {...props} className="m-0" />,
 	h1: ({ node, ...props }) => (
-		<h1 {...props} className="m-0 pl-2 pr-8 text-[length:var(--kit-text-heading)] font-medium leading-[24px]" />
+		<h1
+			{...props}
+			className="m-0 text-[length:var(--kit-text-heading)] font-semibold leading-[var(--kit-leading-body)]"
+		/>
 	),
 	h2: ({ node, ...props }) => (
-		<h2 {...props} className="m-0 pl-2 pr-8 text-[length:var(--kit-text-heading)] font-medium leading-[24px]" />
-	),
-	h3: ({ node, ...props }) => (
-		<h3
+		<h2
 			{...props}
-			className="m-0 pl-2 pr-8 text-[length:var(--kit-text-base)] font-medium leading-[var(--kit-leading-label)]"
+			className="m-0 text-[length:var(--kit-text-heading)] font-semibold leading-[var(--kit-leading-body)]"
 		/>
 	),
-	h4: ({ node, ...props }) => (
-		<h4
-			{...props}
-			className="m-0 pl-2 pr-8 text-[length:var(--kit-text-base)] font-medium leading-[var(--kit-leading-label)]"
-		/>
-	),
-	h5: ({ node, ...props }) => (
-		<h5
-			{...props}
-			className="m-0 pl-2 pr-8 text-[length:var(--kit-text-base)] font-medium leading-[var(--kit-leading-label)]"
-		/>
-	),
-	h6: ({ node, ...props }) => (
-		<h6
-			{...props}
-			className="m-0 pl-2 pr-8 text-[length:var(--kit-text-base)] font-medium leading-[var(--kit-leading-label)]"
-		/>
-	),
-	strong: ({ node, ...props }) => <strong {...props} className="font-medium" />,
+	h3: ({ node, ...props }) => <h3 {...props} className="m-0 font-semibold" />,
+	h4: ({ node, ...props }) => <h4 {...props} className="m-0 font-semibold" />,
+	h5: ({ node, ...props }) => <h5 {...props} className="m-0 font-semibold" />,
+	h6: ({ node, ...props }) => <h6 {...props} className="m-0 font-semibold" />,
+	strong: ({ node, ...props }) => <strong {...props} className="font-semibold" />,
 	ul: ({ node, className, ...props }) => (
 		<ul
 			{...props}
-			className={`m-0 flex list-disc flex-col gap-1 pl-[26px] pr-2 marker:text-[var(--kit-fg-muted)] ${className ?? ""}`}
+			className={`m-0 flex list-disc flex-col gap-1 pl-5 marker:text-[var(--kit-fg-muted)] ${className ?? ""}`}
 		/>
 	),
 	ol: ({ node, className, ...props }) => (
 		<ol
 			{...props}
-			className={`m-0 flex list-decimal flex-col gap-1 pl-[26px] pr-2 marker:text-[var(--kit-fg-muted)] ${className ?? ""}`}
+			className={`m-0 flex list-decimal flex-col gap-1 pl-5 marker:text-[var(--kit-fg-muted)] ${className ?? ""}`}
 		/>
 	),
 	li: ({ node, className, ...props }) => (
@@ -287,7 +273,7 @@ const CONTAINER_CLASS: Record<MarkdownVariant, string> = {
 	default:
 		"min-w-0 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] [&>:first-child]:mt-0 [&>:last-child]:mb-0",
 	prose:
-		"flex min-w-0 flex-col gap-3 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere]",
+		"flex min-w-0 flex-col gap-2 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] [&>[data-mermaid]]:my-0 [&>:is(h1,h2,h3):not(:first-child)]:mt-2",
 	thinking:
 		"flex min-w-0 flex-col text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] [&>h2:not(:first-of-type)]:mt-2 [&>h2:not(:first-of-type)]:border-t [&>h2:not(:first-of-type)]:border-[var(--kit-border)] [&>h2:not(:first-of-type)]:pt-2.5",
 };
@@ -310,6 +296,11 @@ function copyInlineCode(event: MouseEvent<HTMLDivElement>) {
 /** Markdown 渲染：gfm + sanitize；代码和完整 Mermaid 围栏复用反馈组件。
  * variant：default 公开形态；prose 模型体验正文排版；thinking 模型体验深度思考区排版。 */
 export function Markdown({ children, variant = "default" }: { children: string; variant?: MarkdownVariant }) {
+	return <MarkdownBody variant={variant}>{children}</MarkdownBody>;
+}
+
+// 按原文和排版变体复用解析与渲染结果。累计快照会重建消息对象，历史正文通常不变。
+const MarkdownBody = memo(function MarkdownBody({ children, variant }: { children: string; variant: MarkdownVariant }) {
 	return (
 		<MarkdownSource.Provider value={children}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: 行内代码点击复制挂在容器上做事件委托，键盘用户仍可通过选中文本复制。 */}
@@ -325,4 +316,4 @@ export function Markdown({ children, variant = "default" }: { children: string; 
 			</div>
 		</MarkdownSource.Provider>
 	);
-}
+});
