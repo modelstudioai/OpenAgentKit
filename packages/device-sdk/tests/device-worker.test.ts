@@ -27,13 +27,15 @@ import {
 
 type Worker = Awaited<ReturnType<typeof createDeviceWorker>>;
 let temp: string;
+let home: string;
 let workers: Worker[];
 vi.mock("node:os", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:os")>()),
-	homedir: () => temp,
+	homedir: () => home,
 }));
 beforeEach(() => {
 	temp = realpathSync(mkdtempSync(join(tmpdir(), "kit-device-")));
+	home = temp;
 	workers = [];
 });
 afterEach(() => {
@@ -530,6 +532,28 @@ it("执行期间心跳感知取消，迟到结果不能覆盖取消状态", asyn
 	expect(await worker.poll()).toBe(true);
 	expect(f.execute).toHaveBeenCalledOnce();
 	expect(f.submitted.map((s) => JSON.parse(s).status)).toEqual(["cancelled"]);
+});
+
+it("家目录不存在时独立工作区仍可配对和重启，显式家目录模式拒绝启动", async () => {
+	const f = fixture();
+	home = join(temp, "missing-home");
+	await expect(f.connect({ homeWorkspace: true, acceptTarget: () => true })).rejects.toThrow("unsafe_workspace");
+	expect(f.calls).toEqual([]);
+	const worker = await f.connect();
+	worker.close();
+	const resumed = await f.connect();
+	expect(resumed.deviceId).toBe(worker.deviceId);
+	expect(f.calls).toEqual(["pair"]);
+	await resumed.poll();
+	expect(f.execute).toHaveBeenCalledOnce();
+});
+
+it("家目录由符号链接指向工作区时也必须显式授权", async () => {
+	const f = fixture();
+	home = join(temp, "home-alias");
+	symlinkSync(f.workspace, home);
+	await expect(f.connect()).rejects.toThrow("unsafe_workspace");
+	expect(f.calls).toEqual([]);
 });
 
 it("家目录必须显式绑定真实路径和目标策略，重启也不能沿用隐式授权", async () => {

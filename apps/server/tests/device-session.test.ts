@@ -3,7 +3,30 @@ import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, it } from "vitest";
 import { createSdkGateway } from "../src/module/gateways.ts";
 
+import { SessionMutations } from "../src/service/shared/session/session-mutations.ts";
+
 afterEach(() => setDefaultFetch(undefined));
+
+it("降权中断只在会话空闲时核对，核对期间阻止并发发题或删除，失败后释放", async () => {
+	const mutations = new SessionMutations(async () => false);
+	const conflict = { code: "conflict", retryable: true };
+	const write = async () => 1;
+	await mutations.run("s", async () => {
+		await expect(mutations.run("s", write, "ifIdle")).rejects.toMatchObject(conflict);
+	});
+	const check = mutations.run(
+		"s",
+		async () => {
+			await expect(mutations.run("s", write)).rejects.toMatchObject(conflict);
+			await expect(mutations.exclusive("s", write)).rejects.toMatchObject(conflict);
+			expect(await mutations.run("other", write)).toBe(1);
+			throw Error("已换轮");
+		},
+		"ifIdle",
+	);
+	await expect(check).rejects.toThrow("已换轮");
+	expect(await mutations.run("s", write)).toBe(1);
+});
 
 const sdk = () => createSdkGateway({ apiKey: "fixture", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
 const agent = {

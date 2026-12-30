@@ -33,10 +33,20 @@ function database(dir: string, name: string) {
 	return new sqlite.DatabaseSync(path);
 }
 
+function canonicalHome() {
+	try {
+		return realpathSync(homedir());
+	} catch (error) {
+		// 服务账号可没有家目录。此时仅允许独立工作区，其他解析错误仍须阻止启动。
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+}
+
 function isolated(workspace: string | undefined, state: string, homeWorkspace: boolean) {
 	const root = workspace === undefined ? "" : realpathSync(workspace);
 	if (workspace !== undefined) {
-		const home = realpathSync(homedir());
+		const home = canonicalHome();
 		ensure(root !== dirname(root) && lstatSync(root).isDirectory(), "unsafe_workspace");
 		ensure(homeWorkspace ? workspace === root && root === home : root !== home, "unsafe_workspace");
 	}

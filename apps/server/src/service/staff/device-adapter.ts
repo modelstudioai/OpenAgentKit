@@ -174,6 +174,9 @@ export class KitDispatchHost implements DeviceDispatchHost {
 	async interrupt(owner: string, sessionId: string) {
 		await this.sessions.interrupt(owner, sessionId);
 	}
+	async interruptPending(turn: DeviceTurn, beforeInterrupt: () => Promise<void>) {
+		await this.sessions.interrupt(turn.owner, turn.sessionId, beforeInterrupt);
+	}
 	async receipt(job: DeviceJob) {
 		const events = await this.history.readSessionHistory(job.sessionId);
 		return verifiedDeviceReceipt(events, job)?.event_id;

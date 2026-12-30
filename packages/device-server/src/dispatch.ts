@@ -12,7 +12,6 @@ import { z } from "zod";
 import type {
 	DeviceAgent,
 	DeviceAssignment,
-	DeviceInfo,
 	DeviceIntent,
 	DeviceJob,
 	DeviceRef,
@@ -28,6 +27,7 @@ import { DeviceLookups } from "./lookups.js";
 import { DeviceAgentSchema } from "./schemas.js";
 
 type Settings = { ttlMs?: number };
+type ClaimOptions = { waitMs?: number; supportsResume?: boolean; supportsPlanning?: boolean; autoWrite?: true };
 function failure(e: unknown): e is Error & { code: string; retryable: boolean } {
 	return (
 		e instanceof DeviceError ||
@@ -160,6 +160,14 @@ export class DeviceDispatchService {
 		const d = this.queue.authenticate(token);
 		await this.host.requireActive(d.owner);
 		const state = this.queue.heartbeat(d.deviceId, input.ready, input.ref, input.readOnly);
+		if (d.write && input.readOnly) {
+			// 降权已经提交，不能让撤回的待办再等一轮普通作业的后台复查。
+			for (const turn of this.queue.turns()) {
+				if (turn.owner !== d.owner || !turn.targets.some((t) => t.deviceId === d.deviceId && t.writable)) continue;
+				this.recheckAt.delete(turn.round);
+				this.kick(turn);
+			}
+		}
 		const lookup =
 			input.ready.length && input.lookup && !input.ref ? this.lookups.poll(d.deviceId, input.match) : undefined;
 		return { ...state, ...(!input.ref && { supportsPlanning: true }), ...(lookup && { lookup }) };
@@ -518,10 +526,7 @@ export class DeviceDispatchService {
 		const q = this.queue;
 		const { owner, round } = turn;
 		const job = q.jobForTurn(owner, turn);
-		if (job && terminal.has(job.state)) {
-			q.forget(round);
-			return;
-		}
+		if (job && terminal.has(job.state)) return this.finishTurn(turn, job);
 		if (job?.state === "posting") {
 			if (isDirectSession(turn.sessionId)) {
 				await this.host.requireActive(owner);
@@ -551,6 +556,31 @@ export class DeviceDispatchService {
 			this.direct.enqueue(this.queue, turn);
 		} else await this.discover(turn);
 	}
+	private async finishTurn(turn: DeviceTurn, job: DeviceJob) {
+		if (job.state === "revoked" && job.write && job.startedAt === undefined && !isDirectSession(job.sessionId)) {
+			const device = this.queue.devices(turn.owner).find((d) => d.deviceId === job.deviceId);
+			if (device && !device.write) return this.stopReadOnlyWrite(turn, job.requestDigest, job);
+		}
+		this.queue.forget(turn.round);
+	}
+	/** 只结束原轮尚在等待的写调用。证据不全时保留监视，换轮或换调用时只结束本地核对。 */
+	private async stopReadOnlyWrite(turn: DeviceTurn, expected: string, job?: DeviceJob) {
+		const { owner, sessionId, round } = turn;
+		const beforeInterrupt = async () => {
+			await this.host.authorize(owner, sessionId);
+			const req = job ? await this.host.verify(job) : await this.host.discover(turn);
+			if (!req) throw conflict();
+			await this.host.authorize(owner, sessionId);
+			// 同一轮只由一个调度器串行核对。远端中断响应可能丢失，发送前持久化停查，重启不重发。
+			if (job) this.queue.forget(round);
+			else if (this.queue.cancelTurn(owner, turn) !== true) throw conflict();
+			if (req === "ended" || digest(req) !== expected || turn.expiresAt <= Date.now()) throw conflict();
+		};
+		if (this.host.interruptPending) return this.host.interruptPending(turn, beforeInterrupt, job);
+		// 旧宿主仅接受有原始作业的中断，与成员取消使用同一身份核验。
+		await beforeInterrupt();
+		if (job) await this.host.interrupt(owner, sessionId, job);
+	}
 	private async discover(turn: DeviceTurn) {
 		const q = this.queue;
 		const { owner, sessionId, round } = turn;
@@ -569,6 +599,7 @@ export class DeviceDispatchService {
 			return;
 		}
 		const write = !!req.task.write;
+		if (write && !device.write) return this.stopReadOnlyWrite(turn, digest(req));
 		q.enqueue({
 			owner,
 			sessionId,
@@ -664,46 +695,52 @@ export class DeviceDispatchService {
 			...(job.previousJobId && { previousJobId: job.previousJobId }),
 		};
 	}
-	private async prepareClaim(device: DeviceInfo, autoWrite: true | undefined, signal: AbortSignal) {
-		await this.host.requireActive(device.owner);
-		if (autoWrite !== true || device.autoWrite !== true || !device.write || signal.aborted) return;
-		return this.host.approveNextWrite?.(device.owner, device.deviceId, signal);
+	private async pollClaim(token: string, owner: string, input: ClaimOptions, signal: AbortSignal) {
+		const q = this.queue;
+		const until = Date.now() + Math.min(15000, input.waitMs ?? 0);
+		await this.host.requireActive(owner);
+		let recheck: (() => string | undefined) | undefined;
+		while (!signal.aborted) {
+			const device = q.authenticate(token);
+			const auto = input.autoWrite === true && device.write && device.autoWrite === true;
+			// 有效预览可复用，空队列或候选已失效时重新选择。同步复核到领取之间不能有 await。
+			let autoJobId = auto ? recheck?.() : undefined;
+			if (auto && !autoJobId && this.host.approveNextWrite) {
+				recheck = await this.host.approveNextWrite(device.owner, device.deviceId, signal);
+				if (signal.aborted) return null;
+				autoJobId = recheck?.();
+			}
+			const ref = q.claim(device.deviceId, input.supportsResume, autoJobId);
+			const remaining = until - Date.now();
+			if (ref || !(remaining > 0)) return ref;
+			// 空领与监听注册之间不能有 await。跨连接更新由低频补查及截止前最后一次领取覆盖。
+			await q.waitForWork(device.deviceId, Math.min(pollRecheckMs, remaining), signal);
+		}
+		return null;
 	}
-	async claim(
-		token: string,
-		input: { waitMs?: number; supportsResume?: boolean; supportsPlanning?: boolean; autoWrite?: true },
-		disconnect?: AbortSignal,
-	): Promise<DeviceAssignment | null> {
-		const q = this.queue,
-			device = q.authenticate(token);
+	async claim(token: string, input: ClaimOptions, disconnect?: AbortSignal): Promise<DeviceAssignment | null> {
+		const device = this.queue.authenticate(token);
 		if (this.polling.has(device.deviceId)) throw conflict();
 		const poll = new AbortController();
 		const signal = disconnect ? AbortSignal.any([disconnect, poll.signal]) : poll.signal;
+		if (signal.aborted) return null;
+		// 宿主核对可能仍在等待远端历史。断线或关停即释放轮询，迟到的结果不能再进入领取事务。
+		const disconnected = new Promise<null>((resolve) => {
+			signal.addEventListener("abort", () => resolve(null), { once: true });
+		});
 		this.polling.set(device.deviceId, poll);
 		try {
-			const recheck = await this.prepareClaim(device, input.autoWrite, signal);
-			const until = Date.now() + Math.min(15000, input.waitMs ?? 0);
-			while (!signal.aborted) {
-				// 长轮询唤醒后也须同步核验，不能沿用等待前的授权。
-				const ref = q.claim(device.deviceId, input.supportsResume, recheck?.());
-				if (ref) {
-					const job = await this.assignment(device.owner, token, ref, signal);
-					if (job?.plan && !input.supportsPlanning) {
-						this.reject(token, { ...ref, reason: "invalid_target" });
-						return null;
-					}
-					return job;
-				}
-				const remaining = until - Date.now();
-				if (!(remaining > 0)) return null;
-				// 空领与监听注册之间不能有 await。跨连接更新由低频补查及截止前最后一次领取覆盖。
-				await q.waitForWork(device.deviceId, Math.min(pollRecheckMs, remaining), signal);
-				if (signal.aborted) return null;
-				q.authenticate(token);
+			const ref = await Promise.race([this.pollClaim(token, device.owner, input, signal), disconnected]);
+			if (!ref || signal.aborted) return null;
+			const job = await Promise.race([this.assignment(device.owner, token, ref, signal), disconnected]);
+			if (job?.plan && !input.supportsPlanning) {
+				this.reject(token, { ...ref, reason: "invalid_target" });
+				return null;
 			}
-			return null;
+			return job;
 		} finally {
 			this.polling.delete(device.deviceId);
+			poll.abort();
 		}
 	}
 	async ack(token: string, ref: DeviceRef) {

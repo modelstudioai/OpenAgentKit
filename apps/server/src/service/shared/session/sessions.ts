@@ -329,9 +329,10 @@ export class SessionService {
 		);
 	}
 
-	async interrupt(sessionId: string, authorize?: () => Promise<void>) {
-		await this.mutations.run(sessionId, async () => {
+	async interrupt(sessionId: string, authorize?: () => Promise<void>, beforeInterrupt?: () => Promise<void>) {
+		const stop = async () => {
 			await authorize?.();
+			if (beforeInterrupt) await beforeInterrupt();
 			this.stopping.set(sessionId, (this.stopping.get(sessionId) ?? 0) + 1);
 			this.deviceOutputs.get(sessionId)?.abort();
 			try {
@@ -341,7 +342,8 @@ export class SessionService {
 				if (count) this.stopping.set(sessionId, count);
 				else this.stopping.delete(sessionId);
 			}
-		});
+		};
+		await this.mutations.run(sessionId, stop, beforeInterrupt ? "ifIdle" : undefined);
 	}
 
 	async delete(sessionId: string, authorize?: () => Promise<void>) {

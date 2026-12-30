@@ -337,7 +337,7 @@ export class DeviceQueue implements DeviceStore {
 		});
 	}
 
-	private checkScope(input: DeviceIntent | DeviceTurn, now: number) {
+	private checkScope(input: DeviceIntent | DeviceTurn, now: number, accepted = false) {
 		if (input.expiresAt <= now || new Set(input.targets.map((t) => t.target)).size !== input.targets.length) conflict();
 		for (const d of input.targets) {
 			if (d.previousJobId) {
@@ -361,7 +361,8 @@ export class DeviceQueue implements DeviceStore {
 					.get(d.previousJobId);
 				if (child) conflict();
 			}
-			if (!canRun(this.device(d.deviceId, input.owner), d.agent, d.project, d.writable))
+			// 发题后仅收紧写权限时仍须观察原调用，不能丢下 MA 待办。入队始终核对实际写权限。
+			if (!canRun(this.device(d.deviceId, input.owner), d.agent, d.project, d.writable && !accepted))
 				throw new DeviceError("forbidden", "候选目标超出设备授权");
 		}
 	}
@@ -446,7 +447,7 @@ export class DeviceQueue implements DeviceStore {
 
 	private retireOnAcceptance(input: DeviceTurn, now: number, staged: boolean) {
 		try {
-			this.checkScope(input, now);
+			this.checkScope(input, now, staged);
 			return false;
 		} catch (error) {
 			if (
@@ -556,6 +557,7 @@ export class DeviceQueue implements DeviceStore {
 	enqueue(task: DeviceTask) {
 		const t = checked(taskSchema, task);
 		t.approvalRequired ||= t.write;
+		const initialState = t.approvalRequired ? "awaiting_approval" : "queued";
 		const job = this.update((now, changed) => {
 			const old = this.existingTask(t);
 			if (old) return old;
@@ -566,7 +568,8 @@ export class DeviceQueue implements DeviceStore {
 			if (t.expiresAt <= now) conflict();
 			verifyTarget(decodeTurn(turn), t);
 			this.verifyContinuation(t);
-			if (!canRun(this.device(t.deviceId, t.owner), t.agent, t.project, t.write)) {
+			const device = this.device(t.deviceId, t.owner);
+			if (!canRun(device, t.agent, t.project, t.write)) {
 				// 原轮次允许写入，但设备在请求到达前已降权。先提交取消，再报告冲突，避免反复发现。
 				this.cancelRound(t.round);
 				return null;
@@ -592,10 +595,11 @@ export class DeviceQueue implements DeviceStore {
 					t.requestDigest,
 					Number(t.approvalRequired),
 					t.expiresAt,
-					t.approvalRequired ? "awaiting_approval" : "queued",
+					initialState,
 					t.previousJobId ?? null,
 				);
-			if (!t.approvalRequired) changed.add(t.deviceId);
+			// 自动写入候选只唤醒对应设备。审批仍须由本次领取的宿主复核和事务共同完成。
+			if (!t.approvalRequired || (t.write && device.autoWrite)) changed.add(t.deviceId);
 			return jobInfo(this.lookup(jobId, t.owner));
 		});
 		if (!job) conflict();

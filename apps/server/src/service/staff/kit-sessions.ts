@@ -218,11 +218,11 @@ export class KitSessionService {
 		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
 	}
 
-	async interrupt(subject: string, sessionId: string) {
+	async interrupt(subject: string, sessionId: string, beforeInterrupt?: () => Promise<void>) {
 		const row = await this.requireSession(subject, sessionId);
 		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
 		await authorize();
-		await this.sessions.interrupt(row.session_id, authorize);
+		await this.sessions.interrupt(row.session_id, authorize, beforeInterrupt);
 		return { interrupted: true };
 	}
 

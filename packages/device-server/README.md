@@ -23,7 +23,11 @@ export function connect(directory: string, host: DeviceDispatchHost) {
 - 允许自动写入时，邀请必须同时设置 `write: true` 和 `autoWrite: true`。仅在配对和本次领取都明确允许的情况下，
   调度器才调用可选的 `DeviceDispatchHost.approveNextWrite(owner, deviceId, signal)`。宿主先核对本人的请求和原作业预览，
   返回同步复核函数或 `undefined`。复核函数在每次尝试领取前返回仍然有效的唯一作业 ID，无法确认则返回 `undefined`。
+  空轮询期间新写任务到达或原复核失效时可重新请求预览。预览须响应断线信号，不能自行批准，迟到的返回值会被丢弃。
   只有实际领取该作业时才在同一事务批准。开工前租约过期会撤回自动批准，成员手动批准保留。未接入此策略的宿主继续手动审批。
+- 设备降为只读会撤回未开工的写任务。支持会话互斥的宿主实现 `interruptPending(turn, beforeInterrupt, original?)`，
+  在写锁内调用一次 `await beforeInterrupt()`。仅成功时才中断原 MA 待办。若写调用尚未入队，`original` 为空。
+  旧宿主只在已登记作业且原调用核对成功时收到 `interrupt`。已开工任务继续按原租约对账。
 - 目录匹配只返回已授权范围内对相对路径的存在性确认。等待超时不猜测，路径提示只留内存。
 - `close()` 会终止等待、排空后台核对、关库并释放所有者锁。生产使用此工厂统一管理生命周期。独立包没有 HTTP 监听、登录或业务渠道。
 
