@@ -19,8 +19,11 @@ export const DeviceScopeSchema = z
 		agents: z.array(DeviceAgentSchema).min(1).max(32).refine(distinct),
 		defaultAgent: DeviceAgentSchema,
 		write: z.boolean(),
+		autoWrite: z.literal(true).optional(),
 	})
-	.refine((scope) => scope.agents.includes(scope.defaultAgent)) satisfies z.ZodType<DeviceScope>;
+	.refine(
+		(scope) => scope.agents.includes(scope.defaultAgent) && (!scope.autoWrite || scope.write),
+	) satisfies z.ZodType<DeviceScope>;
 
 export const DeviceSecretSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const DeviceRefSchema = z.strictObject({ jobId: z.uuid(), lease: DeviceSecretSchema });

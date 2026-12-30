@@ -30,7 +30,7 @@
 
 ### 成员端接入
 
-使用版本锁定的 [`@openagentkit/device-sdk` 0.6.0](../packages/device-sdk/README.md)，通过离线包交接。
+使用版本锁定的 [`@openagentkit/device-sdk` 0.8.0](../packages/device-sdk/README.md)，通过离线包交接。
 成员客户端仅用于受信任的 Node 应用。宿主负责提供交互入口和保护登录信息，设备只接收一次性配对码。
 以下片段假定 `baseUrl`、成员账号与密码由宿主安全提供，`presentOnce` 只向本人显示配对信息，不记录日志。
 
@@ -77,7 +77,7 @@ node packages/device-sdk/examples/dist/device-worker-example.mjs --url https://k
 
 `--allow-read-tasks` 限定在一份至多 16 KiB 的 UTF-8 文本或一层目录清单上做只读分析。
 也可改用 `--file verification.txt` 核对单行校验码。两种模式互斥。
-状态目录与工作目录必须分开。工作区内不能存放密钥、登录态或不可共享材料。
+此示例的状态目录与工作目录必须分开。工作区内不能存放密钥、登录态或不可共享材料。
 详见 [Worker 示例参数与安装](../packages/device-sdk/examples/README.md)。
 
 ### 在独立宿主中接入
@@ -86,7 +86,9 @@ node packages/device-sdk/examples/dist/device-worker-example.mjs --url https://k
 设备端从 `@openagentkit/device-sdk/worker` 导入 `createDeviceWorker`，显式注入受限的 `drivers`。
 未注册驱动会在配对前失败。Worker 只报告本机已注册且获准的执行器，不会自动安装、登录或替换执行器。
 执行器 ID 遵守 `^[a-z][a-z0-9_-]{0,63}$`，由宿主实现独立的登录和运行权限隔离。
-默认只读。写入需配对范围允许、逐轮审批通过，并由宿主提供 `allowWrite` 回调逐次复核目标。缺任一条件都不能开工。
+默认只读。写入须配对允许、本轮获得批准、本机 `allowWrite` 复核通过。内置 Kit Server 按成员手动审批。
+独立宿主可按[设备委派协议](protocol.md#独立宿主的设备委派)接入自动审批。工作区默认使用单独目录，明确授权家目录时须同时配置
+`homeWorkspace`、`acceptTarget` 与驱动隔离，见[设备 SDK](../packages/device-sdk/README.md)。
 
 ### 独立进程嵌入调度
 

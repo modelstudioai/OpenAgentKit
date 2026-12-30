@@ -33,17 +33,33 @@ function database(dir: string, name: string) {
 	return new sqlite.DatabaseSync(path);
 }
 
-function isolated(workspace: string | undefined, state: string) {
+function canonicalHome() {
+	try {
+		return realpathSync(homedir());
+	} catch (error) {
+		// 服务账号可没有家目录。此时仅允许独立工作区，其他解析错误仍须阻止启动。
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+}
+
+function isolated(workspace: string | undefined, state: string, homeWorkspace: boolean) {
 	const root = workspace === undefined ? "" : realpathSync(workspace);
-	if (workspace !== undefined)
-		ensure(root !== dirname(root) && root !== homedir() && lstatSync(root).isDirectory(), "unsafe_workspace");
+	if (workspace !== undefined) {
+		const home = canonicalHome();
+		ensure(root !== dirname(root) && lstatSync(root).isDirectory(), "unsafe_workspace");
+		ensure(homeWorkspace ? workspace === root && root === home : root !== home, "unsafe_workspace");
+	}
 	mkdirSync(state, { recursive: true, mode: 0o700 });
 	const dir = realpathSync(state);
 	const info = lstatSync(state);
 	ensure(info.isDirectory() && (info.mode & 0o077) === 0 && info.uid === process.getuid?.(), "unsafe_state");
 	if (workspace !== undefined)
-		ensure(dir !== root && !root.startsWith(dir + sep) && !dir.startsWith(root + sep), "workspace_overlaps_state");
-	return { root, dir };
+		ensure(
+			dir !== root && !root.startsWith(dir + sep) && (homeWorkspace || !dir.startsWith(root + sep)),
+			"workspace_overlaps_state",
+		);
+	return { root, dir, privateState: homeWorkspace ? { dir, dev: info.dev, ino: info.ino } : undefined };
 }
 
 function workspaceIdentity(path: string) {
@@ -77,13 +93,15 @@ export function assertWorkerSettled(state: string): void {
 
 export class Journal {
 	readonly workspace: string;
+	readonly privateState: { dir: string; dev: number; ino: number } | undefined;
 	private readonly fingerprint: string;
 	private readonly lock: DatabaseSync;
 	private readonly db: DatabaseSync;
 
-	constructor(workspace: string | undefined, state: string) {
-		const { root, dir } = isolated(workspace, state);
+	constructor(workspace: string | undefined, state: string, homeWorkspace = false) {
+		const { root, dir, privateState } = isolated(workspace, state, homeWorkspace);
 		this.workspace = root;
+		this.privateState = privateState;
 		this.fingerprint = root ? workspaceIdentity(root) : "";
 		// 独立数据库的进程锁由操作系统在崩溃时释放，不用 PID 或时间推断另一个 Worker 是否死掉。
 		this.lock = database(dir, "owner.sqlite");

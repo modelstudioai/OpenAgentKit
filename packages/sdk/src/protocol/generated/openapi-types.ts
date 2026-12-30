@@ -26569,6 +26569,8 @@ export interface paths {
                         agents: string[];
                         defaultAgent: string;
                         write: boolean;
+                        /** @enum {boolean} */
+                        autoWrite?: true;
                     };
                 };
             };
@@ -26701,6 +26703,8 @@ export interface paths {
                                 agents: string[];
                                 defaultAgent: string;
                                 write: boolean;
+                                /** @enum {boolean} */
+                                autoWrite?: true;
                                 /** Format: uuid */
                                 deviceId: string;
                                 ready: string[];
@@ -27552,6 +27556,8 @@ export interface paths {
                                     agents: string[];
                                     defaultAgent: string;
                                     write: boolean;
+                                    /** @enum {boolean} */
+                                    autoWrite?: true;
                                 };
                             };
                         };
@@ -27662,6 +27668,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         ready: string[];
+                        readOnly?: boolean;
                         ref?: {
                             /** Format: uuid */
                             jobId: string;
@@ -27800,9 +27807,11 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        waitMs?: number;
                         supportsResume?: boolean;
                         supportsPlanning?: boolean;
-                        waitMs?: number;
+                        /** @enum {boolean} */
+                        autoWrite?: true;
                     };
                 };
             };

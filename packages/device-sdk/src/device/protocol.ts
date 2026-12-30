@@ -37,6 +37,7 @@ export function identity(value: unknown): asserts value is Identity {
 		text(scope?.project) &&
 			text(scope.name) &&
 			typeof scope.write === "boolean" &&
+			(scope.autoWrite === undefined || (scope.autoWrite === true && scope.write)) &&
 			Array.isArray(scope.agents) &&
 			scope.agents.includes(scope.defaultAgent) &&
 			new Set(scope.agents).size === scope.agents.length &&

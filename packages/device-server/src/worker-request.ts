@@ -4,17 +4,20 @@ import { DeviceError } from "./errors.js";
 import { DeviceReadySchema, DeviceRefSchema, DeviceSecretSchema } from "./schemas.js";
 
 const pair = z.strictObject({ code: DeviceSecretSchema });
-const heartbeat = z.strictObject({
+/** 设备心跳只能报告就绪状态和收紧本机权限，调用方身份来自宿主验证的设备令牌。 */
+export const DeviceHeartbeatSchema = z.strictObject({
 	ready: DeviceReadySchema,
 	readOnly: z.boolean().optional(),
 	ref: DeviceRefSchema.optional(),
 	lookup: z.boolean().optional(),
 	match: z.strictObject({ id: z.uuid(), found: z.boolean() }).optional(),
 });
-const claim = z.strictObject({
+/** 设备只能声明本次领单能力，待批准的作业 ID 由受信宿主单独确定。 */
+export const DeviceClaimSchema = z.strictObject({
 	waitMs: z.number().int().min(0).max(15000).optional(),
 	supportsResume: z.boolean().optional(),
 	supportsPlanning: z.boolean().optional(),
+	autoWrite: z.literal(true).optional(),
 });
 const reject = DeviceRefSchema.extend({ reason: z.enum(["invalid_target", "read_only"]) });
 const result = DeviceRefSchema.extend({
@@ -43,9 +46,9 @@ export async function dispatchWorkerRequest(
 	if (!DeviceSecretSchema.safeParse(token).success) throw new DeviceError("unauthorized", "需要设备授权");
 	switch (action) {
 		case "heartbeat":
-			return service.heartbeat(token, parse(heartbeat, body));
+			return service.heartbeat(token, parse(DeviceHeartbeatSchema, body));
 		case "claim":
-			return service.claim(token, parse(claim, body), signal);
+			return service.claim(token, parse(DeviceClaimSchema, body), signal);
 		case "ack":
 			return service.ack(token, parse(DeviceRefSchema, body));
 		case "start":

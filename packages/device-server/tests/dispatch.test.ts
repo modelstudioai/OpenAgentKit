@@ -129,35 +129,76 @@ test("受信应用直派只使用原队列，重启、重复提交和续接均�
 	await expect(resume("m3")).rejects.toMatchObject({ code: "forbidden" });
 });
 
-test("MA 在设备降权后才返回写请求时，关闭原轮次且不再等待审批", async () => {
-	const { service, queue, host } = fixture();
-	const device = service.pair(
-		service.invite(owner, {
-			name: "writer",
-			project: "sample",
-			agents: ["reader"],
-			defaultAgent: "reader",
-			write: true,
-		}),
-	);
-	await service.heartbeat(device.token, { ready: ["reader"] });
-	vi.spyOn(host, "discover").mockImplementationOnce(async ({ round, targets }) => {
-		await service.heartbeat(device.token, { ready: ["reader"], readOnly: true });
-		return {
-			requestEventId: "request",
-			callId: "call",
-			task: { round, target: targets[0]!.target, objective: "修改标题", write: true, path: "demo.txt" },
+test.each(["sending", "discovering", "waiting"] as const)(
+	"降权只中断原写调用，未开工且重启不重发（%s）",
+	async (phase) => {
+		const h = fixture();
+		const { service, queue, host } = h;
+		const { token, deviceId } = service.pair(
+			service.invite(owner, {
+				name: "writer",
+				project: "sample",
+				agents: ["reader"],
+				defaultAgent: "reader",
+				write: true,
+			}),
+		);
+		await service.heartbeat(token, { ready: ["reader"] });
+		const restrict = () => service.heartbeat(token, { ready: ["reader"], readOnly: true });
+		let req: DeviceRequest;
+		host.send = async (_owner, _session, prompt, _key, beforeSend) => {
+			beforeSend();
+			const { round, targets } = JSON.parse(prompt);
+			req = {
+				requestEventId: "request",
+				callId: "call",
+				task: { round, target: targets[0].target, objective: "修改标题", write: true, path: "demo.txt" },
+			};
+			if (phase === "sending") await restrict();
+			return "user";
 		};
-	});
-	const sent = await service.submit(owner, { ...input, deviceId: device.deviceId });
-	await tick();
-	expect(service.isCancelled(owner, { sessionId: input.sessionId, ...sent })).toBe(true);
-	expect(queue.turns()).toEqual([]);
-	expect(await service.jobs(owner)).toEqual([]);
-});
+		let first = true;
+		host.discover = async () => {
+			if (first && phase === "discovering") await restrict();
+			first = false;
+			return req;
+		};
+		host.verify = async () => req;
+		const stop = vi.fn(async () => {
+			throw Error("中断回执未知");
+		});
+		host.interruptPending = async (_turn, reserve) => {
+			await reserve();
+			await stop();
+		};
+		const sent = await service.submit(owner, { ...input, deviceId });
+		await tick();
+		if (phase === "waiting") {
+			expect(queue.jobs(owner)[0]?.state).toBe("awaiting_approval");
+			vi.spyOn(host, "verify").mockResolvedValueOnce(undefined);
+			await restrict();
+			await tick();
+			expect(stop).not.toHaveBeenCalled();
+			expect(queue.turns()).toHaveLength(1);
+			await service.jobs(owner);
+			await tick();
+			expect(queue.jobs(owner)[0]?.state).toBe("revoked");
+		} else {
+			expect(service.isCancelled(owner, { sessionId: input.sessionId, ...sent })).toBe(true);
+			expect(queue.jobs(owner)).toEqual([]);
+		}
+		expect(queue.turns()).toEqual([]);
+		expect(stop).toHaveBeenCalledOnce();
+		const restarted = await h.restart();
+		await restarted.jobs(owner);
+		await tick();
+		expect(await restarted.claim(token, {})).toBeNull();
+		expect(stop).toHaveBeenCalledOnce();
+	},
+);
 
 test("直派修改仍需批准，规划作业不降级成普通任务", async () => {
-	const { service } = fixture();
+	const { service, host } = fixture();
 	const device = service.pair(
 		service.invite(owner, {
 			name: "writer",
@@ -181,6 +222,9 @@ test("直派修改仍需批准，规划作业不降级成普通任务", async ()
 	const turn = (await submit("write"))!;
 	const row = (await service.jobForTurn(owner, turn))!;
 	expect(row.state).toBe("awaiting_approval");
+	host.approveNextWrite = vi.fn(async () => () => row.jobId);
+	expect(await service.claim(device.token, { autoWrite: true })).toBeNull();
+	expect(host.approveNextWrite).not.toHaveBeenCalled();
 	expect(await service.claim(device.token, {})).toBeNull();
 	expect((await service.preview(owner, row.jobId)).path).toBe("demo.txt");
 	await service.approve(owner, row.jobId);
@@ -278,6 +322,157 @@ function fixture() {
 		},
 	};
 }
+
+async function autoWriteFixture() {
+	const { service, host, queue } = fixture();
+	const { deviceId, token } = service.pair(
+		service.invite(owner, {
+			name: "writer",
+			project: "sample",
+			agents: ["reader"],
+			defaultAgent: "reader",
+			write: true,
+			autoWrite: true,
+		}),
+	);
+	await service.heartbeat(token, { ready: ["reader"] });
+	const task = {
+		chain: "write",
+		deviceId,
+		project: "sample",
+		agent: "reader",
+		objective: "修改标题",
+		write: true,
+		path: "demo.txt",
+	};
+	const submit = service.bindDirect(owner, "test", {
+		active: () => true,
+		read: () => task,
+		result: () => undefined,
+		save: () => {
+			throw Error("不应提交结果");
+		},
+	});
+	const turn = (await submit("write"))!;
+	const { jobId } = (await service.jobForTurn(owner, turn))!;
+	return { service, host, queue, deviceId, token, jobId, task, submit };
+}
+
+test("配对和本次领单均启用自动写入才向宿主请求审批，开工前仍须核对原任务", async () => {
+	const { service, host, deviceId, token, jobId, task } = await autoWriteFixture();
+	expect(await service.claim(token, { autoWrite: true })).toBeNull();
+	host.approveNextWrite = vi.fn(async () => () => jobId);
+	expect(await service.claim(token, {})).toBeNull();
+	expect(host.approveNextWrite).not.toHaveBeenCalled();
+	const claimed = (await service.claim(token, { autoWrite: true }))!;
+	expect(host.approveNextWrite).toHaveBeenCalledWith(owner, deviceId, expect.any(AbortSignal));
+	expect(claimed).toMatchObject({ deviceId, jobId, write: true, path: task.path });
+	const ref = { jobId, lease: claimed.lease };
+	await service.ack(token, ref);
+	task.path = "other.txt";
+	await expect(service.start(token, ref)).rejects.toMatchObject({ code: "conflict" });
+});
+
+test("空轮询期间新到的写作业会唤醒本机，在同一次领取中核验并批准", async () => {
+	const { service, host, queue, token, jobId, submit } = await autoWriteFixture();
+	await service.cancel(owner, jobId);
+	host.approveNextWrite = vi.fn(async () => {
+		const next = queue.jobs(owner).find((job) => job.state === "awaiting_approval");
+		return next ? () => next.jobId : undefined;
+	});
+	const disconnect = new AbortController();
+	const pending = service.claim(token, { autoWrite: true, waitMs: 15000 }, disconnect.signal);
+	await tick();
+	expect(host.approveNextWrite).toHaveBeenCalledOnce();
+	const turn = (await submit("next"))!;
+	await tick();
+	disconnect.abort();
+	const next = queue.jobForTurn(owner, turn)!;
+	expect(await pending).toMatchObject({ jobId: next.jobId, write: true });
+	expect(next.state).toBe("claimed");
+	expect(host.approveNextWrite).toHaveBeenCalledTimes(2);
+});
+
+test("宿主证据晚于入队通知时，等待截止仍能重新预览并领取", async () => {
+	vi.useFakeTimers();
+	try {
+		const { service, host, token, jobId } = await autoWriteFixture();
+		let visible = false;
+		host.approveNextWrite = vi.fn(async () => (visible ? () => jobId : undefined));
+		const pending = service.claim(token, { autoWrite: true, waitMs: 5000 });
+		await vi.advanceTimersByTimeAsync(4999);
+		expect(host.approveNextWrite).toHaveBeenCalledOnce();
+		visible = true;
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await pending).toMatchObject({ jobId });
+		expect(host.approveNextWrite).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test("长轮询复用仍有效的预览，每次尝试都同步复核", async () => {
+	const { service, host, token, jobId } = await autoWriteFixture();
+	await service.heartbeat(token, { ready: [] });
+	const recheck = vi.fn(() => jobId);
+	host.approveNextWrite = vi.fn(async () => recheck);
+	const pending = service.claim(token, { autoWrite: true, waitMs: 15000 });
+	await tick();
+	await service.heartbeat(token, { ready: ["reader"] });
+	expect(await pending).toMatchObject({ jobId });
+	expect(host.approveNextWrite).toHaveBeenCalledOnce();
+	expect(recheck).toHaveBeenCalledTimes(2);
+});
+
+test("长轮询唤醒后重新核对写入意图，断开时不留下批准", async () => {
+	const { service, host, queue, token, jobId } = await autoWriteFixture();
+	await service.heartbeat(token, { ready: [] });
+	const recheck = vi.fn().mockReturnValueOnce(jobId);
+	host.approveNextWrite = vi
+		.fn<NonNullable<DeviceDispatchHost["approveNextWrite"]>>()
+		.mockResolvedValueOnce(recheck)
+		.mockResolvedValue(undefined);
+	const disconnect = new AbortController();
+	const pending = service.claim(token, { autoWrite: true, waitMs: 15000 }, disconnect.signal);
+	await tick();
+	expect(recheck).toHaveBeenCalledOnce();
+	await service.heartbeat(token, { ready: ["reader"] });
+	await tick();
+	disconnect.abort();
+	expect(await pending).toBeNull();
+	expect(host.approveNextWrite).toHaveBeenCalledTimes(2);
+	expect(recheck).toHaveBeenCalledTimes(2);
+	expect(queue.job(owner, jobId).state).toBe("awaiting_approval");
+});
+
+test("预览期间断线立即释放轮询槽，迟到的预览不能批准或抢走作业", async () => {
+	const { service, host, queue, token, jobId } = await autoWriteFixture();
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const late = vi.fn(() => jobId);
+	host.approveNextWrite = vi.fn(async () => {
+		await gate;
+		return late;
+	});
+	const disconnect = new AbortController();
+	const pending = service.claim(token, { autoWrite: true, waitMs: 15000 }, disconnect.signal);
+	await tick();
+	expect(host.approveNextWrite).toHaveBeenCalledOnce();
+	disconnect.abort();
+	await tick();
+	try {
+		expect(await service.claim(token, {})).toBeNull();
+	} finally {
+		release();
+	}
+	expect(await pending).toBeNull();
+	await tick();
+	expect(late).not.toHaveBeenCalled();
+	expect(queue.job(owner, jobId).state).toBe("awaiting_approval");
+	expect(await service.claim(token, { autoWrite: true })).toMatchObject({ jobId });
+});
 
 test("同一实例不能启动两次，发出前可释放，回包丢失后仅按原回执恢复", async () => {
 	const { service, server, host, queue } = fixture();

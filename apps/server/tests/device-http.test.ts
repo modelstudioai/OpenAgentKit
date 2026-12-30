@@ -57,8 +57,9 @@ async function setup(enabled = true, deviceApplication?: import("@openagentkit/d
 		const auth = await readLogin(await request("/api/kit/auth/login", loginHeaders, credentials));
 		return { owner: auth.member.member_id, headers: testHeaders(auth.credential) };
 	}
-	async function pair(headers: Record<string, string>, name = scope.name) {
-		const invite = await request(`${ownerRoute}/invite`, headers, { ...scope, name });
+	async function pair(headers: Record<string, string>, name = scope.name, autoWrite = false) {
+		const invitation = { ...scope, name, ...(autoWrite && { autoWrite: true }) };
+		const invite = await request(`${ownerRoute}/invite`, headers, invitation);
 		expect(invite.status).toBe(200);
 		expect(invite.headers.get("cache-control")).toContain("no-store");
 		const {
@@ -68,7 +69,7 @@ async function setup(enabled = true, deviceApplication?: import("@openagentkit/d
 		expect(response.status).toBe(200);
 		expect(response.headers.get("cache-control")).toContain("no-store");
 		const { data } = (await response.json()) as { data: { deviceId: string; token: string; scope: typeof scope } };
-		expect(data.scope).toEqual({ ...scope, name });
+		expect(data.scope).toEqual(invitation);
 		return { headers: bearer(data.token), deviceId: data.deviceId, code };
 	}
 	return { app, services, request, login, pair, config, env, directory, database: app.get(StoreDatabase) };
@@ -148,6 +149,8 @@ it("邀请码一次消费，员工、设备和浏览器来源相互隔离，撤�
 		{ project: "src/other" },
 		{ agents: ["codex", "codex"] },
 		{ defaultAgent: "qwenwork" },
+		{ write: false, autoWrite: true },
+		{ autoWrite: false },
 	]) {
 		expect((await request(invite, a.headers, { ...scope, ...invalid })).status).toBe(400);
 	}
@@ -178,12 +181,12 @@ it("邀请码一次消费，员工、设备和浏览器来源相互隔离，撤�
 	expect((await request(heartbeat, d.headers, { ready: [] })).status).toBe(401);
 });
 
-async function stageWrite() {
+async function stageWrite(autoWrite = false) {
 	const harness = await setup();
 	const { request, login, pair, services } = harness;
 	const a = await login("dispatch-owner");
 	const b = await login("dispatch-observer");
-	const device = await pair(a.headers);
+	const device = await pair(a.headers, scope.name, autoWrite);
 	await request(`${worker}/heartbeat`, device.headers, { ready: ["codex", "qoder"] });
 	await services.catalog.upsert({ slug: "device", display_name: "Device", remote_agent_id: "agent_mock_assistant" });
 	await services.catalog.setStatus("device", "listed");
@@ -195,6 +198,7 @@ async function stageWrite() {
 	expect((await post({ ...input, channel: true })).status).toBe(400);
 	expect((await request(jobs, b.headers, input)).status).toBe(404);
 	const trace: SessionEvent[] = [];
+	let pending = "";
 	const preview = { agent: "qoder", project: scope.project, objective: "测试修改", path: "report.txt", write: true };
 	const { gateway } = services;
 	// 仅替换 Provider 事件，其余使用真实 Nest、Cookie、成员归属、调度器和本机队列。
@@ -202,8 +206,8 @@ async function stageWrite() {
 		status: "idle",
 		mode: "unsupported",
 		deviceAgent: true,
-		requiresAction: trace.length === 2,
-		pendingIds: trace.length === 2 ? ["call"] : [],
+		requiresAction: !!pending,
+		pendingIds: pending ? [pending] : [],
 	}));
 	vi.spyOn(gateway, "listEvents").mockImplementation(async () => ({ events: [...trace], next_page_token: null }));
 	vi.spyOn(gateway, "sendMessage").mockImplementation(async (_id, { text }) => {
@@ -212,31 +216,39 @@ async function stageWrite() {
 		expect(target).toMatchObject({ device: scope.name, agent: "qoder" });
 		expect(target).not.toHaveProperty("local");
 		expect(text).not.toContain(device.deviceId);
+		const write = data.request === input.text;
+		const turn = write ? "user" : "read-user";
+		pending = write ? "call" : "read-call";
 		trace.push(
-			{ type: "message", role: "user", event_id: "user", content: [{ type: "text", text }] },
+			{ type: "message", role: "user", event_id: turn, content: [{ type: "text", text }] },
 			{
 				type: "function_call",
 				role: "assistant",
-				event_id: "request",
+				event_id: write ? "request" : "read-request",
 				content: [
 					{
 						type: "data",
 						data: {
 							name: "run_local_agent",
-							call_id: "call",
+							call_id: pending,
 							arguments: {
 								round: data.round,
 								target: target.target,
-								objective: preview.objective,
+								objective: write ? preview.objective : "测试读取",
 								path: preview.path,
-								write: true,
+								write,
 							},
 						},
 					},
 				],
 			},
 		);
-		return { event_ids: ["user"] };
+		return { event_ids: [turn] };
+	});
+	const interrupt = vi.spyOn(gateway, "interrupt").mockImplementation(async () => {
+		pending = "";
+		trace.push({ type: "interrupt", event_id: "stop" });
+		return undefined;
 	});
 	const output = vi.spyOn(gateway, "sendFunctionOutput").mockImplementation(async (_id, result) => {
 		trace.push({
@@ -245,6 +257,7 @@ async function stageWrite() {
 			event_id: "out",
 			content: [{ type: "data", data: { call_id: result.call_id, output: result.output } }],
 		});
+		pending = "";
 		return { event_ids: ["out"] };
 	});
 	const other = await pair(b.headers);
@@ -272,8 +285,75 @@ async function stageWrite() {
 	expect(detail.headers.get("cache-control")).toContain("no-store");
 	expect(await detail.json()).toEqual({ data: preview });
 	expect(await (await request(`${worker}/claim`, device.headers, {})).json()).toEqual({ data: null });
-	return { ...harness, a, b, device, jobPath, readJobs, output, preview };
+	function switchTurn() {
+		pending = "other-call";
+		trace.push(
+			{ type: "message", role: "user", event_id: "other-user" },
+			{
+				type: "function_call",
+				role: "assistant",
+				event_id: "other-request",
+				content: [{ type: "data", data: { name: "run_local_agent", call_id: pending } }],
+			},
+		);
+	}
+	return { ...harness, a, b, device, jobPath, readJobs, output, preview, interrupt, sessionId, switchTurn };
 }
+
+it("未提供宿主审批策略时，自动写入请求仍待人工批准，设备可以主动收紧权限", async () => {
+	const { request, device, readJobs, a } = await stageWrite(true);
+	const claim = (body: unknown) => request(`${worker}/claim`, device.headers, body);
+	expect((await claim({ autoWrite: true, autoJobId: randomUUID() })).status).toBe(400);
+	expect(await (await claim({ autoWrite: true })).json()).toEqual({ data: null });
+	expect((await readJobs())[0]?.state).toBe("awaiting_approval");
+	const heartbeat = await request(`${worker}/heartbeat`, device.headers, { ready: ["qoder"], readOnly: true });
+	expect(heartbeat.status).toBe(200);
+	expect((await readJobs())[0]?.state).toBe("revoked");
+	const { data } = (await (await request(ownerRoute, a.headers)).json()) as { data: (typeof scope)[] };
+	expect(data[0]).toMatchObject({ deviceId: device.deviceId, write: false });
+	expect(data[0]).not.toHaveProperty("autoWrite");
+});
+
+it("设备降为只读后结束原写入待办，同一会话可以继续派发只读任务", async () => {
+	const { request, a, device, readJobs, interrupt, output, sessionId } = await stageWrite();
+	const heartbeat = () => request(`${worker}/heartbeat`, device.headers, { ready: ["qoder"], readOnly: true });
+	expect((await heartbeat()).status).toBe(200);
+	expect((await readJobs())[0]?.state).toBe("revoked");
+	await expect.poll(() => interrupt.mock.calls, { timeout: 3000 }).toEqual([[sessionId]]);
+	expect(output).not.toHaveBeenCalled();
+
+	const next = await request(jobs, a.headers, {
+		sessionId,
+		text: "只读查看本机报告",
+		clientMessageId: randomUUID(),
+		deviceId: device.deviceId,
+	});
+	expect(next.status).toBe(202);
+	expect((await heartbeat()).status).toBe(200);
+	const claimed = await request(`${worker}/claim`, device.headers, { waitMs: 1000 });
+	expect(await claimed.json()).toMatchObject({
+		data: { deviceId: device.deviceId, objective: "测试读取", write: false },
+	});
+	expect(interrupt).toHaveBeenCalledOnce();
+});
+
+it("降权后进入中断流程时 MA 已换轮，不中断新的待办", async () => {
+	const { services, request, device, interrupt, output, sessionId, switchTurn } = await stageWrite();
+	const { kitSessions, gateway } = services;
+	const run = kitSessions.interrupt.bind(kitSessions);
+	const checked = vi.fn();
+	vi.spyOn(kitSessions, "interrupt").mockImplementationOnce((...args) => {
+		// 首次核验时仍是原写任务，进入会话内的最后一次核验前已切换到其他调用。
+		switchTurn();
+		return run(...args).finally(checked);
+	});
+	const response = await request(`${worker}/heartbeat`, device.headers, { ready: ["qoder"], readOnly: true });
+	expect(response.status).toBe(200);
+	await expect.poll(() => checked.mock.calls.length, { timeout: 3000 }).toBe(1);
+	expect(interrupt).not.toHaveBeenCalled();
+	expect(output).not.toHaveBeenCalled();
+	expect((await gateway.getLocalTools(sessionId)).pendingIds).toEqual(["other-call"]);
+});
 
 it("审批前只能本人预览，领取和开工绑定设备与租约，终态重复提交只回填一次", async () => {
 	const { a, device, request, pair, jobPath, readJobs, output, preview } = await stageWrite();

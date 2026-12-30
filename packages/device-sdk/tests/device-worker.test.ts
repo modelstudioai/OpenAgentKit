@@ -27,9 +27,15 @@ import {
 
 type Worker = Awaited<ReturnType<typeof createDeviceWorker>>;
 let temp: string;
+let home: string;
 let workers: Worker[];
+vi.mock("node:os", async (importOriginal) => ({
+	...(await importOriginal<typeof import("node:os")>()),
+	homedir: () => home,
+}));
 beforeEach(() => {
 	temp = realpathSync(mkdtempSync(join(tmpdir(), "kit-device-")));
+	home = temp;
 	workers = [];
 });
 afterEach(() => {
@@ -58,6 +64,8 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 		path: "verification.txt",
 		expiresAt: Date.now() + 100_000,
 	};
+	const claims: unknown[] = [];
+	const matches: boolean[] = [];
 	const calls: string[] = [],
 		submitted: string[] = [],
 		rejections: string[] = [],
@@ -66,6 +74,8 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 	const response = (data: unknown) => Response.json({ data });
 	const stateInfo = {
 		claim: true,
+		autoWrite: undefined as boolean | undefined,
+		lookup: undefined as string | undefined,
 		conflict: "",
 		unavailable: "",
 		cancel: false,
@@ -94,10 +104,19 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 			state: stateInfo.settled ? "delivered" : "posting",
 		});
 	}
-	function heartbeat(agents: string[]) {
+	function heartbeat(agents: string[], match?: { found: boolean }) {
 		ready.push(agents);
 		if (stateInfo.offline) throw new Error("offline");
-		return response({ cancelled: stateInfo.cancel && stateInfo.started });
+		if (match) matches.push(match.found);
+		const lookup = stateInfo.lookup && { id: randomUUID(), path: stateInfo.lookup };
+		stateInfo.lookup = undefined;
+		return response({ cancelled: stateInfo.cancel && stateInfo.started, lookup });
+	}
+	function claim(body: unknown) {
+		claims.push(body);
+		if (!stateInfo.claim) return response(null);
+		leases.set(job.jobId, job.lease);
+		return response(job);
 	}
 	function rejection(endpoint: string) {
 		if (stateInfo.revoked && endpoint !== "result") return 401;
@@ -117,18 +136,15 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 			return response({
 				deviceId,
 				token,
-				scope: { project: job.project, name: "book", agents, defaultAgent, write },
+				scope: { project: job.project, name: "book", agents, defaultAgent, write, autoWrite: stateInfo.autoWrite },
 			});
 		}
 		expect(auth).toBe(`Bearer ${token}`);
 		const status = rejection(endpoint);
 		if (status) return new Response(null, { status });
 		if (endpoint === "exchange") return response(body.input);
-		if (endpoint === "heartbeat") return heartbeat(body.ready);
-		if (endpoint === "claim") {
-			if (stateInfo.claim) leases.set(job.jobId, job.lease);
-			return response(stateInfo.claim ? job : null);
-		}
+		if (endpoint === "heartbeat") return heartbeat(body.ready, body.match);
+		if (endpoint === "claim") return claim(body);
 		expect(leases.get(body.jobId)).toBe(body.lease);
 		return permit(endpoint, String(init.body));
 	});
@@ -153,6 +169,8 @@ function fixture(agents = ["qoder", "codex"], defaultAgent = "codex", write = fa
 	}
 	return {
 		connect,
+		claims,
+		matches,
 		job,
 		calls,
 		code,
@@ -516,6 +534,101 @@ it("执行期间心跳感知取消，迟到结果不能覆盖取消状态", asyn
 	expect(f.submitted.map((s) => JSON.parse(s).status)).toEqual(["cancelled"]);
 });
 
+it("家目录不存在时独立工作区仍可配对和重启，显式家目录模式拒绝启动", async () => {
+	const f = fixture();
+	home = join(temp, "missing-home");
+	await expect(f.connect({ homeWorkspace: true, acceptTarget: () => true })).rejects.toThrow("unsafe_workspace");
+	expect(f.calls).toEqual([]);
+	const worker = await f.connect();
+	worker.close();
+	const resumed = await f.connect();
+	expect(resumed.deviceId).toBe(worker.deviceId);
+	expect(f.calls).toEqual(["pair"]);
+	await resumed.poll();
+	expect(f.execute).toHaveBeenCalledOnce();
+});
+
+it("家目录由符号链接指向工作区时也必须显式授权", async () => {
+	const f = fixture();
+	home = join(temp, "home-alias");
+	symlinkSync(f.workspace, home);
+	await expect(f.connect()).rejects.toThrow("unsafe_workspace");
+	expect(f.calls).toEqual([]);
+});
+
+it("家目录必须显式绑定真实路径和目标策略，重启也不能沿用隐式授权", async () => {
+	const f = fixture();
+	const alias = join(temp, "alias");
+	symlinkSync(temp, alias);
+	const opts = { homeWorkspace: true, workspace: temp, acceptTarget: () => true };
+	await expect(f.connect({ workspace: temp })).rejects.toThrow("unsafe_workspace");
+	await expect(f.connect({ ...opts, acceptTarget: undefined })).rejects.toThrow("unsafe_workspace");
+	await expect(f.connect({ ...opts, workspace: alias })).rejects.toThrow("unsafe_workspace");
+	await expect(f.connect({ ...opts, workspace: f.workspace })).rejects.toThrow("unsafe_workspace");
+	await expect(f.connect({ ...opts, state: temp })).rejects.toThrow("workspace_overlaps_state");
+	expect(f.calls).toEqual([]);
+	const worker = await f.connect(opts);
+	worker.close();
+	await expect(f.connect({ workspace: temp })).rejects.toThrow("unsafe_workspace");
+	expect((await f.connect(opts)).deviceId).toBe(worker.deviceId);
+	expect(f.calls).toEqual(["pair"]);
+});
+
+it("家目录探测、读和写均在宿主回调前排除账本和点目录，保留普通文件及无路径只读任务", async () => {
+	const f = fixture(undefined, undefined, true);
+	f.stateInfo.autoWrite = true;
+	mkdirSync(join(f.workspace, ".private"));
+	writeFileSync(join(f.workspace, ".private", "file"), "synthetic");
+	writeFileSync(join(f.workspace, ".note"), "synthetic");
+	symlinkSync(f.state, join(temp, "linked"));
+	const locate = vi.fn(() => true);
+	const acceptTarget = vi.fn(() => true);
+	const allowWrite = vi.fn(() => true);
+	const worker = await f.connect({
+		homeWorkspace: true,
+		workspace: temp,
+		autoWrite: true,
+		acceptTarget,
+		allowWrite,
+		locate,
+	});
+	async function submit(path?: string, write = false) {
+		Object.assign(f.job, { jobId: randomUUID(), path, write });
+		await worker.poll();
+	}
+	const blocked = ["device", "./device/device.sqlite", "linked/owner.sqlite", "work/.private", "work/.private/file"];
+	for (const path of blocked) {
+		f.stateInfo.lookup = path;
+		await submit(path);
+		await submit(path, true);
+	}
+	expect(f.matches).toEqual(blocked.map(() => false));
+	expect(f.rejections).toHaveLength(blocked.length * 2);
+	expect(f.calls).not.toContain("ack");
+	for (const hook of [locate, acceptTarget, allowWrite, f.execute]) expect(hook).not.toHaveBeenCalled();
+	f.stateInfo.lookup = "work/verification.txt";
+	await submit();
+	await submit("work/verification.txt", true);
+	await submit("work/.note");
+	expect(f.claims.at(-1)).toEqual({ waitMs: 0, autoWrite: true });
+	expect(locate).toHaveBeenCalledWith("work/verification.txt");
+	expect(f.matches.at(-1)).toBe(true);
+	expect(f.execute.mock.calls.map(([job]) => job.path)).toEqual([undefined, "work/verification.txt", "work/.note"]);
+});
+
+it("账本目录移动后依旧按目录身份阻止路径探测", async () => {
+	const f = fixture();
+	const locate = vi.fn(() => true);
+	const worker = await f.connect({ homeWorkspace: true, workspace: temp, acceptTarget: () => true, locate });
+	f.stateInfo.claim = false;
+	f.stateInfo.lookup = "moved/device.sqlite";
+	renameSync(f.state, join(temp, "moved"));
+	await worker.poll();
+	await worker.poll();
+	expect(f.matches).toEqual([false]);
+	expect(locate).not.toHaveBeenCalled();
+});
+
 it("非回环 HTTP、工作区重叠或任务身份不合法时不提交确认或拒绝", async () => {
 	const f = fixture();
 	await expect(f.connect({ url: "http://relay.example" })).rejects.toThrow("invalid_origin");
@@ -736,6 +849,54 @@ it("续接不得引用自身，租约更换后不得调换原作业", async () =
 	expect(await worker.poll()).toBe(false);
 	expect(h.calls).not.toContain("start");
 	expect(h.execute).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ write: false, autoWrite: true },
+	{ write: true, autoWrite: false },
+])("拒绝非法配对范围 write=$write autoWrite=$autoWrite", async ({ write, autoWrite }) => {
+	const f = fixture(undefined, undefined, write);
+	f.stateInfo.autoWrite = autoWrite;
+	await expect(f.connect()).rejects.toThrow("invalid_scope");
+	expect(f.calls).toEqual(["pair"]);
+});
+
+it.each([undefined, true])("自动写入领单同时要求配对、本机选择和可写策略，配对标记 %s", async (paired) => {
+	const f = fixture(undefined, undefined, true);
+	f.stateInfo.autoWrite = paired;
+	f.stateInfo.claim = false;
+	const allowWrite = () => true;
+	for (const options of [
+		{ allowWrite },
+		{ autoWrite: true },
+		{ autoWrite: true, allowWrite, readOnly: true },
+		{ autoWrite: true, allowWrite },
+	]) {
+		const worker = await f.connect(options);
+		await worker.poll();
+		worker.close();
+	}
+	const plain = { waitMs: 0 };
+	expect(f.claims).toEqual([plain, plain, plain, paired ? { waitMs: 0, autoWrite: true } : plain]);
+});
+
+it.each(["claimed", "ack", "started"])("自动写入在 %s 时收回本机授权，后续不得执行", async (at) => {
+	const f = fixture(undefined, undefined, true);
+	f.stateInfo.autoWrite = true;
+	f.job.write = true;
+	let permitted = true;
+	const worker = await f.connect({
+		autoWrite: true,
+		allowWrite: () => permitted,
+		onPhase(phase) {
+			if (phase === at) permitted = false;
+		},
+	});
+	await worker.poll();
+	expect(f.claims).toEqual([{ waitMs: 0, autoWrite: true }]);
+	expect(f.calls.includes("ack")).toBe(at !== "claimed");
+	expect(f.calls.includes("start")).toBe(at === "started");
+	expect(f.execute).not.toHaveBeenCalled();
 });
 
 it("本机明确只读时，即使原配对可写且服务端返回写任务也拒绝开工", async () => {

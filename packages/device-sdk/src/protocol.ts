@@ -7,6 +7,8 @@ export interface DeviceScope {
 	agents: DeviceAgent[];
 	defaultAgent: DeviceAgent;
 	write: boolean;
+	/** 仅在允许写入的邀请中可设置。需本机再次明确选择自动写入。 */
+	autoWrite?: true;
 }
 export interface DeviceRef {
 	jobId: string;

@@ -142,7 +142,7 @@ const app = await createApp(config, [
 
 | op | 方法与路径 | 请求与返回 | 状态 |
 | --- | --- | --- | --- |
-| `devices.invite` | `POST /api/kit/devices/invite` | 员工指定 `{name,project,agents,defaultAgent,write}`，返回 `{code,expiresAt}`。执行器为 1–32 个不重复的 ID，匹配 `^[a-z][a-z0-9_-]{0,63}$`，默认项须在授权范围内 | ✅ |
+| `devices.invite` | `POST /api/kit/devices/invite` | 员工指定 `{name,project,agents,defaultAgent,write,autoWrite?}`，返回 `{code,expiresAt}`。执行器为 1–32 个不重复的 ID，匹配 `^[a-z][a-z0-9_-]{0,63}$`，默认项须在授权范围内 | ✅ |
 | `devices.list` | `GET /api/kit/devices` | 本人的配对范围及 `deviceId,ready,lastSeen,revoked`，不返回凭据 | ✅ |
 | `devices.revoke` | `POST /api/kit/devices/:deviceId/revoke` | 撤销本人设备，返回 `{ok:true}`，原令牌不得继续领单或开工 | ✅ |
 | `deviceJobs.submit` | `POST /api/kit/device-jobs` | `{sessionId,text,clientMessageId,previousJobId?,deviceId?}`，正文上限 12000 字符，202 返回 `{round,turnEventId}`。受理不代表派单或完成 | ✅ |
@@ -151,8 +151,8 @@ const app = await createApp(config, [
 | `deviceJobs.approve` | `POST /api/kit/device-jobs/:jobId/approve` | 批准本人当前任务，返回任务状态，不能另传设备或执行内容 | ✅ |
 | `deviceJobs.cancel` | `POST /api/kit/device-jobs/:jobId/cancel` | 取消本人任务，返回任务状态。已发生的操作不能靠取消撤销 | ✅ |
 | `deviceWorker.pair` | `POST /api/kit/device-worker/pair` | `{code}` 换取 `{deviceId,token,scope}`。配对码限用一次 | ✅ |
-| `deviceWorker.heartbeat` | `POST /api/kit/device-worker/heartbeat` | `{ready,ref?,lookup?,match?}`，就绪执行器须为配对范围的子集。携带当前租约时续租并核对 `{cancelled}` | ✅ |
-| `deviceWorker.claim` | `POST /api/kit/device-worker/claim` | `{waitMs?,supportsResume?}`，允许 0 至 15000。返回 `{jobId,deviceId,lease,agent,project,objective,path?,write,expiresAt,previousJobId?}` 或 `null` | ✅ |
+| `deviceWorker.heartbeat` | `POST /api/kit/device-worker/heartbeat` | `{ready,ref?,lookup?,match?,readOnly?}`，就绪执行器须为配对范围的子集。携带当前租约时续租并核对 `{cancelled}` | ✅ |
+| `deviceWorker.claim` | `POST /api/kit/device-worker/claim` | `{waitMs?,supportsResume?,supportsPlanning?,autoWrite?}`，允许 0 至 15000。返回 `{jobId,deviceId,lease,agent,project,objective,path?,write,expiresAt,previousJobId?}` 或 `null` | ✅ |
 | `deviceWorker.ack` | `POST /api/kit/device-worker/ack` | 用 `{jobId,lease}` 确认接收，返回 `{ok:true}`。仍需申请启动许可 | ✅ |
 | `deviceWorker.reject` | `POST /api/kit/device-worker/reject` | 仅原设备在 ACK 前用当前 `{jobId,lease,reason}` 拒单。原因限 `read_only`、`invalid_target`，不执行作业，按原调用回填失败 | ✅ |
 | `deviceWorker.start` | `POST /api/kit/device-worker/start` | 用 `{jobId,lease}` 复核当前任务及授权，取得 `{ok:true}` 后才能开工 | ✅ |
@@ -170,7 +170,7 @@ const app = await createApp(config, [
 可选路径定位使用心跳 `lookup:true` 领取短期 `{id,path}`，仅原设备以 `match:{id,found}` 报告是否匹配。定位不授权执行。
 声明支持续接的 Worker 才会收到由原作业生成的 `previousJobId`，不能从模型参数接受原生会话 ID。
 
-受信 Node 宿主从 [`@openagentkit/device-sdk` 0.5.0](../packages/device-sdk/README.md) 的 `/client` 导入
+受信 Node 宿主从 [`@openagentkit/device-sdk` 0.8.0](../packages/device-sdk/README.md) 的 `/client` 导入
 `createDeviceClient({ baseUrl })`，`login({ username, password })` 后可使用下列成员方法。
 客户端在内存中维护当前成员会话，结束后调用 `logout()`。设备令牌和领取作业的接口不进入成员客户端。
 
@@ -190,7 +190,9 @@ const app = await createApp(config, [
   应用扩展的 `cancelUnstarted` 在原子事务中复查未开工，`verifyResult` 仅据原作业、设备及已核验回执确认标记，不回传原始工具正文。
   接力宿主另行实现 `connectDeviceChannel(host, binding, adapter, policy, { file })`，负责渠道身份、
   去重、接手、审批、发送、回查及其持久账本。详见[渠道接入](device-workers.md#渠道接入)。
-- 设备宿主从 `@openagentkit/device-sdk/worker` 调用 `createDeviceWorker` 并注入只读驱动。
+- 设备宿主从 `@openagentkit/device-sdk/worker` 调用 `createDeviceWorker` 并注入受限驱动。授权家目录的条件见[设备 SDK](../packages/device-sdk/README.md)。
+  邀请和领取中的 `autoWrite` 只接受显式的 `true` 或省略，邀请还须开启 `write`。是否可自动批准取决于[宿主核验](protocol.md#独立宿主的设备委派)。
+  心跳的 `readOnly: true` 会将配对收紧为只读，撤回未开工的写任务。
   [Codex 示例](device-workers.md#用-codex-示例验证配对)单独构建，不随 SDK 交付。
 
 `DeviceTurnRef` 为 `{ sessionId, round, turnEventId }`。以下接口只在服务端调用，不公开为 HTTP 操作。

@@ -49,8 +49,12 @@ export interface DeviceWorkerOptions {
 	url: string;
 	state: string;
 	workspace: string;
+	/** 仅限显式绑定真实家目录且提供 acceptTarget 的宿主。驱动须独立隔离账本与私有目录。 */
+	homeWorkspace?: boolean;
+	/** 仅在配对同时允许自动写入且本机提供 allowWrite 时，申请在领取时批准该作业。 */
+	autoWrite?: boolean;
 	code?: string;
-	/** 宿主显式注册已就绪的只读驱动，只执行配对范围内与任务同名的驱动。 */
+	/** 宿主显式注册已就绪的驱动，只执行配对范围内与任务同名的驱动。 */
 	drivers: Partial<Record<DeviceAgent, Driver>>;
 	/** 隔离规划只允许无工具、无文件、无原生续接的驱动，同样受 acceptTarget 限制。 */
 	planner?: Driver;
@@ -58,7 +62,7 @@ export interface DeviceWorkerOptions {
 	acceptTarget?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
 	/** 仅当所有注入的驱动均能核验并恢复指定原任务时开启。 */
 	supportsResume?: boolean;
-	/** 默认只读。配对允许、Kit 逐次批准、单个已存在普通文件与本地授权必须同时成立。 */
+	/** 默认只读。配对允许、Kit 本轮批准、单个已存在普通文件与本地授权必须同时成立。 */
 	allowWrite?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
 	/** 可选。仅对服务端绑定的相对路径提示进行本机存在性核对，不传文件内容。 */
 	locate?: (path: string) => boolean;
@@ -106,24 +110,31 @@ function inspectTarget(path: string) {
 	}
 }
 
+function isAllowedEntry(part: string, info: Stats) {
+	return info.isDirectory() ? !part.startsWith(".") : info.isFile() && info.nlink === 1;
+}
+
 // 只检查当前工作区内的路径元数据。开工许可签发前不读取文件正文，也不启动本机进程。
-function targetInfo(root: string, path: string) {
-	let target = root;
+function targetInfo({ workspace, privateState }: Journal, path: string) {
+	let target = workspace;
 	let info: Stats | undefined;
 	for (const part of path.split("/")) {
 		if (!part || part === "." || part === "..") return;
 		target = join(target, part);
+		// 逐层核对账本路径和目录身份，覆盖大小写、规范化名称和移动后的同一目录。
+		if (privateState && target === privateState.dir) return;
 		info = inspectTarget(target);
-		if (!info || !(info.isDirectory() || (info.isFile() && info.nlink === 1))) return;
+		if (!info || !isAllowedEntry(part, info)) return;
+		if (privateState && info.dev === privateState.dev && info.ino === privateState.ino) return;
 	}
 	return info;
 }
 
-function validTarget(job: DeviceAssignment, root: string, accept?: DeviceWorkerOptions["acceptTarget"]) {
+function validTarget(job: DeviceAssignment, journal: Journal, accept?: DeviceWorkerOptions["acceptTarget"]) {
 	const path = job.path === undefined ? "." : job.path;
 	if (!text(path, 2048) || /[\\:]/.test(path)) return false;
-	if (path !== "." && !targetInfo(root, path.replace(/^\.\//, ""))) return false;
-	return !accept || accept(Object.freeze({ ...job }), { workspace: root }) === true;
+	if (path !== "." && !targetInfo(journal, path.replace(/^\.\//, ""))) return false;
+	return !accept || accept(Object.freeze({ ...job }), { workspace: journal.workspace }) === true;
 }
 
 function checkedResult(result: DeviceResult, device: Identity, entry: Entry): DeviceResult {
@@ -188,7 +199,9 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		"invalid_timing",
 	);
 	ensure(text(options.workspace, 4096), "unsafe_workspace");
-	const journal = new Journal(options.workspace, options.state);
+	const homeWorkspace = options.homeWorkspace === true;
+	ensure(!homeWorkspace || typeof acceptTarget === "function", "unsafe_workspace");
+	const journal = new Journal(options.workspace, options.state, homeWorkspace);
 	const stopped = new AbortController();
 	let device: Identity;
 	let ready: DeviceAgent[];
@@ -244,7 +257,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			const query = reply?.lookup;
 			if (query && text(query.id, 80) && text(query.path, 1024) && !/[\\:]/.test(query.path)) {
 				const path = query.path.replace(/^\.\//, "");
-				match = { id: query.id, found: !!targetInfo(journal.workspace, path) && locate(path) === true };
+				match = { id: query.id, found: !!targetInfo(journal, path) && locate(path) === true };
 			}
 		}
 		ensure(typeof reply?.cancelled === "boolean", "invalid_heartbeat");
@@ -362,6 +375,11 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			{
 				waitMs,
 				...(supportsResume && { supportsResume }),
+				...(device.scope.write &&
+					device.scope.autoWrite === true &&
+					options.autoWrite === true &&
+					!options.readOnly &&
+					typeof allowWrite === "function" && { autoWrite: true }),
 				...(options.planner && planningSupported && { supportsPlanning: true }),
 			},
 			signal,
@@ -378,18 +396,18 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 				!job.write &&
 				job.previousJobId === undefined &&
 				job.path === undefined &&
-				validTarget(job, journal.workspace, acceptTarget)
+				validTarget(job, journal, acceptTarget)
 			);
 		}
 		if (job.previousJobId && !supportsResume) return false;
-		if (!validTarget(job, journal.workspace, acceptTarget)) return false;
+		if (!validTarget(job, journal, acceptTarget)) return false;
 		if (!job.write) return true;
 		const path = job.path?.replace(/^\.\//, "");
 		return !!(
 			!options.readOnly &&
 			device.scope.write &&
 			path &&
-			targetInfo(journal.workspace, path)?.isFile() &&
+			targetInfo(journal, path)?.isFile() &&
 			allowWrite?.(Object.freeze({ ...job }), { workspace: journal.workspace }) === true
 		);
 	}

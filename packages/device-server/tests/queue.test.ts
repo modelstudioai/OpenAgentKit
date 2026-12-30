@@ -96,10 +96,10 @@ it("同目录调度器互斥，重复打开不丢锁，主动释放和崩溃后�
 	recovered();
 }, 15000);
 
-function fixture() {
+function fixture(pairing: DeviceScope = scope) {
 	const { file, time, connect } = sandbox();
 	const q = connect();
-	const invite = q.invite(owner, scope);
+	const invite = q.invite(owner, pairing);
 	const device = q.pair(invite.code);
 	const { deviceId } = device;
 	const turn: DeviceTurn = {
@@ -339,6 +339,7 @@ it("写入必须获批准、先 ACK 再开工，过期心跳和执行器变化�
 	const job = q.enqueue({ ...task, write: true, approvalRequired: false });
 	expect(job.state).toBe("awaiting_approval");
 	expect(q.claim(deviceId)).toBeNull();
+	expect(q.claim(deviceId, false, job.jobId)).toBeNull();
 	expect(() => q.approve("other", job.jobId)).toThrowError(expect.objectContaining({ code: "not_found" }));
 	q.approve(owner, job.jobId);
 	time.value += 45_000;
@@ -356,6 +357,65 @@ it("写入必须获批准、先 ACK 再开工，过期心跳和执行器变化�
 	q.heartbeat(deviceId, ["codex"]);
 	q.start(deviceId, ref);
 	expect(() => q.start(deviceId, ref)).toThrow();
+});
+
+it("领到人工批准的队首作业不预批其他写入，重领保留人工审批", () => {
+	const { q, time, deviceId, device, task, turn } = fixture({ ...scope, autoWrite: true });
+	q.setDefault(owner, deviceId, "qoder");
+	expect(q.authenticate(device.token)).toMatchObject({ defaultAgent: "qoder", autoWrite: true });
+	const manual = q.enqueue({ ...task, write: true });
+	q.approve(owner, manual.jobId);
+	const next = { round: "next", turnEventId: "next" };
+	q.remember({ ...turn, ...next });
+	const candidate = q.enqueue({ ...task, ...next, requestEventId: "req2", callId: "call2", write: true });
+	expect(q.claim(deviceId, false, candidate.jobId)?.jobId).toBe(manual.jobId);
+	expect(q.claim(deviceId, false, candidate.jobId)).toBeNull();
+	time.value += 100;
+	expect(q.claim(deviceId)?.jobId).toBe(manual.jobId);
+	q.cancel(owner, manual.jobId);
+	expect(q.claim(deviceId, false, manual.jobId)).toBeNull();
+	expect(q.job(owner, candidate.jobId).state).toBe("awaiting_approval");
+	const ref = q.claim(deviceId, false, candidate.jobId)!;
+	expect(ref.jobId).toBe(candidate.jobId);
+	q.acknowledge(deviceId, ref);
+	expect(q.heartbeat(deviceId, ["codex"], ref, true).cancelled).toBe(true);
+	expect(q.authenticate(device.token).autoWrite).toBeUndefined();
+	expect(() => q.start(deviceId, ref)).toThrow();
+});
+
+it("宿主只能授权当前设备的待批写入，不能代批只读作业", () => {
+	const { q, task, deviceId, turn } = fixture({ ...scope, autoWrite: true });
+	const read = q.enqueue({ ...task, approvalRequired: true });
+	expect(q.claim(deviceId, false, read.jobId)).toBeNull();
+	expect(q.job(owner, read.jobId).state).toBe("awaiting_approval");
+	const other = q.pair(q.invite(owner, { ...scope, name: "second", autoWrite: true }).code);
+	q.heartbeat(other.deviceId, ["codex"]);
+	const next = { round: "next", turnEventId: "next" };
+	q.remember({ ...turn, ...next });
+	const write = q.enqueue({ ...task, ...next, requestEventId: "req2", callId: "call2", write: true });
+	expect(q.claim(other.deviceId, false, write.jobId)).toBeNull();
+	expect(q.job(owner, write.jobId).state).toBe("awaiting_approval");
+});
+
+it.each(["claimed", "acked"])("自动批准只对当次租约有效，%s 超时须重审，开工后超时只对账", (phase) => {
+	const { q, connect, task, time, deviceId } = fixture({ ...scope, autoWrite: true });
+	const { jobId } = q.enqueue({ ...task, write: true });
+	const first = q.claim(deviceId, false, jobId)!;
+	if (phase === "acked") q.acknowledge(deviceId, first);
+	q.close();
+	time.value += 100;
+	const peer = connect();
+	expect(peer.claim(deviceId)).toBeNull();
+	expect(peer.job(owner, jobId).state).toBe("awaiting_approval");
+	const second = peer.claim(deviceId, false, jobId)!;
+	expect(second.lease).not.toBe(first.lease);
+	peer.acknowledge(deviceId, second);
+	expect(() => peer.start(deviceId, first)).toThrow();
+	peer.start(deviceId, second);
+	time.value += 100;
+	expect(peer.claim(deviceId, false, jobId)).toBeNull();
+	expect(peer.job(owner, jobId).state).toBe("unknown");
+	expect(peer.result(deviceId, second, resultDigest).state).toBe("result");
 });
 
 it.each(["claimed", "acked"])("开工前 %s 超时可重新领取，旧租约不能再启动或回报", (phase) => {
