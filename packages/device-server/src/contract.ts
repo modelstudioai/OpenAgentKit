@@ -1,4 +1,4 @@
-// Worker 凭据和任务正文不进入持久化队列。设备名、项目和执行器由配对人指定。
+// Worker 凭据和任务正文不进入持久化队列。设备名可更新，任务始终绑定配对的设备 ID。
 
 import type { DeviceTurnRef } from "@openagentkit/device-sdk/channel";
 import type { DeviceAgent, DeviceRef, DeviceResult, DeviceScope } from "@openagentkit/device-sdk/protocol";
@@ -64,12 +64,15 @@ export type DeviceTurn = {
 export type DeviceIntent = Omit<DeviceTurn, "turnEventId"> & { clientMessageId: string; promptHash: string };
 export type DeviceAcceptance = { turnEventId: string; cancelled: boolean; promptHash?: string };
 export type DeviceNotification = { eventId: string; sessionId: string };
+export type DeviceRenameResult = "renamed" | "duplicate" | "stale" | "invalid";
 export interface DeviceStore {
 	close(): void;
 	invite(owner: string, scope: DeviceScope): { code: string; expiresAt: number };
 	pair(code: string): { deviceId: string; token: string; scope: DeviceScope };
 	authenticate(token: string, resultOnly?: boolean): DeviceInfo;
 	setDefault(owner: string, deviceId: string, agent: DeviceAgent): void;
+	/** 可选。支持改名时，在同一事务中核对成员、有效配对、原名和新名称的唯一性。 */
+	rename?(owner: string, deviceId: string, expectedName: string, name: string): DeviceRenameResult;
 	devices(owner: string): DeviceInfo[];
 	online(device: DeviceInfo): boolean;
 	busyDevices(owner: string): ReadonlySet<string>;

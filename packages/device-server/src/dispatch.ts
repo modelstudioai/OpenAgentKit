@@ -112,6 +112,12 @@ export class DeviceDispatchService {
 	setDefault(owner: string, deviceId: string, agent: DeviceAgent) {
 		this.queue.setDefault(owner, deviceId, agent);
 	}
+	/** 受信宿主从已认证的设备身份取 owner 和 deviceId。旧存储未实现改名时抛出 not_found。 */
+	rename(owner: string, deviceId: string, expectedName: string, name: string) {
+		const queue = this.queue;
+		if (typeof queue.rename !== "function") throw new DeviceError("not_found", "当前设备存储不支持改名");
+		return queue.rename(owner, deviceId, expectedName, name);
+	}
 	async locate(owner: string, path: string) {
 		await this.host.requireActive(owner);
 		const devices = this.queue.devices(owner).filter((d) => !d.revoked && d.ready.length > 0 && this.queue.online(d));

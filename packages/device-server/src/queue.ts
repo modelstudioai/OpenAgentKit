@@ -10,6 +10,7 @@ import type {
 	DeviceJob,
 	DeviceNotification,
 	DeviceRef,
+	DeviceRenameResult,
 	DeviceResult,
 	DeviceScope,
 	DeviceStore,
@@ -31,6 +32,7 @@ const invitationMs = 5 * 60_000;
 const heartbeatMs = 45_000;
 const defaultLeaseMs = 30_000;
 const secret = () => randomBytes(32).toString("base64url");
+const deviceNameKey = (name: string) => name.normalize("NFKC").toLowerCase();
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const id = z
@@ -245,7 +247,7 @@ export class DeviceQueue implements DeviceStore {
 				.get(hash(code), now);
 			if (!invitation) unauthorized();
 			const scope: DeviceScope = DeviceScopeSchema.parse(JSON.parse(String(invitation.scope)));
-			const nameKey = scope.name.normalize("NFKC").toLowerCase();
+			const nameKey = deviceNameKey(scope.name);
 			const deviceId = randomUUID();
 			const token = secret();
 			const saved = this.db
@@ -274,6 +276,26 @@ export class DeviceQueue implements DeviceStore {
 				.run(JSON.stringify({ name, project, agents, write, autoWrite, defaultAgent: agent }), owner, deviceId);
 		});
 	}
+
+	rename(owner: string, deviceId: string, expectedName: string, name: string): DeviceRenameResult {
+		if (!DeviceNameSchema.safeParse(name).success) return "invalid";
+		// 持写锁核对原名，避免离线重试覆盖其他改名。名称变更不推进任务或租约。
+		return queueTransaction(this.db, () => {
+			const row = this.db
+				.prepare("SELECT scope FROM devices WHERE owner=? AND deviceId=? AND revoked=0")
+				.get(owner, deviceId);
+			if (!row) return "stale";
+			const scope = DeviceScopeSchema.parse(JSON.parse(String(row.scope)));
+			if (scope.name === name) return "renamed";
+			if (scope.name !== expectedName) return "stale";
+			// 由配对共用的 active_device_name 唯一索引裁决重名，冲突时两列都保持原值。
+			const saved = this.db
+				.prepare("UPDATE OR IGNORE devices SET scope=?,nameKey=? WHERE owner=? AND deviceId=? AND revoked=0")
+				.run(JSON.stringify({ ...scope, name }), deviceNameKey(name), owner, deviceId);
+			return saved.changes ? "renamed" : "duplicate";
+		});
+	}
+
 	devices(owner: string) {
 		return this.db.prepare("SELECT * FROM devices WHERE owner=? ORDER BY rowid").all(owner).map(deviceInfo);
 	}
