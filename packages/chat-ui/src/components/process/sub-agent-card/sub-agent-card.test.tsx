@@ -64,7 +64,7 @@ describe("子 Agent 卡", () => {
 			/>,
 		);
 		expect(done).not.toMatch(/<details[^>]* open/);
-		expect(done).toContain("已完成 · 40s");
+		expect(done).toContain("已完成 · 40.0s");
 	});
 
 	it("同名并行不加序号", () => {

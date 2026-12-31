@@ -302,6 +302,7 @@ export class SessionService {
 					sessionId,
 					requested.filter((f) => !boundIds.has(f.file_id)),
 				);
+				this.streams.beginSend(sessionId, rest.clientMessageId, knownUserIds);
 				const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
 				const send = () =>
 					this.writeProof.send(sessionId, sendInput.text, track, () => {
@@ -314,7 +315,10 @@ export class SessionService {
 					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, send, authorize),
 					bound,
 					authorize,
-				);
+				).catch((error: unknown) => {
+					this.streams.cancelSend(sessionId);
+					throw error;
+				});
 				this.streams.acceptTurn(sessionId, {
 					eventIds: result.event_ids,
 					previousStatus,

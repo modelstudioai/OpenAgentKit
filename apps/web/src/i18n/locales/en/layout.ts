@@ -8,6 +8,7 @@ export default {
 	navAria: "Page navigation",
 	plaza: "Plaza",
 	newChat: "New task",
+	searchEmpty: "No data",
 	search: "Search",
 	settings: "Settings",
 	language: "Language",

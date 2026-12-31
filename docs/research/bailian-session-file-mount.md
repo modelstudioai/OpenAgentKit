@@ -154,8 +154,8 @@ kit 的 catalog 存的是**远端 agent id**，因此数据面建会话不能用
    415 直接在 `UPLOAD_BLOCKED_EXTENSIONS` 补扩展名，不需要重查合同；
 3. kit 侧前置拦截（`packages/protocol/src/api.ts` 的 `uploadTypeRejectionReason` /
    `uploadSizeRejectionReason`，服务端与前端共用同一份文案）：命中黑名单服务端 400
-   `invalid_request`、前端不发网络请求；体积上限 `UPLOAD_MAX_BYTES = 20 MiB`（kit 收得比
-   provider 合同的 50MB 更紧，服务端 `KIT_UPLOAD_MAX_BYTES` 缺省同源）；
+   `invalid_request`、前端不发网络请求；体积上限 `UPLOAD_MAX_BYTES = 50 MiB`（与
+   provider 合同的 50MB 一致，服务端 `KIT_UPLOAD_MAX_BYTES` 缺省同源）；
 4. 415 不再落 500：gateway `ApiError → KitError` 映射（`gateway/bailian/sdk.ts` 的
    `providerUploadError`），带 provider message 的 4xx 归 `invalid_request`、429/5xx 归
    `provider_error`（retryable）。

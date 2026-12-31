@@ -94,6 +94,9 @@ export function ProcessStep({
 	const [visited, setVisited] = useState(false);
 	const expandable = children != null;
 	const showStatus = !expandable || state !== "done";
+	// 状态文案与展开箭头都用 ml-auto 时，flex 会把剩余空间平分到两个 auto margin，
+	// 无 preview 徽标的行（如缺 command 的 bash）状态会被顶到行中央；同一行只留一个 ml-auto。
+	const hasStatus = showStatus && Boolean(status);
 	const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`;
 	// 长工具名可能换行，状态图标、状态文案与展开箭头始终以第一行的行高为准。
 	const rowClass =
@@ -125,7 +128,7 @@ export function ProcessStep({
 					{preview}
 				</span>
 			) : null}
-			{showStatus && status ? (
+			{hasStatus ? (
 				<span
 					className={`ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""}`}
 				>
@@ -148,7 +151,7 @@ export function ProcessStep({
 				className={`${rowClass} cursor-pointer list-none transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden`}
 			>
 				{row}
-				<span className="ml-auto grid h-[var(--kit-leading-label)] shrink-0 place-items-center">
+				<span className={`${hasStatus ? "" : "ml-auto "}grid h-[var(--kit-leading-label)] shrink-0 place-items-center`}>
 					<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform duration-[var(--kit-duration-fast)] group-open/step:rotate-90 motion-reduce:transition-none" />
 				</span>
 			</summary>

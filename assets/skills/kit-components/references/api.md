@@ -118,6 +118,8 @@
 - [BrainIcon](#brainicon)
 - [BrandBilibiliIcon](#brandbilibiliicon)
 - [BrandGithubIcon](#brandgithubicon)
+- [ChevronDownIcon](#chevrondownicon)
+- [ChevronRightIcon](#chevronrighticon)
 - [CircleCheckFilledIcon](#circlecheckfilledicon)
 - [CircleCheckIcon](#circlecheckicon)
 - [CircleXIcon](#circlexicon)
@@ -138,6 +140,8 @@
 - [RefreshIcon](#refreshicon)
 - [SearchIcon](#searchicon)
 - [SettingsIcon](#settingsicon)
+- [SidebarCollapseIcon](#sidebarcollapseicon)
+- [SidebarExpandIcon](#sidebarexpandicon)
 - [TextRecognitionIcon](#textrecognitionicon)
 - [ToolIcon](#toolicon)
 - [TrashIcon](#trashicon)
@@ -548,7 +552,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: f335802c5abed13e2f694d501abbb1b1dacd112a80d1280d049dfafdaa04c5fa; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -574,7 +578,7 @@ export function AsidePanel({ title, closeButton, collapsedSections, onSectionTog
 | `onSectionToggle` | 否 | `((sectionId: string, open: boolean) => void) \| undefined` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
+<!-- source-sha256: 711f7f4944a4c6a47b32c56af42e2439841821e7a4111b82bf95186f60ce1891; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelSection
 
@@ -604,7 +608,7 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
+<!-- source-sha256: 711f7f4944a4c6a47b32c56af42e2439841821e7a4111b82bf95186f60ce1891; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelDivider
 
@@ -621,7 +625,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
+<!-- source-sha256: 711f7f4944a4c6a47b32c56af42e2439841821e7a4111b82bf95186f60ce1891; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelRow
 
@@ -641,7 +645,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
+<!-- source-sha256: 711f7f4944a4c6a47b32c56af42e2439841821e7a4111b82bf95186f60ce1891; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelRowButton
 
@@ -659,7 +663,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
+<!-- source-sha256: 711f7f4944a4c6a47b32c56af42e2439841821e7a4111b82bf95186f60ce1891; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## DesktopAside
 
@@ -681,7 +685,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
+<!-- source-sha256: f335802c5abed13e2f694d501abbb1b1dacd112a80d1280d049dfafdaa04c5fa; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## AsideToggle
 
@@ -706,7 +710,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
+<!-- source-sha256: f335802c5abed13e2f694d501abbb1b1dacd112a80d1280d049dfafdaa04c5fa; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## SidebarCollapseHandle
 
@@ -1269,7 +1273,7 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: cd9420e1a62adda24ed1a9235bd837a2de4a257590a41cbfe8ce68fc6ef67411; doc-sha256: afaf8b991bfed484950927e8128b12c854ccd9a1df0883978fd5a7d7e77f140a -->
+<!-- source-sha256: 4fc5fc5f9f2d02ca6e660f1d39f497c737bd3b9ed083ec9be29e113183cf1354; doc-sha256: afaf8b991bfed484950927e8128b12c854ccd9a1df0883978fd5a7d7e77f140a -->
 
 ## StatusIndicator
 
@@ -1408,7 +1412,7 @@ export function FileCard({ name, type, src, description, loading, disabled, onCl
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<FileCardStrings> \| undefined` |
 
-<!-- source-sha256: 2a9de5ad9ba1fbabf40641bdb59159714379a7ddb5f6813d79364b85f8a44fea; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
+<!-- source-sha256: ce8a8c1fe3257fa7662e01dff32c772b3af4e1a6be780c22bdee10f853f9c460; doc-sha256: 37ca67104421e4b9bc35a6a03147cad85bd4ea4adf1d745f452b6fdfbd0a0392 -->
 
 ## Markdown
 
@@ -1462,7 +1466,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 | `onRenderTypeChange` | 否 | `((value: "image" \| "code") => void) \| undefined` |
 | `strings` | 否 | `Partial<MermaidStrings> \| undefined` |
 
-<!-- source-sha256: 0e12a2d915ba071037c388c5de1ef994a26afb146db48e1e848b2b551e72db7e; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
+<!-- source-sha256: 00153fe39c4d07ae0e51859619dee2cbd257cab1f3e543767ae47849db789a95; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
 
 ## ArtifactPreviewProvider
 
@@ -1485,7 +1489,7 @@ export function ArtifactPreviewProvider({ canPreview, children, }: { canPreview:
 | `canPreview` | 是 | `(filename: string, contentType?: string) => boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
+<!-- source-sha256: 6f267861e41eb72a73e08a8fcd68633fbccfe0bdd7dee53c77233888aaae6b56; doc-sha256: 68f3fb5751640169df6f0c683c648bf1ac2c440d63d3d8e03cf6e9d1069ede45 -->
 
 ## ArtifactCard
 
@@ -1497,22 +1501,23 @@ export function ArtifactPreviewProvider({ canPreview, children, }: { canPreview:
 [可编译示例](../examples/content.tsx)
 
 - 用于输出产物，输入文件使用附件组件。
-- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。
+- 调用方提供 filename，以及可选的 contentType、size、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。
 
 ```ts
-export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
+export function ArtifactCard({ filename, contentType, size, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; size?: number; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `filename` | 是 | `string` |
 | `contentType` | 否 | `string \| undefined` |
+| `size` | 否 | `number \| undefined` |
 | `onOpen` | 否 | `(() => void) \| undefined` |
 | `onDownload` | 否 | `(() => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
+<!-- source-sha256: 6f267861e41eb72a73e08a8fcd68633fbccfe0bdd7dee53c77233888aaae6b56; doc-sha256: 68f3fb5751640169df6f0c683c648bf1ac2c440d63d3d8e03cf6e9d1069ede45 -->
 
 ## Message
 
@@ -1551,7 +1556,7 @@ export function Message(props: MessageProps): JSX.Element;
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 1c3b27ece920b08a5b883859c1a4476dcd4c2a0b8c69b0efc17c88b962c19abb; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 6f64f8961df3a3bd6c0ab1811e3800b67189299b0877c220cc1b97dd46a11949; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1711,7 +1716,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: 84f4b6b79024afea0e76f406e7002f1e0a361fab0286f697266620b6106c6508; doc-sha256: bb2d6d3186f1f97d859ec1cdb6c0cd1013eb73348a8447e6d3d12e510ec1528d -->
+<!-- source-sha256: 4c594cdc5e7a33024b7c5beec89bc25a654766b18d33d85a4cb8b453ac463830; doc-sha256: bb2d6d3186f1f97d859ec1cdb6c0cd1013eb73348a8447e6d3d12e510ec1528d -->
 
 ## ToolCallCard
 
@@ -1737,7 +1742,7 @@ export function ToolCallCard({ part, waitingLabel, className, contentMaxHeight, 
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: 830bb0d220e1f0cfd3d668922a94ff6271d7b9bbf48f8c91fe1dccadb1499132; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: df032ad7919e4e5a60e32e3c5a76e8ab33d7d4a01d5827c205ecf7ec63cab994; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -2042,7 +2047,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 | `strings` | 否 | `Partial<SessionListStrings> \| undefined` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 4052bd9887a58c099430d03b5edfa314161fe5bf65292c886c58663f57030b0a; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
+<!-- source-sha256: 8943cc38b702a59ad63bd48d7a8fbc79f233e0fa4e562062fa9c4c9b77f1716d; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
 
 ## Tooltip
 
@@ -2245,7 +2250,7 @@ export function FileTypeIcon({ type, size, className, style }: FileTypeIconProps
 | `className` | 否 | `string \| undefined` |
 | `style` | 否 | `CSSProperties \| undefined` |
 
-<!-- source-sha256: 0467db0111e97250a7d1cf6c3d0f9483537273f1f402b1a308afdb7d1e928c59; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 0467db0111e97250a7d1cf6c3d0f9483537273f1f402b1a308afdb7d1e928c59; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## fileIconType
 
@@ -2264,7 +2269,7 @@ export function fileIconType(name: string, type?: string): FileTypeIconName | un
 ```
 
 
-<!-- source-sha256: 2a9de5ad9ba1fbabf40641bdb59159714379a7ddb5f6813d79364b85f8a44fea; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: ce8a8c1fe3257fa7662e01dff32c772b3af4e1a6be780c22bdee10f853f9c460; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PillButton
 
@@ -2828,7 +2833,7 @@ export function ArchiveIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## ArrowsDiagonalIcon
 
@@ -2851,7 +2856,7 @@ export function ArrowsDiagonalIcon({ size, color, style, ...rest }: IconProps): 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## ArrowsDiagonalMinimize2Icon
 
@@ -2874,7 +2879,7 @@ export function ArrowsDiagonalMinimize2Icon({ size, color, style, ...rest }: Ico
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## BookIcon
 
@@ -2897,7 +2902,7 @@ export function BookIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## BrainIcon
 
@@ -2920,7 +2925,7 @@ export function BrainIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## BrandBilibiliIcon
 
@@ -2943,7 +2948,7 @@ export function BrandBilibiliIcon({ size, color, style, ...rest }: IconProps): J
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## BrandGithubIcon
 
@@ -2966,7 +2971,53 @@ export function BrandGithubIcon({ size, color, style, ...rest }: IconProps): JSX
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
+
+## ChevronDownIcon
+
+渲染展开收起用的向下箭头单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ChevronDownIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function ChevronDownIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
+
+## ChevronRightIcon
+
+渲染折叠标记用的朝右箭头单色图标（自带 40% 墨色，展开时旋转 90° 朝下）。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ChevronRightIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function ChevronRightIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## CircleCheckFilledIcon
 
@@ -2990,7 +3041,7 @@ export function CircleCheckFilledIcon({ size, color, style, ...rest }: IconProps
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## CircleCheckIcon
 
@@ -3011,7 +3062,7 @@ export function CircleCheckIcon({ size, color, style, ...rest }: IconProps): JSX
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## CircleXIcon
 
@@ -3032,7 +3083,7 @@ export function CircleXIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## ClipboardIcon
 
@@ -3053,7 +3104,7 @@ export function ClipboardIcon({ size, color, style, ...rest }: IconProps): JSX.E
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## CodeIcon
 
@@ -3076,7 +3127,7 @@ export function CodeIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## CopyIcon
 
@@ -3099,7 +3150,7 @@ export function CopyIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## DownloadIcon
 
@@ -3122,7 +3173,7 @@ export function DownloadIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## EditIcon
 
@@ -3145,7 +3196,7 @@ export function EditIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## ExitFullscreenIcon
 
@@ -3166,7 +3217,7 @@ export function ExitFullscreenIcon({ size, color, style, ...rest }: IconProps): 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## FileDescriptionIcon
 
@@ -3189,7 +3240,7 @@ export function FileDescriptionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## InfoIcon
 
@@ -3210,7 +3261,7 @@ export function InfoIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## LayoutSidebarRightCollapseIcon
 
@@ -3233,7 +3284,7 @@ export function LayoutSidebarRightCollapseIcon({ size, color, style, ...rest }: 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PackageIcon
 
@@ -3256,7 +3307,7 @@ export function PackageIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PaperclipIcon
 
@@ -3279,7 +3330,7 @@ export function PaperclipIcon({ size, color, style, ...rest }: IconProps): JSX.E
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PinnedIcon
 
@@ -3300,7 +3351,7 @@ export function PinnedIcon({ size, color, style, ...rest }: IconProps): JSX.Elem
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PlayerPlayIcon
 
@@ -3323,7 +3374,7 @@ export function PlayerPlayIcon({ size, color, style, ...rest }: IconProps): JSX.
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PreviewIcon
 
@@ -3346,7 +3397,7 @@ export function PreviewIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## RefreshIcon
 
@@ -3369,7 +3420,7 @@ export function RefreshIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## SearchIcon
 
@@ -3392,7 +3443,7 @@ export function SearchIcon({ size, color, style, ...rest }: IconProps): JSX.Elem
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## SettingsIcon
 
@@ -3415,7 +3466,53 @@ export function SettingsIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
+
+## SidebarCollapseIcon
+
+渲染侧栏收起（分栏方块 + 向左箭头）形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SidebarCollapseIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function SidebarCollapseIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
+
+## SidebarExpandIcon
+
+渲染侧栏展开（分栏方块 + 向右箭头）形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SidebarExpandIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function SidebarExpandIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## TextRecognitionIcon
 
@@ -3438,7 +3535,7 @@ export function TextRecognitionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## ToolIcon
 
@@ -3461,7 +3558,7 @@ export function ToolIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## TrashIcon
 
@@ -3485,7 +3582,7 @@ export function TrashIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## WorldIcon
 
@@ -3508,7 +3605,7 @@ export function WorldIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## XIcon
 
@@ -3531,7 +3628,7 @@ export function XIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 4ff520ec919eef8a48d77ba06f42301322129478d6b2c9bfc93b27892610ef1b; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## 相关类型
 

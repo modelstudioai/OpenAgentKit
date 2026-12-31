@@ -76,7 +76,8 @@ export interface AsidePanelSectionProps {
 	sectionId?: string;
 	/** 可折叠时是否显示展开箭头；需要「只点标题、不出图标」时传 false。 */
 	indicator?: boolean;
-	/** 在宿主有明确高度限制时允许正文独立滚动。多分区面板默认共享外层滚动区。 */
+	/** 在宿主有明确高度限制时允许正文独立滚动。多分区面板默认共享外层滚动区。
+	 * 分区压缩时不低于「标题 + 一行」的高度，否则短面板里连一条数据都显示不全。 */
 	scrollable?: boolean;
 	children?: ReactNode;
 	className?: string;
@@ -137,7 +138,7 @@ export function AsidePanelSection({
 					}
 					className={`kit-collapse group/aside-section min-w-0 ${
 						scrollable
-							? "flex min-h-0 flex-col [&:not([open])]:flex-none [&::details-content]:flex [&::details-content]:min-h-0 [&::details-content]:flex-auto [&::details-content]:flex-col"
+							? "flex min-h-0 flex-col [&[open]]:min-h-[var(--kit-aside-section-min)] [&:not([open])]:flex-none [&::details-content]:flex [&::details-content]:min-h-0 [&::details-content]:flex-auto [&::details-content]:flex-col"
 							: "shrink-0"
 					} ${className}`}
 				>
@@ -161,7 +162,11 @@ export function AsidePanelSection({
 					{content}
 				</details>
 			) : (
-				<section className={`min-w-0 ${scrollable ? "flex min-h-0 flex-col" : "shrink-0"} ${className}`}>
+				<section
+					className={`min-w-0 ${
+						scrollable ? "flex min-h-[var(--kit-aside-section-min)] flex-col" : "shrink-0"
+					} ${className}`}
+				>
 					<h3 className="m-0 flex min-h-7 min-w-0 shrink-0 items-center gap-2">{titleNode}</h3>
 					{content}
 				</section>

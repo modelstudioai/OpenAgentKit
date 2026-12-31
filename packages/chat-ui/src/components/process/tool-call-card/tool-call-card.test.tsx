@@ -70,6 +70,19 @@ describe("工具调用卡", () => {
 		expect(text).toMatch(/<pre[^>]*>[\s\S]*# 标题[\s\S]*正文段落。/);
 	});
 
+	it("压缩成一行的 JSON 文本按两空格缩进展示，字符串内的转义保持原样", () => {
+		const html = renderToStaticMarkup(
+			<ToolCallCard
+				part={toolPart({
+					input: '{"name":"visual-creative"}',
+					output: '{"name":"visual-creative","content":"第一行\\n第二行"}',
+				})}
+			/>,
+		);
+		expect(html).toContain("{\n  &quot;name&quot;: &quot;visual-creative&quot;\n}");
+		expect(html).toContain("\n  &quot;content&quot;: &quot;第一行\\n第二行&quot;\n}");
+	});
+
 	it("残缺 JSON（截断的流式输出）回退为正文渲染，不报错", () => {
 		const html = renderToStaticMarkup(<ToolCallCard part={toolPart({ output: '{"partial": ' })} />);
 		expect(html).toContain("&quot;partial&quot;");
@@ -144,7 +157,7 @@ describe("执行容器分组", () => {
 		expect(html).toContain("已执行");
 		// 头部不再展示步数计数（设计稿 312:14842），时长去掉间隔点。
 		expect(html).not.toContain("步");
-		expect(html).toContain(">4s<");
+		expect(html).toContain(">4.0s<");
 		expect(html).toContain("读取文件");
 		expect(html).toContain("a.css");
 	});
@@ -225,4 +238,16 @@ it("两端同名目标展开和折叠都有来源，标签不影响状态和原�
 	expect(html.match(/>读取文件</g)).toHaveLength(2);
 	expect(html.match(/title="README.md"/g)).toHaveLength(2);
 	expect(html).toContain("执行失败");
+});
+
+it("无预览徽标的失败行只有状态文案带 ml-auto，箭头跟随其后而不是平分剩余空间", () => {
+	const failed = renderToStaticMarkup(<ToolCallCard part={toolPart({ name: "bash", status: "error" })} />);
+	expect(failed).toContain("执行失败");
+	expect(failed).toMatch(/class="ml-auto inline-flex[^"]*"[^>]*>执行失败/);
+	expect(failed).not.toMatch(/class="ml-auto grid h-/);
+
+	// 完成态不展示状态文案，由展开箭头自己 ml-auto 顶到最右。
+	const done = renderToStaticMarkup(<ToolCallCard part={toolPart({ name: "bash", status: "done" })} />);
+	expect(done).not.toContain("执行失败");
+	expect(done).toMatch(/class="ml-auto grid h-/);
 });

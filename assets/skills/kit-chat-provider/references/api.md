@@ -832,7 +832,7 @@ export type SendMessageRequest = { text: string; write_target?: { location: "loc
 | `attachments` | 否 | `{ file_id: string; filename?: string \| undefined; mount_path?: string \| undefined; size?: number \| undefined; }[] \| undefined` |
 | `client_message_id` | 否 | `string \| undefined` |
 
-<!-- source-sha256: f351f3d41e5b5a79cf198b1771d9bf071b01d6c309a9290d088a96d8c6f686a5; doc-sha256: 6f11439da4971cc309855b37352b1e3badc508474272e75357c087a89868f7f3 -->
+<!-- source-sha256: 43c65f86727c183caf6192833545af5f8aa561eccaa04657f3d258b8845aa031; doc-sha256: 6f11439da4971cc309855b37352b1e3badc508474272e75357c087a89868f7f3 -->
 
 ## SendMessageResponse
 
@@ -854,7 +854,7 @@ export type SendMessageResponse = { session_id: string; accepted: boolean; event
 | `accepted` | 是 | `boolean` |
 | `event_ids` | 是 | `string[]` |
 
-<!-- source-sha256: f351f3d41e5b5a79cf198b1771d9bf071b01d6c309a9290d088a96d8c6f686a5; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 43c65f86727c183caf6192833545af5f8aa561eccaa04657f3d258b8845aa031; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## ToolApprovalsResponse
 

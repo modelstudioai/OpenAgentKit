@@ -64,7 +64,7 @@ describe("右栏子 Agent 分区", () => {
 		expect(html).toContain("2 次");
 		expect(html).toContain("1 次");
 		expect(html.indexOf("补充价格对比")).toBeLessThan(html.indexOf("调研基准变化"));
-		expect(html).toContain("48s");
+		expect(html).toContain("48.0s");
 	});
 
 	it("英文列表中的单次和多次派发使用同一计数格式", () => {

@@ -230,7 +230,7 @@ it("折叠的工具保留 JSON 原文，首次展开才创建高亮节点，追�
 	const root = await mount([snapshot('{"rows":1}')]);
 	const step = document.querySelector<HTMLDetailsElement>("details details");
 	if (!step) throw new Error("missing tool step");
-	expect(step.querySelector("code")?.textContent).toBe('{"rows":1}');
+	expect(step.querySelector("code")?.textContent).toBe('{\n  "rows": 1\n}');
 	expect(step.querySelector("code span")).toBeNull();
 	await act(async () => {
 		step.open = true;
@@ -239,7 +239,7 @@ it("折叠的工具保留 JSON 原文，首次展开才创建高亮节点，追�
 	expect(step.querySelector("code span")).not.toBeNull();
 	await update(root, [snapshot('{"rows":2}')]);
 	expect(step.open).toBe(true);
-	expect(step.querySelector("code")?.textContent).toBe('{"rows":2}');
+	expect(step.querySelector("code")?.textContent).toBe('{\n  "rows": 2\n}');
 });
 
 it("离开底部后显式定位到长审批区开头，不触发审批", async () => {

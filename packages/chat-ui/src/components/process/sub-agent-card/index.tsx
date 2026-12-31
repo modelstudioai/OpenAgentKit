@@ -1,21 +1,16 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
-import { useArtifactPreview } from "../../artifact-card/index.tsx";
+import { canPreviewArtifact, useArtifactPreview } from "../../artifact-card/index.tsx";
 import { FileCard } from "../../file-card/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
+import { formatDuration } from "../duration.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
 import subAgentCardStrings, { type SubAgentCardStrings } from "./strings.ts";
 
-export function formatDuration(ms: number): string {
-	const total = Math.max(0, Math.floor(ms / 1000));
-	if (total < 60) return `${total}s`;
-	const minutes = Math.floor(total / 60);
-	if (minutes < 60) return `${minutes}m${total % 60}s`;
-	return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
-}
+export { formatDuration };
 
 type ArtifactPart = Extract<MessagePart, { type: "artifact" }>;
 
@@ -33,15 +28,15 @@ function ArtifactRow({
 }) {
 	const canPreview = useArtifactPreview();
 	const name = artifact.filename ?? artifact.file_id;
+	const openable =
+		Boolean(onArtifactOpen) &&
+		canPreview(name, artifact.content_type) &&
+		canPreviewArtifact(name, artifact.content_type);
 	return (
 		<FileCard
 			name={name}
 			type={artifact.content_type}
-			onClick={
-				onArtifactOpen && canPreview(name, artifact.content_type)
-					? () => onArtifactOpen(artifact.file_id, artifact.content_type)
-					: undefined
-			}
+			onClick={openable ? () => onArtifactOpen?.(artifact.file_id, artifact.content_type) : undefined}
 			onDownload={onArtifactDownload ? () => onArtifactDownload(artifact.file_id) : undefined}
 			className={className}
 		/>

@@ -40,6 +40,7 @@ import type {
 } from "../../lib/use-session-directory.ts";
 import type { MemberAccountProps } from "../auth/member-auth-gate.tsx";
 import { ProcessDisplayMenu } from "./process-display.tsx";
+import { SessionSearchEmpty } from "./session-search-empty.tsx";
 
 // 正文流式更新时，目录数据和回调未变化就复用此前的列表和菜单。
 const SessionDirectory = memo(KitSessionDirectory);
@@ -847,16 +848,24 @@ export function SessionSidebar({
 		}),
 		[agentName],
 	);
+	// 检索中保留上一屏：新查询在途时先沿用上次结果（还没出过结果则用最近会话），
+	// 避免列表被清空、弹窗高度跳动；结果回来再替换（同 solution 侧）。
+	const lastSearchSessionsRef = useRef<SessionSummary[] | null>(null);
+	useEffect(() => {
+		if (!hasQuery) {
+			lastSearchSessionsRef.current = null;
+			return;
+		}
+		if (!search.pending && !search.loading) lastSearchSessionsRef.current = search.sessions;
+	}, [hasQuery, search.pending, search.loading, search.sessions]);
+	const searchSource = useMemo<SessionSummary[]>(() => {
+		if (!hasQuery) return directory.recent.sessions;
+		const settled = !search.pending && !search.loading;
+		return settled ? search.sessions : (lastSearchSessionsRef.current ?? directory.recent.sessions);
+	}, [hasQuery, search.pending, search.loading, search.sessions, directory.recent.sessions]);
 	const searchItems = useMemo<SessionSearchItem[]>(
-		() =>
-			!searchOpen
-				? []
-				: hasQuery
-					? search.pending
-						? []
-						: distrust(search.sessions).map(toSearchItem)
-					: distrust(directory.recent.sessions).map(toSearchItem),
-		[searchOpen, hasQuery, search.pending, search.sessions, directory.recent.sessions, distrust, toSearchItem],
+		() => (!searchOpen ? [] : distrust(searchSource).map(toSearchItem)),
+		[searchOpen, searchSource, distrust, toSearchItem],
 	);
 	const searchView = hasQuery
 		? {
@@ -877,11 +886,10 @@ export function SessionSidebar({
 			};
 	const onSearchSelect = useCallback(
 		(item: SessionSearchItem) => {
-			const pool = hasQuery ? search.sessions : directory.recent.sessions;
-			const session = pool.find((row) => row.session_id === item.id);
+			const session = searchSource.find((row) => row.session_id === item.id);
 			if (session) onSelect(session, hasQuery ? "groups" : "recent");
 		},
-		[search.sessions, directory.recent.sessions, hasQuery, onSelect],
+		[searchSource, hasQuery, onSelect],
 	);
 	// currentExecuting 只认回合中相位：completed 是纯前端提示、failed 时索引已由 observeChat 重取，
 	// 误判会借「打开行索引非 running」一直轮询。
@@ -906,6 +914,7 @@ export function SessionSidebar({
 			onRetry={searchView.retry}
 			onLoadMore={searchView.loadMore}
 			onSelect={onSearchSelect}
+			emptyContent={<SessionSearchEmpty />}
 		/>
 	);
 	/* 收起态窄列（还原业务端 icon rail）：品牌标、三导航与设置的 icon 位保留可点，

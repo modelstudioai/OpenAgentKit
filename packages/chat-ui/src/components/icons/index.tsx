@@ -703,6 +703,54 @@ export function SettingsIcon({ size = 16, color, style, ...rest }: IconProps) {
 	);
 }
 
+export function SidebarCollapseIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 32 32"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M18.0001 10.6667V21.3334M14.6667 14.6667L13.3334 16.0001L14.6667 17.3334M10.6667 12.0001C10.6667 11.6465 10.8072 11.3073 11.0573 11.0573C11.3073 10.8072 11.6465 10.6667 12.0001 10.6667H20.0001C20.3537 10.6667 20.6928 10.8072 20.9429 11.0573C21.1929 11.3073 21.3334 11.6465 21.3334 12.0001V20.0001C21.3334 20.3537 21.1929 20.6928 20.9429 20.9429C20.6928 21.1929 20.3537 21.3334 20.0001 21.3334H12.0001C11.6465 21.3334 11.3073 21.1929 11.0573 20.9429C10.8072 20.6928 10.6667 20.3537 10.6667 20.0001V12.0001Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+				strokeOpacity="0.6"
+			/>
+		</svg>
+	);
+}
+
+export function SidebarExpandIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 32 32"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M18.0001 10.6667V21.3334M13.3333 14.6667L14.6666 16.0001L13.3333 17.3334M10.6667 12.0001C10.6667 11.6465 10.8072 11.3073 11.0573 11.0573C11.3073 10.8072 11.6465 10.6667 12.0001 10.6667H20.0001C20.3537 10.6667 20.6928 10.8072 20.9429 11.0573C21.1929 11.3073 21.3334 11.6465 21.3334 12.0001V20.0001C21.3334 20.3537 21.1929 20.6928 20.9429 20.9429C20.6928 21.1929 20.3537 21.3334 20.0001 21.3334H12.0001C11.6465 21.3334 11.3073 21.1929 11.0573 20.9429C10.8072 20.6928 10.6667 20.3537 10.6667 20.0001V12.0001Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+				strokeOpacity="0.6"
+			/>
+		</svg>
+	);
+}
+
 export function TextRecognitionIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg

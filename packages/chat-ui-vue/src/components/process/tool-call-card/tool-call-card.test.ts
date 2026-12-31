@@ -22,7 +22,8 @@ describe("工具详情（Vue）", () => {
 		const step = wrapper.get("details");
 		const details = step.element as HTMLDetailsElement;
 		const values = () => wrapper.findAll('code[data-language="json"]').map((code) => code.text());
-		const expected = [part.input, JSON.stringify(part.output, null, 2)];
+		const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+		const expected = [pretty(JSON.parse(part.input as string)), pretty(part.output)];
 		expect(values()).toEqual(expected);
 		expect(wrapper.find("code span").exists()).toBe(false);
 		details.open = true;
@@ -31,7 +32,7 @@ describe("工具详情（Vue）", () => {
 		expect(wrapper.find("code span").exists()).toBe(true);
 		await wrapper.setProps({ part: { ...part, output: "[1,2]" } });
 		expect(details.open).toBe(true);
-		expect(values()).toEqual([part.input, "[1,2]"]);
+		expect(values()).toEqual([expected[0], pretty([1, 2])]);
 		details.open = false;
 		await step.trigger("toggle");
 		const incomplete = '{"text":"<script>日志</script>';

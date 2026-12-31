@@ -25,7 +25,7 @@ describe("文件卡片", () => {
 		).not.toContain("<button");
 	});
 
-	// 已知类型走彩色图标，未知扩展回落 file 灰色空白文件兜底图标；字符徽标只服务已知类型。
+	// 已知类型走彩色图标，未知扩展回落 file 灰色空白文件兜底图标。
 	it("产物卡按扩展名渲染彩色图标，未知扩展回落 file 兜底图标", () => {
 		const html = renderToStaticMarkup(<ArtifactCard filename="报告.pdf" />);
 		expect(html).toContain("<img");
@@ -34,6 +34,14 @@ describe("文件卡片", () => {
 		expect(fallback).toContain("<img");
 		expect(fallback).toContain("data:image/png;base64,");
 		expect(fallback).not.toContain("XYZ");
+	});
+
+	// 同一文件在消息气泡与输入框附件必须同款：FileCard 已知类型同样走彩色类型图标。
+	it("文件卡按扩展名渲染彩色类型图标，与输入框附件同款", () => {
+		const html = renderToStaticMarkup(<FileCard name="报告.pdf" />);
+		expect(html).toContain("<img");
+		expect(html).toContain("data:image/png;base64,");
+		expect(html).not.toContain(">PDF<");
 	});
 
 	// MIME 优先于扩展名；别名归并到家族图标，未收录扩展回落 undefined 交给调用方。
@@ -96,10 +104,47 @@ describe("文件卡片", () => {
 		);
 		expect(both).toContain('aria-label="打开 报告.pdf"');
 		expect(both).toContain('aria-label="下载 报告.pdf"');
-		expect(both.match(/<button/g)).toHaveLength(2);
+		// 产物卡：文件名为按钮 + 独立预览图标 + 独立下载图标，三枚按钮平级不嵌套。
+		expect(both.match(/<button/g)).toHaveLength(3);
 		expect(both).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*<button/s);
 		const downloadOnly = renderToStaticMarkup(<Message message={message} onArtifactDownload={() => undefined} />);
 		expect(downloadOnly).toContain('aria-label="下载 报告.pdf"');
 		expect(downloadOnly).not.toContain('aria-label="打开');
+	});
+
+	// 体积随消息分片进入 ArtifactCard；0 字节仍展示，非法/缺失值不污染类型 meta。
+	it("消息产物卡展示文件体积，并与类型组合为 meta", () => {
+		const message: ChatMessage = {
+			id: "artifact-size",
+			role: "assistant",
+			status: "done",
+			parts: [
+				{
+					type: "artifact",
+					artifact: { file_id: "report", filename: "报告.pdf", content_type: "application/pdf", size: 1536 },
+				},
+			],
+		};
+		const html = renderToStaticMarkup(<Message message={message} />);
+		expect(html).toContain("PDF · 1.5 KB");
+		expect(renderToStaticMarkup(<ArtifactCard filename="空文件.txt" contentType="text/plain" size={0} />)).toContain(
+			"文本 · 0 B",
+		);
+		expect(renderToStaticMarkup(<ArtifactCard filename="报告.pdf" contentType="application/pdf" />)).toContain("PDF");
+	});
+
+	// 预览入口按类型门控：不可预览的产物不能只留下点下去变下载的「眼睛」。
+	it("不可预览类型隐藏预览入口，PDF/图片/HTML 保留", () => {
+		const render = (filename: string) =>
+			renderToStaticMarkup(<ArtifactCard filename={filename} onOpen={() => undefined} onDownload={() => undefined} />);
+
+		const pptx = render("简单示例.pptx");
+		expect(pptx).toContain('aria-label="下载 简单示例.pptx"');
+		expect(pptx).not.toContain('aria-label="打开');
+		expect(pptx.match(/<button/g)).toHaveLength(1);
+
+		expect(render("报告.pdf")).toContain('aria-label="打开 报告.pdf"');
+		expect(render("截图.png")).toContain('aria-label="打开 截图.png"');
+		expect(render("页面.html")).toContain('aria-label="打开 页面.html"');
 	});
 });

@@ -272,10 +272,10 @@ export function SessionSearchDialog({
 									<div
 										className="pointer-events-none absolute inset-0 grid place-items-center rounded-[var(--kit-radius-sm)] bg-[color-mix(in_srgb,var(--kit-surface)_70%,transparent)]"
 										role="status"
+										aria-label={strings.loading}
 										data-testid="session-search-loading"
 									>
 										<ProcessSpinner className="size-5 text-[var(--kit-fg-muted)]" />
-										<span className="sr-only">{strings.loading}</span>
 									</div>
 								)}
 							</div>

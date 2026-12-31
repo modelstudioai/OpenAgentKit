@@ -33,9 +33,9 @@ describe("Chat 工作区消息", () => {
 		wrapper.unmount();
 	});
 
-	it("长文件名与图标共用一个预览入口，下载独立触发", async () => {
-		const filename = "feedback_analysis_2026_12_24_用户调研结果汇总.xlsx";
-		const artifact = { file_id: "report", filename, content_type: "application/vnd.ms-excel" };
+	it("长文件名可点名称或预览图标触发预览，下载独立触发", async () => {
+		const filename = "feedback_analysis_2026_12_24_用户调研结果汇总.pdf";
+		const artifact = { file_id: "report", filename, content_type: "application/pdf" };
 		const message: ChatMessage = { ...answer, parts: [{ type: "artifact", id: "report", artifact }] };
 		const onArtifactOpen = vi.fn();
 		const onArtifactDownload = vi.fn();
@@ -43,10 +43,10 @@ describe("Chat 工作区消息", () => {
 			props: { messages: [message], variant: "workspace", onArtifactOpen, onArtifactDownload },
 			slots: { sender: () => null },
 		});
-		expect(wrapper.findAll(`button[aria-label="打开 ${filename}"]`)).toHaveLength(1);
+		// 产物卡：文件名本身 + 独立预览图标各有一个预览入口，下载独立。
+		expect(wrapper.findAll(`button[aria-label="打开 ${filename}"]`)).toHaveLength(2);
 		const name = wrapper.get(`[title="${filename}"]`);
 		expect(name.text()).toBe(filename);
-		expect(name.element.lastElementChild?.textContent).toBe(".xlsx");
 		await name.trigger("click");
 		expect(onArtifactOpen).toHaveBeenCalledWith("report", artifact.content_type);
 		expect(onArtifactDownload).not.toHaveBeenCalled();

@@ -10,10 +10,12 @@ export { type ToolCallCardStrings, toolCallCardStrings };
 
 export type ToolPart = Extract<MessagePart, { type: "tool" }>;
 
+/** 对象和可完整解析的 JSON 文本都按两空格缩进展示；其余文本原样返回。 */
 function displayValue(value: unknown, fallback: string): string {
-	if (typeof value === "string") return value;
 	try {
-		return JSON.stringify(value, null, 2) ?? String(value);
+		if (typeof value !== "string") return JSON.stringify(value, null, 2) ?? String(value);
+		if (!isJsonPayload(value)) return value;
+		return JSON.stringify(JSON.parse(value), null, 2);
 	} catch {
 		return fallback;
 	}
