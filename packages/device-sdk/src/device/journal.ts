@@ -148,7 +148,7 @@ export class Journal {
 		this.db.prepare("INSERT INTO identity VALUES(1,?,?,?)").run(origin, this.fingerprint, JSON.stringify(info));
 	}
 
-	claim(entry: DeviceAssignment) {
+	claim(entry: DeviceAssignment, creating: boolean) {
 		const digest = createHash("sha256")
 			.update(
 				JSON.stringify([
@@ -166,17 +166,22 @@ export class Journal {
 				]),
 			)
 			.digest("hex");
+		// 旧版本只支持编辑，保留原摘要。只有新建作业加标记，旧 Worker 也不会将它当作编辑重领。
+		const createDigest = `create:${digest}`;
+		const requested = creating ? createDigest : digest;
+		// 换租约只更新 lease，不改首次写入方式。同一作业类型变化时拒绝新租约，正文不符仍留待核对。
 		const accepted = this.db
 			.prepare(`INSERT INTO jobs VALUES(?,?,?,'claimed',NULL,?)
 			ON CONFLICT(jobId) DO UPDATE SET lease=excluded.lease
-			WHERE jobs.phase='claimed' AND jobs.agent=excluded.agent AND jobs.digest=excluded.digest`)
-			.run(entry.jobId, entry.lease, entry.agent, digest);
-		if (accepted.changes === 1) return "claimed";
+			WHERE jobs.phase='claimed' AND jobs.agent=excluded.agent AND jobs.digest IN (?,?)
+			RETURNING digest`)
+			.get(entry.jobId, entry.lease, entry.agent, requested, digest, createDigest);
+		if (accepted) return accepted.digest === requested ? "claimed" : "reject";
 		// 原租约已经进入待核对，保留凭据与待交证据。只允许拒绝同一内容的新租约，绝不转回可开工。
 		const reviewed = this.db
-			.prepare(`SELECT 1 FROM jobs WHERE jobId=? AND agent=? AND digest=?
+			.prepare(`SELECT 1 FROM jobs WHERE jobId=? AND agent=? AND digest IN (?,?)
 			AND phase='review' AND lease<>?`)
-			.get(entry.jobId, entry.agent, digest, entry.lease);
+			.get(entry.jobId, entry.agent, digest, createDigest, entry.lease);
 		return reviewed ? "reject" : "blocked";
 	}
 

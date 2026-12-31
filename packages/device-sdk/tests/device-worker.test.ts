@@ -629,6 +629,45 @@ it("账本目录移动后依旧按目录身份阻止路径探测", async () => {
 	expect(locate).not.toHaveBeenCalled();
 });
 
+it.each([
+	{ path: "device", replaced: false },
+	{ path: "DEVICE", replaced: false },
+	{ path: "new.txt", replaced: false },
+	{ path: "new.txt", replaced: true },
+])("家目录账本迁移后禁止新建 $path，原位置出现新目录=$replaced", async ({ path, replaced }) => {
+	const f = fixture(undefined, undefined, true);
+	// new.txt 在首次检查时就不存在，用它验证 ACK 前仍会重新核对账本目录身份。
+	Object.assign(f.job, { path, write: true, objective: "新建单个根文件" });
+	const moved = join(temp, "moved");
+	const acceptTarget = vi.fn(() => true);
+	const allowWrite = vi.fn(() => true);
+	const allowCreate = vi.fn(() => true);
+	const server = vi.mocked(fetch);
+	const request = server.getMockImplementation()!;
+	const worker = await f.connect({
+		homeWorkspace: true,
+		workspace: temp,
+		acceptTarget,
+		allowWrite,
+		allowCreate,
+		onPhase(phase) {
+			if (phase !== "claimed") return;
+			renameSync(f.state, moved);
+			if (replaced) mkdirSync(f.state, { mode: 0o700 });
+			// 让原账本只在目标核对时离开，设备作出决定后复原，以便 SQLite 持久化拒单。
+			server.mockImplementationOnce((...args) => {
+				if (replaced) renameSync(f.state, join(temp, "replacement"));
+				renameSync(moved, f.state);
+				return request(...args);
+			});
+		},
+	});
+	await worker.poll();
+	expect(f.rejections).toHaveLength(1);
+	expect(f.calls).not.toContain("ack");
+	for (const hook of [acceptTarget, allowWrite, allowCreate, f.execute]) expect(hook).not.toHaveBeenCalled();
+});
+
 it("非回环 HTTP、工作区重叠或任务身份不合法时不提交确认或拒绝", async () => {
 	const f = fixture();
 	await expect(f.connect({ url: "http://relay.example" })).rejects.toThrow("invalid_origin");
@@ -927,21 +966,22 @@ it.each([false, true])("仅写配对、宿主授权和普通文件交集允许�
 	else expect(permit).not.toHaveBeenCalled();
 });
 
-it("只对全新根文件叠加创建授权，并在 ACK、开工和驱动前分别复核", async () => {
+it.each([false, true])("只对全新根文件叠加创建授权，三次复核，家目录模式=%s", async (homeWorkspace) => {
 	const f = fixture(undefined, undefined, true);
+	const workspace = homeWorkspace ? temp : f.workspace;
 	Object.assign(f.job, { path: "待办 清单.txt", write: true });
 	const allowCreate = vi.fn(() => true);
 	const acceptTarget = vi.fn(() => true);
 	const allowWrite = vi.fn(() => true);
-	const worker = await f.connect({ acceptTarget, allowWrite, allowCreate });
+	const worker = await f.connect({ workspace, homeWorkspace, acceptTarget, allowWrite, allowCreate });
 	await worker.poll();
 	for (const hook of [acceptTarget, allowWrite, allowCreate]) {
 		expect(hook).toHaveBeenCalledTimes(3);
-		expect(hook).toHaveBeenCalledWith(f.job, { workspace: f.workspace });
+		expect(hook).toHaveBeenCalledWith(f.job, { workspace });
 	}
 	expect(f.execute).toHaveBeenCalledOnce();
 	// 现有文件仍走编辑授权，不能把编辑改成新建。
-	Object.assign(f.job, { path: "verification.txt", jobId: randomUUID() });
+	Object.assign(f.job, { path: homeWorkspace ? "work/verification.txt" : "verification.txt", jobId: randomUUID() });
 	await worker.poll();
 	expect(allowCreate).toHaveBeenCalledTimes(3);
 	expect(f.execute).toHaveBeenCalledTimes(2);
@@ -1039,6 +1079,52 @@ it.each(["ack", "started"])("在 %s 后出现同名文件，禁止退回普通�
 	expect(f.calls.includes("start")).toBe(at === "started");
 	expect(f.execute).not.toHaveBeenCalled();
 	expect(readFileSync(file, "utf8")).toBe("other");
+});
+
+it.each([
+	{ first: "新建", next: "编辑" },
+	{ first: "编辑", next: "新建" },
+	{ first: "新建", next: "新建" },
+	{ first: "编辑", next: "编辑" },
+])("ACK 后重启换租约，首次为 $first，重领时为 $next，仅允许原写入方式", async ({ first, next }) => {
+	const f = fixture(undefined, undefined, true);
+	const name = first === "新建" ? "new.txt" : "verification.txt";
+	const path = join(f.workspace, name);
+	Object.assign(f.job, { path: name, write: true, objective: "写入指定文件" });
+	const options = { allowWrite: () => true, allowCreate: vi.fn(() => true) };
+	const original = await f.connect({
+		...options,
+		onPhase(phase) {
+			if (phase === "ack") throw new Error("disconnect");
+		},
+	});
+	await expect(original.poll()).rejects.toThrow("disconnect");
+	original.close();
+	expect(f.calls).not.toContain("start");
+	if (first !== next) {
+		if (next === "编辑") writeFileSync(path, "other", { flag: "wx" });
+		else renameSync(path, join(f.workspace, "moved.txt"));
+	}
+	const retryAt = f.calls.length;
+	f.job.lease = randomBytes(32).toString("base64url");
+	options.allowCreate.mockClear();
+	const resumed = await f.connect(options);
+	await resumed.poll();
+	if (first !== next) {
+		expect(f.rejections.map((body) => JSON.parse(body))).toEqual([
+			expect.objectContaining({ jobId: f.job.jobId, lease: f.job.lease }),
+		]);
+		expect(f.calls.slice(retryAt)).not.toContain("ack");
+		expect(f.calls).not.toContain("start");
+		expect(f.execute).not.toHaveBeenCalled();
+		return;
+	}
+	expect(f.rejections).toEqual([]);
+	expect(f.calls.slice(retryAt)).toContain("ack");
+	expect(f.calls.filter((call) => call === "start")).toHaveLength(1);
+	expect(options.allowCreate).toHaveBeenCalledTimes(first === "新建" ? 3 : 0);
+	expect(f.execute).toHaveBeenCalledOnce();
+	expect(f.execute.mock.calls[0]?.[0]).toEqual(f.job);
 });
 
 it("应用连接不依赖目录和执行器，后续绑定保持设备身份和目录指纹", async () => {

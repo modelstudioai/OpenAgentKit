@@ -133,10 +133,17 @@ function targetInfo({ workspace, privateState }: Journal, path: string) {
 }
 
 // 仅认可末级名称确实不存在。不能将链接、权限不足或路径检查失败当作可新建。
-function missingRootFile({ workspace }: Journal, path: unknown) {
+function missingRootFile({ workspace, privateState }: Journal, path: unknown) {
 	if (!text(path, 2048) || path.startsWith(".") || path.trim() !== path || /[\\/:\p{Cc}]/u.test(path)) return false;
+	const target = join(workspace, path);
+	// 账本迁移后，同一空出位置可能有大小写或规范化别名。原目录身份失效时停止新建。
+	if (privateState) {
+		if (target === privateState.dir) return false;
+		const state = inspectTarget(privateState.dir);
+		if (!state?.isDirectory() || state.dev !== privateState.dev || state.ino !== privateState.ino) return false;
+	}
 	try {
-		lstatSync(join(workspace, path));
+		lstatSync(target);
 		return false;
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -446,11 +453,20 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			(!creating || allowCreate?.(Object.freeze({ ...job }), { workspace: journal.workspace }) === true)
 		);
 	}
+	function isCreateCandidate(job: DeviceAssignment) {
+		if (!job.write || !device.scope.write || options.readOnly || job.plan !== undefined || job.previousJobId)
+			return false;
+		if (typeof allowWrite !== "function" || typeof allowCreate !== "function") return false;
+		journal.verifyWorkspace();
+		return missingRootFile(journal, job.path);
+	}
 	async function handle(job: DeviceAssignment, signal: AbortSignal, continuous: boolean) {
 		const { jobId, lease, agent } = job;
 		const ref = { jobId, lease },
 			entry = { ...ref, agent };
-		const decision = journal.claim(job);
+		// 首次领单绑定写入方式，重启换租约也不能切换。
+		const creating = isCreateCandidate(job);
+		const decision = journal.claim(job, creating);
 		if (decision === "blocked") {
 			await notify("review", entry);
 			return false;
@@ -459,16 +475,6 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		signal.throwIfAborted();
 		journal.verifyWorkspace();
 		validateIdentity(job, device, ready);
-		// 第一次核对时固定本次租约的写入方式。ACK 后目标出现或消失都不能在新建和编辑之间切换。
-		const creating =
-			job.write &&
-			device.scope.write &&
-			!options.readOnly &&
-			job.plan === undefined &&
-			job.previousJobId === undefined &&
-			typeof allowWrite === "function" &&
-			typeof allowCreate === "function" &&
-			missingRootFile(journal, job.path);
 		if (decision === "reject" || !eligible(job, creating)) {
 			const reason = job.write ? "read_only" : "invalid_target";
 			const rejected = (await request("reject", { ...ref, reason }, signal)) as { ok: boolean };
