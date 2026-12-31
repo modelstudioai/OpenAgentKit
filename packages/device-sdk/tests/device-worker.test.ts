@@ -927,6 +927,120 @@ it.each([false, true])("仅写配对、宿主授权和普通文件交集允许�
 	else expect(permit).not.toHaveBeenCalled();
 });
 
+it("只对全新根文件叠加创建授权，并在 ACK、开工和驱动前分别复核", async () => {
+	const f = fixture(undefined, undefined, true);
+	Object.assign(f.job, { path: "待办 清单.txt", write: true });
+	const allowCreate = vi.fn(() => true);
+	const acceptTarget = vi.fn(() => true);
+	const allowWrite = vi.fn(() => true);
+	const worker = await f.connect({ acceptTarget, allowWrite, allowCreate });
+	await worker.poll();
+	for (const hook of [acceptTarget, allowWrite, allowCreate]) {
+		expect(hook).toHaveBeenCalledTimes(3);
+		expect(hook).toHaveBeenCalledWith(f.job, { workspace: f.workspace });
+	}
+	expect(f.execute).toHaveBeenCalledOnce();
+	// 现有文件仍走编辑授权，不能把编辑改成新建。
+	Object.assign(f.job, { path: "verification.txt", jobId: randomUUID() });
+	await worker.poll();
+	expect(allowCreate).toHaveBeenCalledTimes(3);
+	expect(f.execute).toHaveBeenCalledTimes(2);
+});
+
+it("新建不能绕过配对、本机只读、路径、编辑或新建授权", async () => {
+	const f = fixture(undefined, undefined, true);
+	for (const options of [
+		{ allowCreate: undefined },
+		{ allowCreate: () => false },
+		{ allowWrite: undefined },
+		{ allowWrite: () => false },
+		{ acceptTarget: () => false },
+		{ readOnly: true },
+	]) {
+		Object.assign(f.job, { write: true, path: "new.txt", jobId: randomUUID() });
+		const worker = await f.connect({ allowCreate: () => true, allowWrite: () => true, ...options });
+		await worker.poll();
+		worker.close();
+	}
+	expect(f.rejections).toHaveLength(6);
+	expect(f.calls).not.toContain("ack");
+	expect(f.execute).not.toHaveBeenCalled();
+});
+
+it("只读配对不能授权新建", async () => {
+	const f = fixture();
+	Object.assign(f.job, { path: "new.txt", write: true });
+	const worker = await f.connect({ allowWrite: () => true, allowCreate: () => true });
+	await worker.poll();
+	expect(f.calls).toContain("reject");
+	expect(f.execute).not.toHaveBeenCalled();
+});
+
+it("新建拒绝非根文件名、链接、规划和续接，不能改变只读或查找的语义", async () => {
+	const f = fixture(undefined, undefined, true);
+	mkdirSync(join(f.workspace, "child"));
+	symlinkSync("absent.txt", join(f.workspace, "dangling"));
+	const allowCreate = vi.fn(() => true);
+	const worker = await f.connect({
+		supportsResume: true,
+		allowWrite: () => true,
+		allowCreate,
+		locate: () => true,
+		planner: f.execute,
+	});
+	f.stateInfo.lookup = "new.txt";
+	const invalid = [
+		"",
+		".",
+		"..",
+		".env",
+		"./new.txt",
+		"../new.txt",
+		"child/new.txt",
+		"a\\b",
+		"a:b",
+		"x\u001fy",
+		"x\u0085y",
+		"dangling",
+		"child",
+	];
+	for (const change of [
+		...invalid.map((path) => ({ path })),
+		{ write: false },
+		{ plan: true },
+		{ previousJobId: randomUUID() },
+	]) {
+		Object.assign(
+			f.job,
+			{ path: "new.txt", write: true, plan: undefined, previousJobId: undefined, jobId: randomUUID() },
+			change,
+		);
+		await worker.poll();
+	}
+	expect(f.matches).toEqual([false]);
+	expect(allowCreate).not.toHaveBeenCalled();
+	expect(f.rejections).toHaveLength(invalid.length + 3);
+	expect(f.calls).not.toContain("ack");
+	expect(f.execute).not.toHaveBeenCalled();
+});
+
+it.each(["ack", "started"])("在 %s 后出现同名文件，禁止退回普通编辑", async (at) => {
+	const f = fixture(undefined, undefined, true);
+	Object.assign(f.job, { path: "new.txt", write: true });
+	const file = join(f.workspace, "new.txt");
+	const worker = await f.connect({
+		allowWrite: () => true,
+		allowCreate: () => true,
+		onPhase(phase) {
+			if (phase === at) writeFileSync(file, "other", { flag: "wx" });
+		},
+	});
+	await worker.poll();
+	expect(f.calls.includes("start")).toBe(at === "started");
+	expect(f.execute).not.toHaveBeenCalled();
+	expect(readFileSync(file, "utf8")).toBe("other");
+});
+
 it("应用连接不依赖目录和执行器，后续绑定保持设备身份和目录指纹", async () => {
 	const f = fixture();
 	const options = { url: "https://relay.example", state: f.state };

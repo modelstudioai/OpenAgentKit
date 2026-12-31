@@ -1,6 +1,6 @@
 {
   "name": "@openagentkit/device-sdk",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "面向独立宿主的设备委派声明、服务端策略合同与出站 Worker",
   "private": true,
   "license": "Apache-2.0",
