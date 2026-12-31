@@ -112,6 +112,10 @@ export class DeviceDispatchService {
 	setDefault(owner: string, deviceId: string, agent: DeviceAgent) {
 		this.queue.setDefault(owner, deviceId, agent);
 	}
+	/** 受信宿主从已认证的设备身份取 owner 和 deviceId。仅更新名称，旧名不符返回 stale，重放已生效的改名返回 renamed。 */
+	rename(owner: string, deviceId: string, expectedName: string, name: string) {
+		return this.queue.rename(owner, deviceId, expectedName, name);
+	}
 	async locate(owner: string, path: string) {
 		await this.host.requireActive(owner);
 		const devices = this.queue.devices(owner).filter((d) => !d.revoked && d.ready.length > 0 && this.queue.online(d));

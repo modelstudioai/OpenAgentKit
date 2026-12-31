@@ -48,12 +48,18 @@ test("嵌入式设备入口仅开放主动领单操作，不能凭设备令牌�
 		for (const body of [{ owner: "member" }, { autoWrite: false }, { autoWrite: true, autoJobId: device.deviceId }]) {
 			await expect(request("claim", body)).rejects.toMatchObject({ code: "invalid_request" });
 		}
-		for (const op of ["approve", "invite", "cancel", "exchange", "constructor"]) {
+		for (const op of ["approve", "invite", "cancel", "rename", "exchange", "constructor"]) {
 			await expect(request(op, {})).rejects.toMatchObject({ code: "not_found" });
 		}
 		await expect(
 			dispatchDeviceExchange(service, device.token, { input: {} }, async (who) => who),
 		).resolves.toMatchObject({ owner: "member", deviceId: device.deviceId });
+		await expect(
+			dispatchDeviceExchange(service, device.token, { input: {} }, async (who) =>
+				service.rename(who.owner, who.deviceId, "A", "B"),
+			),
+		).resolves.toBe("renamed");
+		expect(service.devices("member")[0]).toMatchObject({ deviceId: device.deviceId, name: "B", write: false });
 		await expect(
 			dispatchDeviceExchange(service, device.token, { input: {} }, async (who) => {
 				service.revoke(who.owner, who.deviceId);

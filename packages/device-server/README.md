@@ -28,6 +28,10 @@ export function connect(directory: string, host: DeviceDispatchHost) {
 - 设备降为只读会撤回未开工的写任务。支持会话互斥的宿主实现 `interruptPending(turn, beforeInterrupt, original?)`，
   在写锁内调用一次 `await beforeInterrupt()`。仅成功时才中断原 MA 待办。若写调用尚未入队，`original` 为空。
   旧宿主只在已登记作业且原调用核对成功时收到 `interrupt`。已开工任务继续按原租约对账。
+- 受信宿主可调用同步方法 `dispatch.rename(owner, deviceId, expectedName, name)`。设备自助改名时，身份取自
+  `dispatchDeviceExchange` 核验的设备，宿主另行确认应用授权。新名称不符合 `DeviceNameSchema` 时返回 `invalid`。
+  本人有效设备的当前名称已等于新名称时，重复请求仍返回 `renamed`。设备不存在、已撤权、成员不符或原名不匹配时返回 `stale`。
+  同一成员的其他有效设备占用名称（按 NFKC 规范化后转小写比较）时返回 `duplicate`。成功返回 `renamed`，原配对、权限与任务绑定保持不变。
 - 目录匹配只返回已授权范围内对相对路径的存在性确认。等待超时不猜测，路径提示只留内存。
 - `close()` 会终止等待、排空后台核对、关库并释放所有者锁。生产使用此工厂统一管理生命周期。独立包没有 HTTP 监听、登录或业务渠道。
 

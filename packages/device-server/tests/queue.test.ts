@@ -220,6 +220,43 @@ it("一次性限时配对、同名设备隔离、撤销后只能核对迟到回�
 	expect(q.pair(q.invite(owner, scope).code).deviceId).not.toBe(deviceId);
 });
 
+it("改名只更新设备名，重启后保留授权、就绪状态和在途作业，迟到的写入不能覆盖新名称", () => {
+	const { q, connect, device, deviceId, running } = fixture({ ...scope, autoWrite: true });
+	const { ref, job } = running();
+	q.setDefault(owner, deviceId, "qoder");
+	const before = q.authenticate(device.token);
+	const active = q.job(owner, job.jobId);
+	expect(q.rename(owner, deviceId, scope.name, "MacBook 新")).toBe("renamed");
+	q.close();
+	const peer = connect();
+	expect(peer.rename(owner, deviceId, scope.name, "MacBook 新")).toBe("renamed");
+	expect(peer.rename(owner, deviceId, scope.name, "覆盖")).toBe("stale");
+	expect(peer.authenticate(device.token)).toEqual({ ...before, name: "MacBook 新" });
+	expect(peer.job(owner, job.jobId)).toEqual(active);
+	expect(peer.result(deviceId, ref, resultDigest).state).toBe("result");
+});
+
+it("改名与配对共用本人有效设备的唯一索引，非法名称、跨成员和已撤权操作不改写", () => {
+	const { q, device, deviceId } = fixture();
+	const occupied = { ...scope, name: "福-Mini" };
+	const other = q.pair(q.invite(owner, occupied).code);
+	q.pair(q.invite("other", occupied).code);
+	for (const name of ["", " .", "..", "A/B", "a".repeat(65)])
+		expect(q.rename(owner, deviceId, scope.name, name)).toBe("invalid");
+	expect(q.rename("other", deviceId, scope.name, "新")).toBe("stale");
+	// U+FA1B 是“福”的兼容表意文字，配对和改名都按 NFKC 后的小写名称去重。
+	const name = "\uFA1B-mini";
+	expect(q.rename(owner, deviceId, scope.name, name)).toBe("duplicate");
+	expect(q.authenticate(device.token).name).toBe(scope.name);
+	q.revoke(owner, other.deviceId);
+	expect(q.rename(owner, other.deviceId, occupied.name, "新")).toBe("stale");
+	expect(q.rename(owner, deviceId, scope.name, name)).toBe("renamed");
+	expect(q.rename(owner, deviceId, name, "福-MINI")).toBe("renamed");
+	expect(q.authenticate(device.token).name).toBe("福-MINI");
+	expect(() => q.pair(q.invite(owner, occupied).code)).toThrowError(expect.objectContaining({ code: "conflict" }));
+	expect(q.pair(q.invite(owner, scope).code).deviceId).not.toBe(deviceId);
+});
+
 it("原设备、项目、执行器、可写范围和请求摘要必须一致，重复投递复用原作业", () => {
 	const { q, connect, task, turn, deviceId } = fixture();
 	const b = q.pair(q.invite(owner, { ...scope, name: "mini" }).code);
