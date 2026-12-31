@@ -62,8 +62,10 @@ export interface DeviceWorkerOptions {
 	acceptTarget?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
 	/** 仅当所有注入的驱动均能核验并恢复指定原任务时开启。 */
 	supportsResume?: boolean;
-	/** 默认只读。配对允许、Kit 本轮批准、单个已存在普通文件与本地授权必须同时成立。 */
+	/** 默认只读。写入须同时通过配对、Kit 本轮批准和本地授权，默认仅允许修改已有普通文件。 */
 	allowWrite?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
+	/** 仅允许在工作区根目录新建一个文件。还须通过 allowWrite，驱动必须独占创建，禁止覆盖。 */
+	allowCreate?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
 	/** 可选。仅对服务端绑定的相对路径提示进行本机存在性核对，不传文件内容。 */
 	locate?: (path: string) => boolean;
 	waitMs?: number;
@@ -130,10 +132,35 @@ function targetInfo({ workspace, privateState }: Journal, path: string) {
 	return info;
 }
 
-function validTarget(job: DeviceAssignment, journal: Journal, accept?: DeviceWorkerOptions["acceptTarget"]) {
+// 仅认可末级名称确实不存在。不能将链接、权限不足或路径检查失败当作可新建。
+function missingRootFile({ workspace, privateState }: Journal, path: unknown) {
+	if (!text(path, 2048) || path.startsWith(".") || path.trim() !== path || /[\\/:\p{Cc}]/u.test(path)) return false;
+	const target = join(workspace, path);
+	// 账本迁移后，同一空出位置可能有大小写或规范化别名。原目录身份失效时停止新建。
+	if (privateState) {
+		if (target === privateState.dir) return false;
+		const state = inspectTarget(privateState.dir);
+		if (!state?.isDirectory() || state.dev !== privateState.dev || state.ino !== privateState.ino) return false;
+	}
+	try {
+		lstatSync(target);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+function validTarget(
+	job: DeviceAssignment,
+	journal: Journal,
+	accept?: DeviceWorkerOptions["acceptTarget"],
+	creating = false,
+) {
 	const path = job.path === undefined ? "." : job.path;
 	if (!text(path, 2048) || /[\\:]/.test(path)) return false;
-	if (path !== "." && !targetInfo(journal, path.replace(/^\.\//, ""))) return false;
+	if (creating) {
+		if (!missingRootFile(journal, path)) return false;
+	} else if (path !== "." && !targetInfo(journal, path.replace(/^\.\//, ""))) return false;
 	return !accept || accept(Object.freeze({ ...job }), { workspace: journal.workspace }) === true;
 }
 
@@ -178,7 +205,16 @@ async function watchLease(
 
 export async function createDeviceWorker(options: DeviceWorkerOptions) {
 	const origin = workerOrigin(options.url);
-	const { allowWrite, locate, waitMs = 5000, heartbeatMs = 10000, timeoutMs = 900000, onPhase, acceptTarget } = options;
+	const {
+		allowWrite,
+		allowCreate,
+		locate,
+		waitMs = 5000,
+		heartbeatMs = 10000,
+		timeoutMs = 900000,
+		onPhase,
+		acceptTarget,
+	} = options;
 	const drivers = { ...options.drivers };
 	const supportsResume = options.supportsResume === true;
 	ensure(
@@ -296,7 +332,12 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			return false;
 		}
 	}
-	async function work(job: DeviceAssignment, ref: DeviceRef, signal: AbortSignal): Promise<DeviceResult> {
+	async function work(
+		job: DeviceAssignment,
+		ref: DeviceRef,
+		signal: AbortSignal,
+		creating: boolean,
+	): Promise<DeviceResult> {
 		const cancel = new AbortController();
 		const complete = new AbortController();
 		const deadline = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, job.expiresAt - Date.now())));
@@ -308,7 +349,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			ensure(driver, "no_driver");
 			journal.verifyWorkspace();
 			validateIdentity(job, device, ready);
-			ensure(eligible(job), "invalid_target");
+			ensure(eligible(job, creating), "invalid_target");
 			running.throwIfAborted();
 			const result = await driver(Object.freeze({ ...job }), { workspace: journal.workspace, signal: running });
 			running.throwIfAborted();
@@ -388,7 +429,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		validateIdentity(job, device, ready);
 		return handle(job, signal, continuous);
 	}
-	function eligible(job: DeviceAssignment) {
+	function eligible(job: DeviceAssignment, creating: boolean) {
 		if (job.plan !== undefined) {
 			return (
 				job.plan === true &&
@@ -400,22 +441,32 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 			);
 		}
 		if (job.previousJobId && !supportsResume) return false;
-		if (!validTarget(job, journal, acceptTarget)) return false;
+		if (!validTarget(job, journal, acceptTarget, creating)) return false;
 		if (!job.write) return true;
 		const path = job.path?.replace(/^\.\//, "");
 		return !!(
 			!options.readOnly &&
 			device.scope.write &&
 			path &&
-			targetInfo(journal, path)?.isFile() &&
-			allowWrite?.(Object.freeze({ ...job }), { workspace: journal.workspace }) === true
+			(creating || targetInfo(journal, path)?.isFile()) &&
+			allowWrite?.(Object.freeze({ ...job }), { workspace: journal.workspace }) === true &&
+			(!creating || allowCreate?.(Object.freeze({ ...job }), { workspace: journal.workspace }) === true)
 		);
+	}
+	function isCreateCandidate(job: DeviceAssignment) {
+		if (!job.write || !device.scope.write || options.readOnly || job.plan !== undefined || job.previousJobId)
+			return false;
+		if (typeof allowWrite !== "function" || typeof allowCreate !== "function") return false;
+		journal.verifyWorkspace();
+		return missingRootFile(journal, job.path);
 	}
 	async function handle(job: DeviceAssignment, signal: AbortSignal, continuous: boolean) {
 		const { jobId, lease, agent } = job;
 		const ref = { jobId, lease },
 			entry = { ...ref, agent };
-		const decision = journal.claim(job);
+		// 首次领单绑定写入方式，重启换租约也不能切换。
+		const creating = isCreateCandidate(job);
+		const decision = journal.claim(job, creating);
 		if (decision === "blocked") {
 			await notify("review", entry);
 			return false;
@@ -424,7 +475,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		signal.throwIfAborted();
 		journal.verifyWorkspace();
 		validateIdentity(job, device, ready);
-		if (decision === "reject" || !eligible(job)) {
+		if (decision === "reject" || !eligible(job, creating)) {
 			const reason = job.write ? "read_only" : "invalid_target";
 			const rejected = (await request("reject", { ...ref, reason }, signal)) as { ok: boolean };
 			ensure(rejected?.ok === true, "invalid_rejection");
@@ -440,13 +491,13 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		journal.verifyWorkspace();
 		validateIdentity(job, device, ready);
 		// ACK 后不能再 reject。若目标在此时失效，不申请许可，等待预启动租约过期后重新领单核对。
-		if (!eligible(job)) return false;
+		if (!eligible(job, creating)) return false;
 		signal.throwIfAborted();
 		await start(entry, signal);
 		signal.throwIfAborted();
 		const result = (await heartbeat(signal, ref))
 			? { status: "cancelled" as const, text: "任务已取消，未执行。" }
-			: await work(job, ref, signal);
+			: await work(job, ref, signal, creating);
 		return stage(entry, result, signal, continuous);
 	}
 	let active = false;
