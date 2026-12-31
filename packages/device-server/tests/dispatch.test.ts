@@ -2,11 +2,28 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
-import { expect, onTestFinished, test, vi } from "vitest";
-import { type DeviceDispatchHost, type DeviceRequest, openDeviceServer } from "../src/index.js";
+import { expect, expectTypeOf, onTestFinished, test, vi } from "vitest";
+import { type DeviceDispatchHost, type DeviceRequest, type DeviceStore, openDeviceServer } from "../src/index.js";
 
 const input = { sessionId: "session", text: "检查本轮任务", clientMessageId: "m1" };
 const owner = "member";
+
+test("旧存储可继续使用原配对，仅在请求改名时报告不支持", async () => {
+	expectTypeOf<Omit<DeviceStore, "rename">>().toExtend<DeviceStore>();
+	const { service, queue, token } = fixture();
+	Object.defineProperty(queue, "rename", { value: undefined });
+	const before = queue.authenticate(token);
+	expect(() => service.rename(owner, before.deviceId, before.name, "新名称")).toThrowError(
+		expect.objectContaining({
+			name: "DeviceError",
+			code: "not_found",
+			message: "当前设备存储不支持改名",
+			retryable: false,
+		}),
+	);
+	expect(queue.authenticate(token)).toEqual(before);
+	await expect(service.heartbeat(token, { ready: ["reader"] })).resolves.toMatchObject({ cancelled: false });
+});
 
 test("首次就绪前不受理新直连任务，暂停后只返回已受理任务的原回执", async () => {
 	const { service, token } = fixture();

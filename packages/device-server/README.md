@@ -32,6 +32,8 @@ export function connect(directory: string, host: DeviceDispatchHost) {
   `dispatchDeviceExchange` 核验的设备，宿主另行确认应用授权。新名称不符合 `DeviceNameSchema` 时返回 `invalid`。
   本人有效设备的当前名称已等于新名称时，重复请求仍返回 `renamed`。设备不存在、已撤权、成员不符或原名不匹配时返回 `stale`。
   同一成员的其他有效设备占用名称（按 NFKC 规范化后转小写比较）时返回 `duplicate`。成功返回 `renamed`，原配对、权限与任务绑定保持不变。
+  内置 `DeviceQueue` 支持改名。自定义 `DeviceStore` 可以省略 `rename`，原有功能照常使用。此时调用 `dispatch.rename`
+  会同步抛出 `DeviceError`，错误码为 `not_found`，表示当前存储不支持改名。
 - 目录匹配只返回已授权范围内对相对路径的存在性确认。等待超时不猜测，路径提示只留内存。
 - `close()` 会终止等待、排空后台核对、关库并释放所有者锁。生产使用此工厂统一管理生命周期。独立包没有 HTTP 监听、登录或业务渠道。
 

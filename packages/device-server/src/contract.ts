@@ -71,7 +71,8 @@ export interface DeviceStore {
 	pair(code: string): { deviceId: string; token: string; scope: DeviceScope };
 	authenticate(token: string, resultOnly?: boolean): DeviceInfo;
 	setDefault(owner: string, deviceId: string, agent: DeviceAgent): void;
-	rename(owner: string, deviceId: string, expectedName: string, name: string): DeviceRenameResult;
+	/** 可选。支持改名时，在同一事务中核对成员、有效配对、原名和新名称的唯一性。 */
+	rename?(owner: string, deviceId: string, expectedName: string, name: string): DeviceRenameResult;
 	devices(owner: string): DeviceInfo[];
 	online(device: DeviceInfo): boolean;
 	busyDevices(owner: string): ReadonlySet<string>;
