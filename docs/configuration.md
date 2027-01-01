@@ -42,6 +42,11 @@
 | `KIT_DEVICE_WORKER_DIR` | 空 | 否 | 后台设备服务的私有侧库目录。空或 `off` 关闭，其他值按服务进程工作目录解析。与设备本机状态目录分开 |
 | `KIT_DEVICE_JOB_TTL_MS` | `86400000` | 否 | 仅后台设备服务开启时生效。Kit 设备任务时限，取 30000 至 86400000 之间的整数毫秒 |
 | `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 否 | 唯一的 MongoDB 连接配置，必须包含数据库名。可明确识别的未编码凭据由连接层处理，完整连接串加引号；限制见下文。缺省连本机。设为 `off` 则不回写正文，员工历史直接读云端。集合固定 `kit_session_messages`，启动后创建 `sessionId` + `ordinal` 和 `sessionId` + `eventId` 两个唯一索引 |
+| `KIT_SESSION_RECONCILE_ENABLED` | `true` | 否 | 会话消息正文补同步定时任务。只能是 `true` 或 `false`。未配置 MongoDB 时不启动 |
+| `KIT_SESSION_RECONCILE_TZ` | `Asia/Shanghai` | 否 | 会话消息正文补同步定时任务使用的时区，默认北京时间。`START_AT` 和 `UNTIL` 都按这个时区计算，不跟服务器本地时区。填写时区名，例如 `Asia/Shanghai` |
+| `KIT_SESSION_RECONCILE_START_AT` | `00:00` | 否 | `HH:mm`。每天开始执行的时刻 |
+| `KIT_SESSION_RECONCILE_UNTIL` | `06:00` | 否 | `HH:mm`。必须晚于开始时刻。窗口不能跨过当天午夜。到点停止取新会话，已入队任务继续做完。窗口前三分之二优先核对待再核、未同步和近一天会话；切段后继续处理未完成的前三类，同时为其余主会话保留批次配额。默认窗口下切段点是 `04:00` |
+| `KIT_SESSION_RECONCILE_CONCURRENCY` | `50` | 否 | 定时任务并发数量限制。必须是正整数 |
 | `KIT_WEB_ROOT` | 空 | 否 | 可选员工静态站点目录。发行包使用 `sites/web` 的绝对路径，默认仅 API。见[部署说明](./desktop-deployment.md) |
 | `KIT_DESKTOP_SERVER_URL` | 空 | 生产桌面必填 | 客户员工站点 HTTPS 入口，禁止账号、密码、查询参数和片段。生产文件不存在时才读取环境变量。开发时留空使用 Vite 同源代理，可另设开发 API 地址 |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |

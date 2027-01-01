@@ -16,6 +16,7 @@ import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts
 import { KitTemplateListingsEntity } from "../../../entity/tables/kit-template-listings.entity.ts";
 import { KitTemplatesEntity } from "../../../entity/tables/kit-templates.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
+import { clearReconcileSessionRows } from "../session/session-reconcile-query.ts";
 
 function telemetryQuery(manager: EntityManager) {
 	return manager
@@ -296,6 +297,7 @@ export class SessionUsageSnapshotService {
 					.where({ session_id: sessionId })
 					.setParameter("now", now)
 					.execute();
+				await clearReconcileSessionRows(this.db.write, sessionId);
 				await manager.delete(KitSessionsEntity, { session_id: sessionId });
 				await manager.update(
 					KitSessionDeletionsEntity,

@@ -4,6 +4,11 @@ import { Check, Column, Entity, Index } from "typeorm";
 @Index("idx_sessions_entry", ["catalog_entry_id"])
 @Index("idx_debug_sessions_project", ["purpose", "subject_id", "project_name", "agent_key", "created_at"])
 @Index("idx_sessions_subject", ["purpose", "subject_id", "created_at"])
+@Index("idx_sessions_purpose_id", ["purpose", "session_id"])
+@Index("idx_sessions_purpose_last_event", ["purpose", "last_event_at"])
+@Index("idx_sessions_purpose_created", ["purpose", "created_at"])
+@Index("idx_sessions_purpose_event_id", ["purpose", "messages_synced_event_id", "session_id"])
+@Index("idx_sessions_purpose_epoch", ["purpose", "messages_synced_epoch", "session_id"])
 @Check("purpose IN ('experience', 'admin_debug')")
 @Check("debug_source IN ('project', 'template')")
 @Check(

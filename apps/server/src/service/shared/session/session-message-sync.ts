@@ -3,6 +3,7 @@ import type { ServerConfig } from "../../../config.ts";
 import { listedMessageSettled } from "../../../gateway/session-messages.ts";
 import type { ProviderGateway } from "../../../gateway/types.ts";
 import { SessionMessageScheduler } from "../../../schedulers/session-message-scheduler/index.ts";
+import { SessionReconcileScheduler } from "../../../schedulers/session-reconcile-scheduler/index.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { createMongoMessageCollection } from "../../../store/mongodb-messages.ts";
 import { createDocumentSessionMessageStore } from "../../../store/session-message-documents.ts";
@@ -12,10 +13,12 @@ import { KIT_CONFIG, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-token
 import { createSessionHistory, HISTORY_SYNC_ATTEMPTS, type SessionHistory } from "../../../utils/session-history.ts";
 import { createSessionMessageSync, type SessionMessageSync } from "../../../utils/session-message-sync.ts";
 import { SessionIndexService } from "./session-index.ts";
+import { SessionReconcileService } from "./session-reconcile.ts";
 
 /**
  * 终态消息入队、调度写入 MongoDB。已配置时浏览器历史读本地副本；未配置时直接读 Provider。
  * 方案 A（stream）由 SessionService 在 SSE 终态后调用 enqueueStream；方案 B 走 webhook accept。
+ * 已配置 MongoDB 且会话消息正文补同步定时任务开关打开时，同时启动该定时器。
  */
 @Injectable()
 export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy {
@@ -23,6 +26,8 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 	readonly sync: SessionMessageSync;
 	readonly history: SessionHistory;
 	readonly scheduler: SessionMessageScheduler;
+	readonly reconcile: SessionReconcileService;
+	readonly reconcileScheduler: SessionReconcileScheduler;
 	private readonly closeMessages: () => Promise<void>;
 
 	constructor(
@@ -36,6 +41,23 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 		this.messages = opened.store;
 		this.closeMessages = opened.close;
 		const jobs = createSessionMessageJobStore(db);
+		this.scheduler = new SessionMessageScheduler({
+			intervalMs: 2_000,
+			recover: () => this.sync.recover(),
+			runOnce: () => this.sync.runOnce(),
+		});
+		this.reconcile = new SessionReconcileService({
+			db,
+			jobs,
+			messages: this.messages,
+			gateway,
+			config: config.sessionReconcile,
+			wake: () => this.scheduler.wake(),
+		});
+		this.reconcileScheduler = new SessionReconcileScheduler({
+			config: config.sessionReconcile,
+			reconcile: this.reconcile,
+		});
 		this.sync = createSessionMessageSync({
 			jobs,
 			messages: this.messages,
@@ -43,6 +65,7 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 			epochs: {
 				publish: (sessionId, epoch, eventId) => sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 			},
+			onSynced: (sessionId) => this.reconcile.releasePending(sessionId),
 		});
 		this.history = createSessionHistory({
 			attempts: HISTORY_SYNC_ATTEMPTS,
@@ -56,18 +79,15 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 			},
 			providerEvents: (sessionId, query) => gateway.listEvents(sessionId, query),
 		});
-		this.scheduler = new SessionMessageScheduler({
-			intervalMs: 2_000,
-			recover: () => this.sync.recover(),
-			runOnce: () => this.sync.runOnce(),
-		});
 	}
 
 	async onModuleInit() {
 		if (this.messages.configured) await this.scheduler.start();
+		if (this.messages.configured && this.config.sessionReconcile.enabled) await this.reconcileScheduler.start();
 	}
 
 	async onModuleDestroy() {
+		await this.reconcileScheduler.stop();
 		await this.scheduler.stop();
 		await this.closeMessages();
 	}

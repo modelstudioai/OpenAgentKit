@@ -57,13 +57,20 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			manager
 				.createQueryBuilder(KitSessionMessageJobsEntity, "job")
 				.select("job.job_id", "job_id")
+				.addSelect("job.trigger_type", "trigger_type")
 				.where("job.session_id = :sessionId", { sessionId })
 				.andWhere("job.status = :status", { status: "queued" })
 				.andWhere("job.merged_into_job_id IS NULL")
 				.orderBy("job.created_at", "ASC")
 				.limit(1)
-				.getRawOne<{ job_id: string }>(),
+				.getRawOne<{ job_id: string; trigger_type: string }>(),
 		);
+	}
+
+	function mergedTriggerType(existing: string, incoming: string) {
+		if (incoming === "reconcile" && existing !== "reconcile") return existing;
+		if (existing === "reconcile") return incoming;
+		return incoming;
 	}
 
 	return {
@@ -104,7 +111,10 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 						manager.update(
 							KitSessionMessageJobsEntity,
 							{ job_id: queued.job_id },
-							{ trigger_type: input.triggerType, updated_at: input.now },
+							{
+								trigger_type: mergedTriggerType(queued.trigger_type, input.triggerType),
+								updated_at: input.now,
+							},
 						),
 					);
 					return "merged" as const;
@@ -143,7 +153,8 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 								.getQuery()})`,
 							{ running: "running" },
 						)
-						.orderBy("job.created_at", "ASC")
+						.orderBy(`CASE WHEN job.trigger_type = 'reconcile' THEN 1 ELSE 0 END`, "ASC")
+						.addOrderBy("job.created_at", "ASC")
 						.limit(1)
 						.getOne(),
 				);
@@ -281,6 +292,32 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 				),
 			);
 			return (result.affected ?? 0) > 0;
+		},
+
+		async latestUnmerged(sessionId: string) {
+			return db.read((manager) =>
+				manager
+					.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+					.select("job.status", "status")
+					.addSelect("job.error_code", "error_code")
+					.where("job.session_id = :sessionId", { sessionId })
+					.andWhere("job.merged_into_job_id IS NULL")
+					.orderBy("job.created_at", "DESC")
+					.limit(1)
+					.getRawOne<{ status: string; error_code: string | null }>(),
+			);
+		},
+
+		async activeCount() {
+			const row = await db.read((manager) =>
+				manager
+					.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+					.select("COUNT(*)", "count")
+					.where("job.status IN (:...statuses)", { statuses: ["queued", "running"] })
+					.andWhere("job.merged_into_job_id IS NULL")
+					.getRawOne<{ count: string | number }>(),
+			);
+			return Number(row?.count ?? 0);
 		},
 
 		async inflight(sessionId: string) {

@@ -18,6 +18,7 @@ import { StoreDatabase } from "../../../store/database.ts";
 import type { SessionReplica } from "../../../store/session-replicas.ts";
 import { likePattern } from "../../../store/sql.ts";
 import { AgentAccessService } from "../agent-access.ts";
+import { clearReconcileSessionRows } from "./session-reconcile-query.ts";
 
 type Row = KitSessionsEntity & {
 	session_id: string;
@@ -433,8 +434,11 @@ export class SessionIndexService {
 	}
 
 	async remove(sessionId: string): Promise<boolean> {
-		const result = await this.db.write((manager) => manager.delete(KitSessionsEntity, { session_id: sessionId }));
-		return (result.affected ?? 0) > 0;
+		return this.db.transaction(async () => {
+			await clearReconcileSessionRows(this.db.write, sessionId);
+			const result = await this.db.write((manager) => manager.delete(KitSessionsEntity, { session_id: sessionId }));
+			return (result.affected ?? 0) > 0;
+		});
 	}
 
 	async setTitle(sessionId: string, title: string) {

@@ -93,6 +93,50 @@ describe("终态消息写入", () => {
 		]);
 	});
 
+	it("核对任务并进尚未领取的白天任务时，仍保持白天 trigger_type", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		const now = "2026-11-20T00:00:00.000Z";
+		await jobs.accept({ webhookId: "wh_day", sessionId: "sess_1", triggerType: "session.status_idled", now });
+		expect(await jobs.accept({ webhookId: "recon_1", sessionId: "sess_1", triggerType: "reconcile", now })).toBe(
+			"merged",
+		);
+		const queued = await db.read((manager) => manager.findOneBy(KitSessionMessageJobsEntity, { webhook_id: "wh_day" }));
+		expect(queued?.trigger_type).toBe("session.status_idled");
+	});
+
+	it("白天任务并进尚未领取的核对任务时，改成白天 trigger_type", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		const now = "2026-11-20T00:00:00.000Z";
+		await jobs.accept({ webhookId: "recon_1", sessionId: "sess_1", triggerType: "reconcile", now });
+		await jobs.accept({ webhookId: "wh_day", sessionId: "sess_1", triggerType: "history.read", now });
+		const queued = await db.read((manager) =>
+			manager.findOneBy(KitSessionMessageJobsEntity, { webhook_id: "recon_1" }),
+		);
+		expect(queued?.trigger_type).toBe("history.read");
+	});
+
+	it("领取时白天任务先于 reconcile", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		await jobs.accept({
+			webhookId: "recon_1",
+			sessionId: "sess_1",
+			triggerType: "reconcile",
+			now: "2026-11-20T00:00:00.000Z",
+		});
+		await jobs.accept({
+			webhookId: "wh_day",
+			sessionId: "sess_2",
+			triggerType: "session.status_idled",
+			now: "2026-11-20T00:00:01.000Z",
+		});
+		const claimed = await jobs.claim("2026-11-20T00:00:02.000Z", "2026-11-20T00:02:02.000Z");
+		expect(claimed?.session_id).toBe("sess_2");
+		expect(claimed?.trigger_type).toBe("session.status_idled");
+	});
+
 	it("从第一页写到最后，并删掉云上已经没有的消息", async () => {
 		const db = await database();
 		await seedSession(db);
@@ -647,7 +691,7 @@ describe("终态消息写入", () => {
 					select: { status: true, error_code: true },
 				}),
 			),
-		).toEqual({ status: "failed", error_code: "provider_error" });
+		).toEqual({ status: "failed", error_code: "provider_rejected" });
 	});
 
 	it("历史接手半轮任务后还没写就失败，也会撤掉末条标记", async () => {
@@ -758,7 +802,7 @@ describe("终态消息写入", () => {
 			),
 		).toEqual([
 			{ webhook_id: "wh_old", status: "skipped", error_code: "superseded" },
-			{ webhook_id: "wh_new", status: "failed", error_code: "provider_error" },
+			{ webhook_id: "wh_new", status: "failed", error_code: "provider_rejected" },
 		]);
 	});
 
@@ -803,6 +847,37 @@ describe("终态消息写入", () => {
 					select: { status: true, error_code: true },
 				}),
 			),
-		).toEqual({ status: "failed", error_code: "provider_error" });
+		).toEqual({ status: "failed", error_code: "provider_rejected" });
+	});
+
+	it("同步成功后的名单清理失败不回滚已发布副本", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		const messages = createMemorySessionMessageStore();
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			epochs: epochs(published),
+			gateway: {
+				listMessagePage: async () => ({ messages: [message("evt_1")], next_page_token: null }),
+			},
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+			onSynced: async () => {
+				throw new Error("清理名单失败");
+			},
+		});
+		await sync.accept({ webhookId: "wh_ok", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null, "evt_1"]);
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id)).toEqual(["evt_1"]);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_ok" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "succeeded", error_code: null });
 	});
 });
